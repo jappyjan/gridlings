@@ -59,4 +59,7 @@ export const settings = (g: Pick<GitHub, "url">, PUBLIC_URL: string) => ({
   PUBLIC_URL, GITHUB_CLIENT_ID: APP.id, GITHUB_CLIENT_SECRET: APP.secret, GITHUB_URL: g.url, GITHUB_API_URL: g.url,
   OPERATOR_NAME: "Test Operator", OPERATOR_ADDRESS: "Test Street 1\\n12345 Test Town", OPERATOR_CONTACT: "test@example.com",
 })
-if (import.meta.main) console.log(`Stand-in for GitHub: ${(await startGitHub(Number(process.argv[2] ?? 4801))).url}`)
+if (import.meta.main) {
+  const g = await startGitHub(Number(process.argv[2] ?? 4801)), all = { ...settings(g, "http://localhost:4747"), DATA_DIR: "/tmp/gridlings-try" }
+  console.log(`Stand-in for GitHub: ${g.url}\nIn another terminal, then open http://localhost:4747 :\n\n${Object.entries(all).map(([k, v]) => `${k}='${v}'`).join(" ")} pnpm start`)
+}

@@ -36,10 +36,11 @@ export class Client {
   of<T extends ToClient["t"]>(t: T) { return this.heard.filter((m): m is ToClient & { t: T } => m.t === t) }
 }
 
-export async function startServer(env: Record<string, string> | ((url: string) => Record<string, string>) = {}, { heap = 160, data = "", clock = false } = {}) {
+export async function startServer(env: Record<string, string> | ((url: string) => Record<string, string>) = {}, { heap = 160, data = "", clock = false, port = 0 } = {}) {
   const own = !data
   data ||= await tempDir()
-  const port = await freePort(), url = `http://127.0.0.1:${port}`, log: string[] = []
+  port ||= await freePort()
+  const url = `http://127.0.0.1:${port}`, log: string[] = []
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PUBLIC_URL|TRUST_PROXY|CLOUDFLARE|MAX_|HOST|GITHUB_|OPERATOR_|ANONYMOUS_|FREE_|LOCKED_|BACKUP_)/.test(k)))
   const p = spawn(process.execPath, [`--max-old-space-size=${heap}`, ...(clock ? ["--import", "./test/clock.ts"] : []), "server/main.ts"],
     { env: { ...clean, PORT: String(port), DATA_DIR: data, ...(typeof env === "function" ? env(url) : env) }, stdio: ["ignore", "pipe", "pipe", ...(clock ? ["ipc" as const] : [])] })

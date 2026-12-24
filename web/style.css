@@ -151,8 +151,10 @@ dialog a { color: inherit; }
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 .answers { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 20px 0 0; }
+.answers + p { margin-top: 16px; }
 .danger { border: 0; border-radius: 4px; padding: 8px 14px; font-weight: 650; min-height: 36px; background: var(--alert); color: #fff; }
 a.primary, a.secondary { display: inline-block; text-decoration: none; }
+a.secondary { color: inherit; }
 [hidden] { display: none !important; }
 
 /* How long the mini stays */
@@ -215,6 +217,8 @@ a.primary, a.secondary { display: inline-block; text-decoration: none; }
 .home .secondary { font-size: 17px; padding: 12px 20px; }
 @media (hover: hover) { .home .secondary:hover { background: rgb(9 38 31 / .38); } }
 .home dialog :is(.primary, .secondary, .danger) { font-size: 15px; padding: 8px 14px; }
+.home dialog h1 { font: 600 26px/1.1 var(--display); color: var(--ink); margin: 0 0 14px; }
+.home dialog .danger { margin: 0; }
 .home dialog .secondary:hover { background: rgb(22 32 28 / .08); }
 .home dialog :focus-visible { outline-color: #1769d2; }
 .top { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; }
