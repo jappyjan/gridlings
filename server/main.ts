@@ -99,7 +99,8 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   res.writeHead(404, { "content-type": "text/plain" }).end("Not found. If you just installed this, run: pnpm build")
 }
 
-const http = createServer((req, res) => {
+// Whoever sends too slowly is cut off. The time for headers must be the shorter one, or Node swaps the two.
+const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, connectionsCheckingInterval: 5_000 }, (req, res) => {
   route(req, res).catch((e) => {
     const refused = e instanceof BadEdit
     // Someone who left in the middle of sending is no problem of ours.
@@ -114,8 +115,7 @@ const http = createServer((req, res) => {
     send(res, status, { error })
   })
 })
-// Connections that take forever or do nothing. An agent may wait up to 50 seconds for its answer.
-http.requestTimeout = 30_000
+// Connections that do nothing. An agent may wait up to 50 seconds for its answer.
 http.setTimeout(120_000)
 http.maxConnections = LIMITS.connections + 3000
 serveLive(http, rooms, addresses)
