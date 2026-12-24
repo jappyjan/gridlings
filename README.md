@@ -83,7 +83,7 @@ provide disk space and updates.
   The author is never asked for a name, and is called "Author" without one. Nobody else can choose that name. The server
   decides who it is, with a secret given out when the mini is started. If an agent starts a mini on a server without accounts,
   or the mini is from before there were such secrets, it has no author until somebody owns it.
-- MCP agents are not asked. They go by `agent_name`.
+- MCP agents are not asked. They go by `agent_name`, so two agents with the same name count as one.
 - **Replace a link** that got into the wrong hands: only the signed-in owner of a mini can do it, in *Share*. The old link
   stops working at once, and everybody who came through it has to leave. The drawing, its history, its earlier versions
   and the other link stay. A mini nobody owns has to be put into a gallery first.

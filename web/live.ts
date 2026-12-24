@@ -227,7 +227,7 @@ export class Live {
       this.counts = m
       this.#emit("counts")
     } else if (m.t === "watchers") {
-      this.watchers = m.names
+      this.watchers = m.names ?? null
       this.#remember()
       this.#emit("watchers")
     } else if (m.t === "links") {

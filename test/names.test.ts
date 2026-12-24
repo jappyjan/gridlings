@@ -98,18 +98,19 @@ test("once somebody owns a mini, the author is whoever is signed in to that acco
   assert.equal((await anna.claim(id, keep)).status, 200)
   await until("now Anna does", () => lookers(page).join() === "Vera")
   await hello(s, view, { name: "Theo" }); await until("both", () => lookers(page).length === 2)
-  assert.deepEqual(lookers(early), ["Vera"], "and only she")
+  assert.deepEqual(said(early, "watchers").at(-1), { t: "watchers" }, "and only she: the first author's page is told to forget the names")
   const mine = await hello(s, id, { secret: secretOf("other browser") }, as(anna)); assert.equal(welcome(mine).you.name, "Author"); assert.equal(welcome(mine).watchers!.length, 2)
   assert.equal((await hello(s, view, {}, as(anna))).closed, undefined, "also through the other link")
   for (const [b, started] of [[ben, []], [nobody, [keep]]] as const) for (const link of [id, view]) assert.equal((await hello(s, link, { started }, as(b))).closed?.code, CLOSED.nameless)
   // The owner keeps it when a link is replaced
   const { edit } = (await anna.go("POST", `/api/minis/${id}/links`, { replace: "edit" })).body
   assert.equal(welcome(await hello(s, edit, { secret: secretOf("Anna") }, as(anna))).you.name, "Author")
-  // Signed out in another tab: nobody new is told to this page
+  // Signed out in another tab: the page is told once to forget the names, and nobody new
   const last = await hello(s, edit, { secret: secretOf("Anna") }, as(anna)); await until("told", () => lookers(last).length >= 2)
   await anna.go("POST", "/api/sign-out", {}); const count = said(last, "watchers").length
   await hello(s, view, { name: "Zoe" }); await until("the number", () => last.of("here").at(-1)?.watching! >= 4); await sleep(100)
-  assert.equal(said(last, "watchers").length, count)
+  await hello(s, view, { name: "Yves" }); await until("the next number", () => last.of("here").at(-1)?.watching! >= 5); await sleep(100)
+  assert.deepEqual(said(last, "watchers").slice(count), [{ t: "watchers" }])
 }))
 
 test("a mini from before knows its author by the keep secret, and the keep link of an agent counts", () => withServer(async (s) => {

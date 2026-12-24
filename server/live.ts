@@ -63,7 +63,7 @@ export function serveLive(http: Server, rooms: Rooms, accounts: Accounts, addres
       if (room.connections >= LIMITS.roomConnections)
         return explain(req, socket, head, CLOSED.roomFull, looks ? MANY : "This mini is full. Keep this page open, it joins when someone leaves.")
       const place = looks ? room.seats.take(who) : () => {}
-      if (typeof place === "string") return explain(req, socket, head, CLOSED.roomFull, place === "visitor" ? "This mini is open too often from your address. Close some of the tabs." : MANY)
+      if (typeof place === "string") return explain(req, socket, head, CLOSED.roomFull, place === "visitor" ? "This mini is open too often from your address. Close some of the tabs, then this page opens by itself." : MANY)
       socket.once("close", () => { if (!hold.inUse) place() })
       const seat = looks ? viewing.take(who) : () => {}
       if (typeof seat === "string") return explain(req, socket, head, CLOSED.serverFull, FULL)
@@ -214,9 +214,13 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
 
   const watchers = () => [...room.watchers.values()]
   let told = ""
-  /** Only the author is told who looks. Asked again each time: they may have signed out. */
+  /** Only the author is told who looks. Asked again each time: they may have signed out. Then the page must not go on showing old names. */
   const tellWatchers = () => {
-    if (!me || gone || !isAuthor()) return
+    if (!me || gone) return
+    if (!isAuthor()) {
+      if (told) { told = ""; tell({ t: "watchers" }) }
+      return
+    }
     const names = watchers(), text = JSON.stringify(names)
     if (text !== told) { told = text; tell({ t: "watchers", names }) }
   }

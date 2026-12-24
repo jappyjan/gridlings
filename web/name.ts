@@ -62,7 +62,14 @@ export function nameDialog(live: Live, must = false): Promise<void> {
 
 /** Says who one is here, and changes it. */
 export function nameLine(live: Live) {
-  const name = el("strong", {}), line = el("p", { className: "my-name" }, el("span", {}, "You are here as ", name), el("button", { type: "button", className: "quiet", onclick: async () => { await nameDialog(live); show() } }, "Change name"))
+  const change = el("button", { type: "button", className: "quiet", onclick: async () => {
+    // The dialog closes the list this button is in. Then the focus goes back to what opens the list.
+    const list = change.closest("[popover]")
+    await nameDialog(live)
+    show()
+    if (list) document.querySelector<HTMLElement>(`[popovertarget="${list.id}"]`)?.focus()
+  } }, "Change name")
+  const name = el("strong", {}), line = el("p", { className: "my-name" }, el("span", {}, "You are here as ", name), change)
   // The server may have added a number, because somebody else has the same name.
   const show = () => { name.textContent = live.looks ? me.name || AUTHOR : live.you.name }
   live.on("people", show)

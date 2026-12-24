@@ -65,7 +65,7 @@ export type ToClient =
   | { t: "cursor"; id: string; at: [number, number] | null }
   | ({ t: "here" } & Counts)
   /** The names of those who only look, one for each page. Only the author is told, and knows by it that they are the author. */
-  | { t: "watchers"; names: string[] }
+  | { t: "watchers"; names?: string[] }
   /** The link for looking only has changed. */
   | { t: "links"; view?: string }
   | { t: "versions"; list: Version[] }
