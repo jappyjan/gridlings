@@ -36,14 +36,15 @@ export class Client {
   of<T extends ToClient["t"]>(t: T) { return this.heard.filter((m): m is ToClient & { t: T } => m.t === t) }
 }
 
-export async function startServer(env: Record<string, string> = {}, { heap = 160, data = "" } = {}) {
+export async function startServer(env: Record<string, string> | ((url: string) => Record<string, string>) = {}, { heap = 160, data = "", clock = false } = {}) {
   const own = !data
   data ||= await tempDir()
   const port = await freePort(), url = `http://127.0.0.1:${port}`, log: string[] = []
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PUBLIC_URL|TRUST_PROXY|CLOUDFLARE|MAX_|HOST)/.test(k)))
-  const p = spawn(process.execPath, [`--max-old-space-size=${heap}`, "server/main.ts"], { env: { ...clean, PORT: String(port), DATA_DIR: data, ...env }, stdio: ["ignore", "pipe", "pipe"] })
-  p.stderr.on("data", (d) => log.push(String(d)))
-  await new Promise<void>((ok, fail) => { p.stdout.once("data", () => ok()); p.once("exit", () => fail(new Error(log.join("")))) })
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PUBLIC_URL|TRUST_PROXY|CLOUDFLARE|MAX_|HOST|GITHUB_|OPERATOR_|ANONYMOUS_|FREE_|LOCKED_|BACKUP_)/.test(k)))
+  const p = spawn(process.execPath, [`--max-old-space-size=${heap}`, ...(clock ? ["--import", "./test/clock.ts"] : []), "server/main.ts"],
+    { env: { ...clean, PORT: String(port), DATA_DIR: data, ...(typeof env === "function" ? env(url) : env) }, stdio: ["ignore", "pipe", "pipe", ...(clock ? ["ipc" as const] : [])] })
+  p.stderr!.on("data", (d) => log.push(String(d)))
+  await new Promise<void>((ok, fail) => { p.stdout!.once("data", () => ok()); p.once("exit", () => fail(new Error(log.join("")))) })
   const clients: Client[] = []
   const s = {
     url, data, log, pid: p.pid!,
@@ -60,6 +61,11 @@ export async function startServer(env: Record<string, string> = {}, { heap = 160
       await s.leave()
       await s.end()
       if (own) await rm(data, { recursive: true, force: true })
+    },
+    /** Only with `clock`: time jumps ahead, and whatever is due gets removed. */
+    async advance(ms: number) {
+      await new Promise((ok) => { p.once("message", ok); p.send({ ahead: ms }) })
+      await sleep(250)
     },
     /** One JSON-RPC request with one or more messages */
     rpc: (body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) => fetch(url + "/mcp", {

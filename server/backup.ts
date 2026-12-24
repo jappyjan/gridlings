@@ -54,7 +54,8 @@ async function list(): Promise<File[]> {
   }
   // These belong to a database and are part of its copy.
   const parts = new Set(files.filter((f) => f.sqlite).flatMap((f) => ["-wal", "-shm", "-journal"].map((x) => f.path + x)))
-  return files.filter((f) => !parts.has(f.path))
+  // Databases last: they know who owns a mini, and must not be older than the drawings.
+  return files.filter((f) => !parts.has(f.path)).sort((a, b) => Number(a.sqlite) - Number(b.sqlite))
 }
 
 async function copyDatabase(from: string, to: string) {

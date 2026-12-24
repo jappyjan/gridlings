@@ -87,4 +87,14 @@ export class Storage {
       }
     })
   }
+  /** One after the other, so a crash in between leaves the later ones. Files that are not there are fine. */
+  async remove(...names: string[]) {
+    for (const name of names) {
+      const size = (await this.info(name))?.size
+      if (size === undefined) continue
+      await rm(this.path(name))
+      this.#used -= onDisk(size)
+      this.#meanwhile -= onDisk(size)
+    }
+  }
 }

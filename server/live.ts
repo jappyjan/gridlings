@@ -4,6 +4,7 @@ import type { Duplex } from "node:stream"
 import { WebSocketServer, type RawData, type WebSocket } from "ws"
 import { BadEdit } from "../shared/doc.ts"
 import { CLOSED, type Person, type ToClient, type ToServer } from "../shared/protocol.ts"
+import { goneText } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
 import { complain, computing, connections, LIMITS, lookups, Refusal, traffic } from "./limits.ts"
 import { agentPerson, cleanName, person, type Room, type Rooms } from "./rooms.ts"
@@ -34,6 +35,8 @@ export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
   http.on("upgrade", async (req, socket, head) => {
     socket.on("error", () => socket.destroy())
     if (!addresses.allowed(req)) return answer(socket, "403 Forbidden")
+    // Browsers let any page open a connection here. Only our own may.
+    if (addresses.foreign(req)) return answer(socket, "403 Forbidden")
     const who = addresses.visitor(req), slot = connections.take(who)
     if (slot === "visitor") return explain(req, socket, head, CLOSED.visitorFull, "Too many minis are open from your address. Close some of the tabs.")
     if (slot === "total") return explain(req, socket, head, CLOSED.serverFull, FULL)
@@ -53,6 +56,7 @@ export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
       if (!(e instanceof Refusal)) answer(socket, "500 Internal Server Error")
       else if (e.status === 429) answer(socket, "429 Too Many Requests\r\nretry-after: 60")
       else if (e.status === 503) explain(req, socket, head, CLOSED.serverFull, FULL)
+      else if (e.status === 410) explain(req, socket, head, CLOSED.removed, e.message)
       else explain(req, socket, head, CLOSED.damaged, e.message)
     }
   })
@@ -109,7 +113,10 @@ function plan(step: () => boolean) {
 function join(ws: WebSocket, room: Room, who: string, release: () => void) {
   let me: Person | null = null
   room.connections++
-  const hear = (_: ToClient, data: Buffer) => sendTo(ws, data)
+  const hear = (m: ToClient, data: Buffer) => {
+    sendTo(ws, data)
+    if (m.t === "removed") ws.close(CLOSED.removed, m.reason)
+  }
   /** Only to this client */
   const tell = (m: ToClient) => {
     const data = Buffer.from(JSON.stringify(m))
@@ -173,11 +180,12 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
       if (!gone) room.humans.set(ws, me)
       return room.announce()
     }
+    if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
     me = person("human:" + cleanName(m.id, "?"), name, "human")
     if (gone) return
     room.on("message", hear)
     room.humans.set(ws, me)
-    tell({ t: "welcome", doc: room.doc, rev: room.rev, entries: room.entries, people: room.people, you: me, ...(room.unsaved && { unsaved: true }) })
+    tell({ t: "welcome", doc: room.doc, rev: room.rev, entries: room.entries, people: room.people, you: me, life: room.life, ...(room.unsaved && { unsaved: true }) })
     room.announce()
   }
 

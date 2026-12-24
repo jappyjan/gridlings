@@ -150,6 +150,42 @@ export function cleanOps(ops: unknown): Op[] {
   })
 }
 
+// ---- a mini as a file ----
+
+const FORMAT = "gridlings-mini", VERSION = 1
+
+/** Without history, names of people or anything else about the mini. */
+export const toFile = (d: Doc) => JSON.stringify({ format: FORMAT, version: VERSION, mini: cleanDoc(d) }, null, 1) + "\n"
+
+/** The drawing from a file, checked from top to bottom. */
+export function fromFile(f: any): Doc {
+  if (f?.format !== FORMAT || typeof f.version !== "number") return bad("This is not a Gridlings file. Choose one that was saved with “Save as file”.")
+  if (f.version > VERSION) bad("This file was made by a newer version of Gridlings, which this site does not know yet.")
+  if (f.version !== VERSION) bad("This file has a version that never existed. It may be damaged.")
+  try { return cleanDoc(f.mini) } catch (e) { throw e instanceof BadEdit ? new BadEdit(`This file is damaged. ${e.message}`) : e }
+}
+
+/**
+ * A whole drawing from outside, rebuilt from the fields we know. It stays as it is, or is refused:
+ * edits would round heights to whole layers, but opening a file must not change it.
+ */
+export function cleanDoc(d: any): Doc {
+  if (!d || typeof d !== "object") return bad("There is no drawing in it.")
+  const w = int(d.w, MIN_SIDE, MAX_SIDE, "Width"), h = int(d.h, MIN_SIDE, MAX_SIDE, "Height")
+  if (!d.print || typeof d.print !== "object") bad("The print settings are missing.")
+  const print = cleanPrint({ ...d.print, core: Math.max(0.4, Math.min(d.print.core, 6)) }), { layer } = print
+  /** Rounding to layers may have gone a little past what can be entered. */
+  const exact = (v: unknown, lo: number, what: string) => num(v, lo, Math.max(6, snap(6, layer)), what)
+  print.core = exact(d.print.core, Math.min(0.4, snap(0.4, layer)), "Plate thickness (mm)")
+  if (!Array.isArray(d.palette) || d.palette.length > MAX_COLOURS) bad(`The colours must be a list of at most ${MAX_COLOURS}.`)
+  const palette = (d.palette as any[]).map((s): Swatch => ({ ...cleanSwatch({ ...s, height: 1 }, layer), height: exact(s?.height, layer / 2, "Colour height (mm)") }))
+  const keys = new Set(palette.map((s) => s.key))
+  if (keys.size < palette.length) bad("Two colours have the same key.")
+  if (typeof d.cells !== "string" || d.cells.length !== w * h) return bad("The number of pixels does not match the size.")
+  for (const c of d.cells) if (c !== EMPTY && !keys.has(c)) bad("A pixel has a colour that is not in the list.")
+  return { name: text(d.name, "Name") || "Untitled mini", w, h, cells: d.cells, palette, print }
+}
+
 /** Applies one edit. Returns the new drawing and the edits that undo it. */
 export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
   switch (op?.t) {

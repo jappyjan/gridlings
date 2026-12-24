@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto"
 import { EventEmitter } from "node:events"
 import { applyAll, BadEdit, cleanOps, MAX_SIDE, MIN_SIDE, type Doc, type Op } from "../shared/doc.ts"
-import type { Entry, Person, ToClient } from "../shared/protocol.ts"
+import type { Entry, Life, Person, ToClient } from "../shared/protocol.ts"
+import { Accounts, gone, goneText, type Account, type Reason, type Seen } from "./accounts.ts"
 import { History, tidy } from "./history.ts"
 import { complain, computing, LIMITS, mayUseName, Refusal } from "./limits.ts"
 import { Gate, type Storage } from "./storage.ts"
@@ -11,7 +12,12 @@ const UNLOAD_MS = 5 * 60_000
 const SAVE_MS = 800
 const COLOURS = ["#e4572e", "#3d7ee8", "#a24fd6", "#0e9f8e", "#d63a7a", "#b7791f", "#5b6cf0", "#4c9a2a"]
 
-type Stored = { doc: Doc; rev: number; entries: unknown }
+/** How exact the time of the last change has to be in the database while someone draws. Saving sets it exactly. */
+const TOUCH_MS = 60_000
+/** People are told a new date only if it moved by so much. */
+const TELL_MS = 30_000
+
+type Stored = { doc: Doc; rev: number; entries: unknown; changed: number; marked: boolean }
 
 export const cleanName = (v: unknown, fallback: string) =>
   (typeof v === "string" ? v.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 24) : "") || fallback
@@ -37,6 +43,7 @@ export type House = {
   grown(by: number): void
   /** The server is stopping: what changes now would not be saved any more. */
   closing: boolean
+  accounts: Accounts
 }
 
 /** One drawing, its history and the people in it. Emits "message" for everyone; `data` is the same as text. */
@@ -51,6 +58,14 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   sent = 0
   /** The latest attempt to save failed. The work is safe in memory only. */
   unsaved = false
+  /** Time of the last change */
+  changed: number
+  /** A file next to the drawing says that somebody owns it. */
+  marked: boolean
+  /** It is being removed, or already gone. Nothing may be done with it any more. */
+  gone: Reason | null = null
+  #touched: number
+  #told: Life | null
   #agents = new Map<string, { person: Person; timer: NodeJS.Timeout }>()
   #history: History
   #house: House
@@ -69,6 +84,9 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     this.doc = s.doc
     this.rev = s.rev
     this.#house = house
+    this.changed = this.#touched = s.changed
+    this.marked = s.marked
+    this.#told = this.life
     this.#history = new History(s.entries, house.grown)
   }
 
@@ -84,7 +102,24 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   get saved() { return !this.#dirty && !this.#writing && !this.unsaved }
 
   get closing() { return this.#house.closing }
-  #mayChange() { if (this.closing) throw restarting() }
+  /** The one check before every change, whoever makes it and whichever way it comes. */
+  #mayChange() {
+    if (this.gone) throw gone(this.gone)
+    if (this.closing) throw restarting()
+    const why = this.#house.accounts.refuses(this.id)
+    if (!why) return
+    this.tellLife()
+    throw new Refusal(423, why)
+  }
+  /** How long it stays, as everyone may know it */
+  get life(): Life | null { return this.#house.accounts.life(this.id, this) }
+  /** Tells everyone if that is news. */
+  tellLife() {
+    const now = this.life, old = this.#told
+    if (now?.state === old?.state && Math.abs((now?.until ?? 0) - (old?.until ?? 0)) < TELL_MS) return
+    this.#told = now
+    this.say({ t: "life", life: now })
+  }
 
   say(m: ToClient) {
     const data = Buffer.from(JSON.stringify(m))
@@ -134,12 +169,22 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     this.#history.trim(this.#house.allowance())
     this.doc = doc
     this.rev++
+    this.changed = Date.now()
+    if (this.changed - this.#touched >= TOUCH_MS) this.#touch()
     this.say({ t: "edit", rev: this.rev, ops, entry, by, mid })
+    this.tellLife()
     this.#saveLater()
+  }
+
+  #touch() {
+    if (this.changed === this.#touched) return
+    this.#touched = this.changed
+    this.#house.accounts.changed(this.id, this.changed)
   }
 
   /** Lets everyone know that an agent is here, if there is a place for it. */
   letIn(who: string, p: Person) {
+    if (this.gone) throw gone(this.gone)
     if (!this.#agents.has(p.id)) {
       if (this.#agents.size >= LIMITS.roomAgents) throw new BadEdit(`There are already ${LIMITS.roomAgents} agents in this mini. Try again when one has left, which takes ${AGENT_AWAY_MS / 1000} seconds after its last call.`)
       if (!mayUseName(who, p.id)) throw tooManyNames(who)
@@ -161,8 +206,10 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     clearTimeout(this.#saveTimer)
     this.#saveTimer = undefined
     return (this.#saving = this.#saving.then(async () => {
+      if (this.gone) return // or a removed file would come back
       try {
         await this.write()
+        this.#touch()
         this.#failures = 0
         if (this.unsaved) { this.unsaved = false; this.say({ t: "saving", ok: true }) }
       } catch (e) {
@@ -190,6 +237,14 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   get historyBytes() { return this.#history.bytes }
   /** Forgets the oldest history. The drawing stays. */
   shrink(allowed: number) { this.#history.trim(allowed) }
+  /** From here on nothing changes or saves it. Resolves when a save that was already running is through. */
+  async end(reason: Reason) {
+    this.gone = reason
+    this.say({ t: "removed", reason: goneText(reason) })
+    await this.#saving
+  }
+  /** An agent was here a moment ago. */
+  get agents() { return this.#agents.size > 0 }
   /** The room leaves the memory. */
   close() {
     clearTimeout(this.#saveTimer) // everything is saved; later it would write over newer work
@@ -206,7 +261,7 @@ const WORDS_A = "brave tiny mossy iron sleepy golden grumpy lucky ember frosty h
 const WORDS_B = "owl knight goblin potion wizard slime turnip dragon beacon badger anvil mushroom raven golem lantern axe".split(" ")
 const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
 const pick = <T>(a: ArrayLike<T>) => a[randomInt(a.length)]!
-const isId = (id: string) => /^[a-z]{3,10}-[a-z]{3,10}-[a-z2-9]{6}$/.test(id)
+export const isId = (id: string) => /^[a-z]{3,10}-[a-z]{3,10}-[a-z2-9]{6}$/.test(id)
 
 /** A drawing that everything else can work with, whatever is in the file. */
 function isDoc(d: any): d is Doc {
@@ -214,7 +269,7 @@ function isDoc(d: any): d is Doc {
   return !!d && typeof d.name === "string" && side(d.w) && side(d.h) && typeof d.cells === "string" && d.cells.length === d.w * d.h && Array.isArray(d.palette) && !!d.print && typeof d.print === "object"
 }
 /** Only the drawing, from the start of a file that is too large or damaged further on. */
-export function salvage(text: string): Stored | null {
+export function salvage(text: string): Pick<Stored, "doc" | "rev" | "entries"> | null {
   if (!text.startsWith('{"doc":{')) return null
   let depth = 0, quoted = false
   for (let i = 7; i < text.length; i++) {
@@ -232,6 +287,9 @@ export function salvage(text: string): Stored | null {
   return null
 }
 
+/** What is stored for a mini. The drawing goes first: without it the mark says nothing, but never the other way round. */
+const files = (id: string) => [id + ".json", id + ".json.tmp", id + ".owned.tmp", id + ".owned"] as const
+
 type Open = {
   loading: Promise<Room | null>
   room?: Room
@@ -248,11 +306,17 @@ export class Rooms {
   #damaged = new Map<string, number>()
   #history = 0
   #reading = new Gate(4)
+  #accounts: Accounts
+  /** Loading, keeping and removing the same mini happen one after the other. */
+  #turns = new Map<string, Promise<unknown>>()
+  /** Agents that were in minis which had to leave the memory: until when they count as here */
+  #agents = new Map<string, number>()
 
-  constructor(storage: Storage) {
+  constructor(storage: Storage, accounts = new Accounts(storage.dir, { missing: [] }, isId)) {
     this.#storage = storage
+    this.#accounts = accounts
     this.#house = {
-      storage, closing: false,
+      storage, accounts, closing: false,
       allowance: () => {
         this.#shortenHistories()
         return storage.full || this.#history >= LIMITS.history ? LIMITS.historyBytesWhenFull : LIMITS.historyBytes
@@ -269,33 +333,141 @@ export class Rooms {
     if (this.#house.closing) throw restarting()
     if (this.#storage.full) throw new Refusal(507, "There is no space for new minis at the moment. Existing minis still work. Try again another day.")
   }
-  async create(doc: Doc): Promise<Room> {
+  /** One that nobody owns yet */
+  async create(doc: Doc): Promise<Room> { return (await this.createFor(doc)).room }
+  /** `keep`: the secret with which it can be kept later. `why`: it should have gone to `owner`, but did not. */
+  async createFor(doc: Doc, owner?: Account): Promise<{ room: Room; keep?: string; why?: string }> {
     await this.mayCreate()
     this.#makeSpace()
-    const id = `${pick(WORDS_A)}-${pick(WORDS_B)}-${Array.from({ length: 6 }, () => pick(CODE)).join("")}`
-    const room = new Room(id, { doc, rev: 1, entries: [] }, this.#house)
-    try { await room.write() } catch (e) {
+    let id: string
+    do id = `${pick(WORDS_A)}-${pick(WORDS_B)}-${Array.from({ length: 6 }, () => pick(CODE)).join("")}`
+    while (this.#open.has(id) || this.#accounts.gone(id) || (await this.#storage.info(id + ".json")))
+    // Known before it is there, so none is left behind that would stay forever.
+    const { owned, keep, why } = this.#accounts.record(id, owner)
+    try {
+      if (owned) await this.#mark(id)
+      const room = new Room(id, { doc, rev: 1, entries: [], changed: Date.now(), marked: owned }, this.#house)
+      await room.write()
+      this.#keep(id, { loading: Promise.resolve(room), room, holds: 0 })
+      return { room, keep, why }
+    } catch (e) {
       complain("create", "Could not save a new mini:", e)
+      await this.#storage.remove(...files(id)).catch(() => {})
+      this.#accounts.forget(id)
       throw new Refusal(503, "The server could not save a new mini. Try again in a few minutes.")
     }
-    this.#keep(id, { loading: Promise.resolve(room), room, holds: 0 })
-    return room
+  }
+  #mark(id: string) { return this.#storage.write(id + ".owned", () => "") }
+  async #marked(id: string) { return !!(await this.#storage.info(id + ".owned")) }
+
+  #alone<T>(id: string, job: () => Promise<T>): Promise<T> {
+    const mine = (this.#turns.get(id) ?? Promise.resolve()).then(job, job), end = mine.catch(() => {})
+    this.#turns.set(id, end)
+    void end.then(() => { if (this.#turns.get(id) === end) this.#turns.delete(id) })
+    return mine
+  }
+
+  // ---- how long a mini stays ----
+
+  /** What there is to know about a mini without opening it. This does not make it stay longer. */
+  async look(id: string): Promise<Seen | { gone: Reason } | null> {
+    if (!isId(id)) return null
+    const room = this.#open.get(id)?.room
+    if (room) return room.gone ? { gone: room.gone } : { changed: room.changed, marked: room.marked }
+    const reason = this.#accounts.gone(id), info = reason ? null : await this.#storage.info(id + ".json")
+    return reason ? { gone: reason } : info && { changed: info.mtimeMs, marked: await this.#marked(id) }
+  }
+  /** The drawing without opening the mini. Null if it is missing or damaged. */
+  async peek(id: string): Promise<Doc | null> {
+    const room = this.#open.get(id)?.room
+    if (room) return room.doc
+    return this.#reading.run(async () => salvage(await this.#storage.start(id + ".json", 256 * 1024))?.doc ?? null).catch(() => null)
+  }
+
+  /** Puts a mini nobody owns into an account. Throws why not. */
+  claim(id: string, who: Account, secret: unknown): Promise<void> {
+    return this.#alone(id, async () => {
+      const marked = await this.#marked(id)
+      if (this.#accounts.mayClaim(id, who, secret, marked) === "already") return
+      // The mark comes first: a crash in between leaves a mini that stays, not one that is owned and removed.
+      if (!marked) await this.#mark(id)
+      try { this.#accounts.claim(id, who, secret, marked) } catch (e) {
+        // Only if it was clearly refused. After a failure nobody knows, so it keeps the mark.
+        if (!marked && e instanceof Refusal && e.status !== 503) await this.#storage.remove(id + ".owned")
+        throw e
+      }
+      const room = this.#open.get(id)?.room
+      if (room) { room.marked = true; room.tellLife() }
+    })
+  }
+
+  /** The timer: removes the mini if its time is really over and nobody is there. */
+  expire(id: string): Promise<void> {
+    return this.#alone(id, async () => {
+      const info = await this.#storage.info(id + ".json"), marked = await this.#marked(id)
+      // From here to the decision nothing else can happen.
+      const open = this.#open.get(id), room = open?.room, now = Date.now()
+      const seen = { changed: Math.max(info?.mtimeMs ?? 0, room?.changed ?? 0), marked: marked || !!room?.marked }
+      const why = this.#accounts.isDue(id, seen)
+      if (!why || this.#house.closing) return
+      // While somebody looks at a mini or is just coming in, only its owner's time can run out.
+      if (why === "expired" && (open?.holds || (open && !room) || (room && !room.idle) || (this.#agents.get(id) ?? 0) > now)) return
+      if (this.#accounts.decide(id, seen)) await this.#remove(id)
+    })
+  }
+  /** Carries out what was decided, also what a crash or a full disk interrupted. */
+  finishRemoval(id: string): Promise<void> { return this.#alone(id, () => this.#remove(id)) }
+
+  /** The only way a mini and everything stored for it goes away. It was decided in the database before. */
+  async #remove(id: string) {
+    // Everyone who has it open goes first, and nothing may be waited for until then.
+    const open = this.#open.get(id), known = this.#accounts.removing(id, !!open?.room?.marked)
+    if (!known) return
+    const ending = open?.room?.end(known)
+    if (open?.room) this.#drop(id, open)
+    await ending
+    const reason = this.#accounts.removing(id, await this.#marked(id))
+    if (!reason) return
+    try { await this.#storage.remove(...files(id)) } catch (e) { return complain("remove", `Could not remove ${id}, will try again:`, e) }
+    this.#accounts.finished(id, reason)
+  }
+
+  /** What changes with time alone: open minis become read-only, or a plan was changed. */
+  tellLives() {
+    for (const o of this.#open.values()) o.room?.tellLife()
+    for (const [id, until] of this.#agents) if (until <= Date.now()) this.#agents.delete(id)
   }
 
   /** Whether there is such a mini, without loading it. */
   async exists(id: string): Promise<true | null> {
+    this.mustBeThere(id)
     return isId(id) && (this.#open.get(id)?.room || (await this.#storage.info(id + ".json"))) ? true : null
+  }
+  /** Throws if it was there and has been removed. */
+  mustBeThere(id: string) {
+    const reason = isId(id) ? this.#accounts.gone(id) : null
+    if (reason) throw gone(reason)
   }
 
   /**
    * Use the room at once, before waiting for anything else: only then does it know that it is needed.
    * `who` pays for the computing if it has to be loaded.
+   * Throws if the mini was removed.
    */
   async get(id: string, who?: string): Promise<Room | null> {
     if (!isId(id)) return null
     let open = this.#open.get(id)
     if (open) this.#open.delete(id) // to the end of the line
-    else open = { loading: this.#reading.run(() => this.#load(id, who)), holds: 0 }
+    else {
+      this.mustBeThere(id)
+      const mine: Open = (open = { loading: Promise.resolve(null), holds: 0 })
+      mine.loading = this.#alone(id, async () => {
+        this.mustBeThere(id) // it may have been removed while waiting
+        const room = await this.#reading.run(() => this.#load(id, who))
+        if (room) mine.room = room
+        return room
+      })
+    }
     return this.#keep(id, open)
   }
   #keep(id: string, open: Open): Promise<Room | null> {
@@ -314,11 +486,11 @@ export class Rooms {
     const damaged = () => new Refusal(500, "This mini is damaged and cannot be opened. Ask the owner of this site for a backup.")
     if (this.#damaged.get(id) === info.mtimeMs) throw damaged()
     this.#makeSpace(1)
-    let stored: Stored | null = null
+    let stored: ReturnType<typeof salvage> = null
     const whole = info.size <= LIMITS.parseBytes, text = await (whole ? this.#storage.read(name) : this.#storage.start(name, 256 * 1024)), start = performance.now()
     if (whole) {
       try {
-        const s = JSON.parse(text) as Stored
+        const s = JSON.parse(text)
         if (isDoc(s?.doc)) stored = { ...s, rev: Number.isSafeInteger(s.rev) ? s.rev : 1 }
       } catch { /* the drawing may still be whole */ }
       if (!stored && (stored = salvage(text))) complain(name, `${name} is damaged. The drawing was recovered, its history was not.`)
@@ -329,7 +501,7 @@ export class Rooms {
       this.#damaged.set(id, info.mtimeMs)
       throw damaged()
     }
-    const room = new Room(id, stored, this.#house)
+    const room = new Room(id, { ...stored, changed: info.mtimeMs, marked: await this.#marked(id) }, this.#house)
     if (who) computing.spend(who, performance.now() - start)
     return room
   }
@@ -363,6 +535,7 @@ export class Rooms {
   }
   #drop(id: string, open: Open) {
     this.#open.delete(id)
+    if (open.room!.agents) this.#agents.set(id, Date.now() + AGENT_AWAY_MS)
     open.room!.close()
   }
 
