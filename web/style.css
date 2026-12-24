@@ -43,8 +43,14 @@ button { cursor: pointer; }
 .studio .mat, .studio .side { grid-row: 3; }
 .studio .opening { grid-column: 1 / -1; padding: 40px; }
 .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--rule); }
-.title { flex: 1 1 120px; min-width: 0; font-size: 17px; font-weight: 600; border: 0; border-bottom: 1.5px solid transparent; background: none; padding: 6px 4px; margin-left: 8px; text-overflow: ellipsis; }
-.title:hover { border-color: var(--rule); }
+.naming { flex: 1 1 120px; min-width: 0; display: flex; align-items: center; gap: 4px; margin-left: 8px; }
+/* As wide as the name, so the pencil sits right behind it. */
+.title { field-sizing: content; min-width: 2ch; max-width: 100%; flex: 0 1 auto; font-size: 17px; font-weight: 600; border: 0; border-bottom: 1.5px solid transparent; background: none; padding: 6px 4px; text-overflow: ellipsis; }
+.title:not(:read-only):hover, .naming:has(.rename:hover) .title { border-color: var(--rule); }
+.rename { flex: none; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); }
+.rename[hidden] { display: none; }
+.rename svg { width: 16.5px; height: 16.5px; }
+@media (hover: hover) { .rename:hover { background: var(--case); color: var(--ink); } }
 .people { position: relative; display: flex; gap: 4px; }
 .people li { min-width: 30px; height: 30px; padding: 0 9px; display: grid; place-items: center; background: var(--who); color: #fff; font-weight: 700; font-size: 13px; border-radius: 15px; white-space: nowrap; }
 .people .agent { border-radius: 3px; }
@@ -185,7 +191,8 @@ a.secondary { color: inherit; }
   .studio .side { grid-row: 4; }
   .bar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
   .bar .wordmark { font-size: 22px; }
-  .bar .title { flex-basis: 40%; }
+  .bar .naming { flex-basis: 40%; }
+  .rename { width: 40px; height: 40px; }
   .people { min-width: 0; overflow: hidden; }
   .bar .primary, .bar .secondary { padding: 8px 12px; }
   .side { overflow: visible; border-left: 0; }

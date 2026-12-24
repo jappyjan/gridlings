@@ -80,6 +80,11 @@ try {
   await shot(ben, "agent-draws")
   step("an MCP agent draws a figure and everyone sees it")
 
+  await anna.getByRole("button", { name: "Rename the mini" }).click()
+  assert.equal(await anna.locator("#title").evaluate((t: HTMLInputElement) => document.activeElement === t && t.value.slice(t.selectionStart!, t.selectionEnd!)), "Ghost")
+  await anna.keyboard.press("Enter")
+  step("the pencil next to the name starts renaming")
+
   // The agent in the page
   const tools = await anna.evaluate(async () => (await (document as any).modelContext.getTools()).map((t: any) => t.name))
   assert.equal(tools.length, 8, String(tools))
