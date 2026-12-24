@@ -182,8 +182,8 @@ a.secondary { color: inherit; }
   .studio .side { grid-row: 4; }
   .bar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
   .bar .wordmark { font-size: 22px; }
-  .bar .title { flex-basis: 50%; }
-  .people { flex: 1; min-width: 0; overflow: hidden; }
+  .bar .title { flex-basis: 40%; }
+  .people { min-width: 0; overflow: hidden; }
   .bar .primary, .bar .secondary { padding: 8px 12px; }
   .side { overflow: visible; border-left: 0; }
   .board { inset: 60px 0 40px; width: 100%; height: calc(100% - 100px); }
@@ -192,6 +192,19 @@ a.secondary { color: inherit; }
   .tools [role="separator"] { border-top: 0; border-left: 1px solid var(--rule); margin: 4px 2px; }
   .foot { padding: 0 12px; min-height: 40px; }
   .where { display: none; }
+}
+
+/* High contrast: shadows and backgrounds are gone, so what they showed needs a border. */
+@media (forced-colors: active) {
+  .primary, .secondary, .danger, .starter, .people li, .kept li { border: 1px solid; }
+  .primary { border-width: 3px; }
+  dialog { border: 2px solid; }
+  .tools button, .switch button { border: 1px solid transparent; }
+  .tools, .switch, .colours li.on { border: 1px solid; }
+  .tools button[aria-pressed="true"], .switch button[aria-pressed="true"] { border-color: Highlight; outline: 2px solid Highlight; outline-offset: -3px; }
+  .life.urgent { border: 3px solid; }
+  /* Here the colour itself is what matters. */
+  .chip, .history .dot, .height input { forced-color-adjust: none; }
 }
 
 /* ---- start page ---- */

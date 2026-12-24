@@ -83,7 +83,7 @@ export async function openGallery(app: HTMLElement) {
     const open = el("a", { className: "secondary", href: `/m/${m.id}` }, "Open")
     const save = el("button", { type: "button", className: "quiet", onclick: () => saveAsFile(m.doc!) }, "Save as file")
     const remove = el("button", { type: "button", className: "quiet", onclick: async () => {
-      if (!(await confirm(`Delete ${name()}?`, "Delete", el("p", {}, "It is deleted for everyone who has its link, and cannot be brought back. Save it as a file first if you may want it again.")))) return
+      if (!(await confirm(m.doc ? `Delete ${name()}?` : "Delete this mini?", "Delete", el("p", {}, m.doc ? "It is deleted for everyone who has its link, and cannot be brought back. Save it as a file first if you may want it again." : "Its drawing is missing or damaged. A backup may still have it: ask the owner of this site before you delete it. It cannot be brought back afterwards.")))) return
       try { await ask("DELETE", `/api/gallery/${m.id}`) } catch (e) { return fail(e) }
       minis = minis.filter((x) => x !== m)
       const next = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector("input")

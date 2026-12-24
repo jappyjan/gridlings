@@ -31,8 +31,9 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
 
   /** Everything drawn so far has to be on the server before this page may go away. */
   async function sent(): Promise<boolean> {
+    if (!(live.online && live.settled)) say("Sending your latest changes…")
     for (let i = 0; i < 100; i++) {
-      if (live.online && live.settled) return true
+      if (live.online && live.settled) { say(""); return true }
       await new Promise((r) => setTimeout(r, 100))
     }
     return false
@@ -59,7 +60,9 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
       await ask("POST", `/api/minis/${id}/claim`, { secret: secrets.of(id) })
       secrets.drop(id)
       toast("This mini is now in your gallery.")
+      const focused = document.activeElement === keepButton
       await refresh()
+      if (focused && !gallery.hidden) gallery.focus() // the button is gone
     } catch (e) {
       if (e instanceof Refused && e.status === 401) { here = await site(); return void again() }
       say((e as Error).message)
@@ -84,6 +87,7 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
       const left = (life.until ?? Infinity) - Date.now()
       urgent = left < URGENT_MS
       text = !life.until ? "" : left > 0 ? `Nobody keeps this mini yet. It will be removed ${when(life.until)} unless somebody changes it. ` : "The time of this mini is over. It will be removed as soon as nobody has it open. "
+      if (life.open && !secrets.of(id)) text += "Whoever has the link can keep it: the first one gets it."
       if (!mayKeep) text += "Only the person who started it can keep it. You can save it as a file."
     } else if (mine) {
       const o = ownWords(life?.state === "locked" ? life : own.life, here!.terms.lockedDays)

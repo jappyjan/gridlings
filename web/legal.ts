@@ -31,7 +31,8 @@ export async function openPrivacy(app: HTMLElement) {
       p("Everyone who has the link of a mini can see all of this, and can draw on it. So do not write anything private in a mini or in your name."),
       p("Legal basis: we need this to provide what you ask for (Art. 6(1)(b) GDPR).")),
     part("In your browser",
-      p("Your browser keeps the name you chose, the random number, a list of minis you opened lately, the printer you chose" + (accounts ? ", and for minis you started the secret that lets you keep them" : "") + ". This stays on your device until you delete the site's data in your browser. It is there because the functions you use need it."),
+      p("Your browser keeps the name you chose, the random number, a list of minis you opened lately" + (accounts ? ", the printer you chose, and for minis you started the secret that lets you keep them" : " and the printer you chose") + ". This stays on your device until you delete the site's data in your browser. It is there because the functions you use need it."),
+      ...(accounts ? [p("While you sign in or start a mini, it also remembers which mini you want to keep and what the next page has to tell you. This is gone once it was used, or when you close the tab.")] : []),
       ...(accounts ? [p("Cookies are set only when you sign in: one for the way to GitHub and back, for ten minutes, and one that keeps you signed in for up to 30 days. Neither is used for anything else.")] : [])),
     ...(accounts ? [
       part("If you sign in",

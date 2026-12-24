@@ -175,6 +175,7 @@ try {
   await anna.keyboard.press("Escape")
   await anna.getByRole("button", { name: "Keep this mini" }).click()
   await says(anna, ".life", /in your gallery/)
+  await until("the focus is not lost with the button", () => anna.evaluate(() => document.activeElement?.textContent === "Your gallery"))
   step("a keep link offers to keep, and disappears from the address")
 
   // Accounts, privacy, imprint
@@ -192,9 +193,24 @@ try {
   }
   const guest = await page(await context(360, 740))
   await guest.goto(`${site}/m/${bens}`)
-  await says(guest, ".life", /Only the person/); await fits(guest); await shot(guest, "17-phone-editor-guest")
+  await says(guest, ".life", /Only the person/); await fits(guest)
+  const friend = await page(await context(360, 740))
+  await friend.goto(`${site}/m/${bens}`)
+  await until("two people", async () => (await guest.locator(".people li").count()) === 2)
+  assert.ok(await guest.evaluate(() => { const box = document.querySelector(".people")!.getBoundingClientRect(); return [...document.querySelectorAll(".people li")].every((e) => e.getBoundingClientRect().right <= box.right + 1) }), "nobody in the drawing is cut off")
+  await friend.close()
+  await shot(guest, "17-phone-editor-guest")
   await guest.goto(site + "/gallery"); await says(guest, "main", /Sign in to see/); await shot(guest, "18-gallery-signed-out")
   step("every page fits on a phone")
+
+  // High contrast takes away colours and shadows: buttons and dialogs still need an edge.
+  await anna.emulateMedia({ forcedColors: "active" })
+  await anna.goto(site + "/gallery")
+  await anna.getByRole("button", { name: /^Delete/ }).first().click()
+  assert.deepEqual(await anna.evaluate(() => [...document.querySelectorAll("dialog[open], dialog[open] button, .kept a.secondary")].filter((e) => !parseFloat(getComputedStyle(e).borderTopWidth)).map((e) => e.textContent)), [])
+  await anna.keyboard.press("Escape")
+  await anna.emulateMedia({ forcedColors: null })
+  step("high contrast shows where the buttons are")
 
   await anna.goto(site + "/account")
   await anna.getByRole("button", { name: "Delete my account" }).click()
