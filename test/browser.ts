@@ -249,6 +249,111 @@ try {
   await phone.waitForTimeout(500)
   assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling")
   await shot(phone, "phone")
+
+  // Fingers draw and press, they do not zoom or select
+  const finger = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
+  finger.on("pageerror", (e) => errors.push(e.message))
+  await finger.goto(link)
+  await finger.locator(".board").waitFor()
+  const touch = await finger.evaluate(() => {
+    const style = (q: string) => getComputedStyle(document.querySelector(q)!), facts = document.querySelector(".facts")!
+    const taken = (e: Event) => { facts.dispatchEvent(e); return e.defaultPrevented }, how = { bubbles: true, cancelable: true }
+    return {
+      selectable: [".board", ".tools", ".tools button", ".view canvas", ".foot", ".colours", ".height input"].filter((q) => style(q).userSelect !== "none"),
+      typing: ["#title", ".name"].map((q) => style(q).userSelect),
+      small: [...document.querySelectorAll("input, select")].filter((i) => parseFloat(getComputedStyle(i).fontSize) < 16).map((i) => i.id),
+      touchAction: style("html").touchAction,
+      zoom: [new MouseEvent("dblclick", how), new Event("gesturestart", how), new WheelEvent("wheel", { ...how, ctrlKey: true })].map(taken),
+      scroll: taken(new WheelEvent("wheel", how)),
+    }
+  })
+  assert.deepEqual(touch, { selectable: [], typing: ["text", "text"], small: [], touchAction: "pan-x pan-y", zoom: [true, true, true], scroll: false })
+  const drawing = async () => (await call("get_mini")).rows.join("\n"), untouched = await drawing()
+  await finger.locator("#title").tap()
+  await finger.locator(".board").tap()
+  await until("a tap draws", async () => (await drawing()) !== untouched)
+  assert.ok(await finger.evaluate(() => !document.activeElement!.matches("#title")), "a tap on the board leaves the text field")
+  step("touch draws without zooming in or selecting anything")
+
+  // Two fingers zoom and move the drawing, and never draw
+  const cdp = await finger.context().newCDPSession(finger), fb = await board(finger), cx = fb.x + fb.width / 2, cy = fb.y + fb.height / 2
+  const touches = (type: "touchStart" | "touchMove" | "touchEnd", ...at: [number, number][]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) })
+  const pinch = async (from: number, to: number, dx = 0) => {
+    await touches("touchStart", [cx - from, cy]) // fingers never land at the same moment
+    await touches("touchStart", [cx - from, cy], [cx + from, cy])
+    for (let i = 1; i <= 8; i++) { const r = from + ((to - from) * i) / 8, x = cx + (dx * i) / 8; await touches("touchMove", [x - r, cy], [x + r, cy]) }
+    await touches("touchEnd", [cx + dx - to, cy]) // one stays a moment longer, and slides
+    await touches("touchMove", [cx + dx - to + 30, cy + 30])
+    await touches("touchEnd")
+  }
+  const stroke = async (length: number, pause = 0) => {
+    await touches("touchStart", [cx, cy])
+    if (pause) await finger.waitForTimeout(pause)
+    for (let i = 1; i <= 8; i++) await touches("touchMove", [cx + (length * i) / 8, cy])
+    await touches("touchEnd")
+  }
+  const settled = async () => { await finger.waitForTimeout(400); return drawing() }
+  const changed = (a: string, b: string) => [...a].filter((c, i) => c !== b[i]).length
+  const showAll = finger.getByRole("button", { name: "Show all" })
+  const wipe = async () => { await call("draw_rows", { clear_first: true, rows: Array(32).fill(".".repeat(32)) }); return settled() }
+  const blank = await wipe()
+  assert.ok(await showAll.isHidden())
+  await pinch(30, 120)
+  assert.equal(await settled(), blank, "a pinch leaves no mark")
+  assert.ok(await showAll.isVisible())
+  await shot(finger, "zoomed")
+  await stroke(100, 200)
+  const near = changed(blank, await settled())
+  await showAll.tap()
+  assert.ok(await showAll.isHidden())
+  const empty = await wipe()
+  await stroke(100)
+  const far = changed(empty, await settled())
+  assert.ok(near > 1 && far > near * 2, `the same stroke covers fewer pixels when zoomed in: ${near} and ${far}`)
+  // The point between the fingers stays there: a tap hits the same pixel before and after
+  await wipe()
+  await finger.touchscreen.tap(cx, cy)
+  const dot = await settled()
+  await pinch(30, 90)
+  await finger.touchscreen.tap(cx, cy)
+  assert.equal(await settled(), dot, "zooming is around the fingers")
+  await pinch(60, 60, 70)
+  assert.equal(await settled(), dot, "moving leaves no mark")
+  await finger.touchscreen.tap(cx, cy)
+  assert.equal(changed(dot, await settled()), 1, "two fingers move the drawing")
+  await pinch(120, 20)
+  assert.ok(await showAll.isHidden(), "pinching together shows everything again")
+  // A second finger during a stroke does not break it off, and filling waits for the finger to lift
+  const plain = await wipe()
+  await touches("touchStart", [cx - 40, cy])
+  await finger.waitForTimeout(200)
+  await touches("touchMove", [cx, cy])
+  await touches("touchStart", [cx, cy], [cx + 60, cy + 80])
+  await touches("touchMove", [cx + 40, cy], [cx + 90, cy + 120])
+  await touches("touchEnd")
+  assert.ok(changed(plain, await settled()) > 5, "the stroke goes on")
+  assert.ok(await showAll.isHidden())
+  await finger.getByRole("button", { name: "Fill", exact: true }).tap()
+  const lined = await drawing()
+  await pinch(30, 120)
+  assert.equal(await settled(), lined, "a pinch does not fill")
+  await finger.touchscreen.tap(cx, cy + 40)
+  assert.ok(changed(lined, await settled()) > 50, "a tap fills")
+  // Trackpad on a computer
+  const still = await drawing(), ab = await board(anna)
+  await anna.mouse.move(ab.x + ab.width / 2, ab.y + ab.height / 2)
+  await anna.keyboard.down("Control")
+  for (let i = 0; i < 6; i++) await anna.mouse.wheel(0, -20)
+  await anna.keyboard.up("Control")
+  const all = anna.getByRole("button", { name: "Show all" })
+  await all.waitFor()
+  await anna.mouse.wheel(40, 40)
+  await shot(anna, "zoomed-desktop")
+  assert.equal(await drawing(), still)
+  await all.click()
+  await all.waitFor({ state: "hidden" })
+  step("two fingers zoom and move the drawing, on glass and on a trackpad")
+
   await anna.getByRole("button", { name: "Invite" }).click()
   await shot(anna, "invite")
   await anna.keyboard.press("Escape")
