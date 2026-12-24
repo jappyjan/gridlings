@@ -1,6 +1,6 @@
 import { STARTERS } from "../shared/starters.ts"
 import { fromFile, LARGEST_FILE } from "../shared/doc.ts"
-import { el, recent } from "./dom.ts"
+import { el, pathOf, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
 import { portraits } from "./preview.ts"
 import { ask, cameBack, foot, goTo, intent, sayNow, signInLink, site, when, type Started } from "./site.ts"
@@ -76,7 +76,7 @@ export function openHome(app: HTMLElement) {
       el("div", { className: "starters" }, ...cards.map((c) => c.b))),
     ...(past.length ? [el("section", { className: "past", "aria-labelledby": "past-title" },
       el("h2", { id: "past-title" }, "Your recent minis"),
-      el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: `/m/${r.id}` }, r.name), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
+      el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: pathOf(r.id) }, r.name), " ", pathOf(r.id).startsWith("/v/") && el("span", { className: "badge" }, "View only"), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
     foot(),
   )
   void showKeeping()

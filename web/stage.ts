@@ -93,6 +93,7 @@ export class Stage {
   #down(e: PointerEvent) {
     if (e.button !== 0 && e.button !== 2) return
     this.#keyboard = false
+    if (this.#live.looks) return this.#setHover(this.#cellAt(e))
     this.canvas.setPointerCapture(e.pointerId)
     this.#begin(this.#cellAt(e), e.altKey ? "pick" : e.button === 2 ? "eraser" : this.tool)
   }
@@ -170,7 +171,8 @@ export class Stage {
       this.#keyboard = true
       this.#setHover(next)
       if (this.#drag) this.#extend(next)
-    } else if ((e.key === " " || e.key === "Enter") && this.#hover && !e.repeat) {
+    } else if (this.#live.looks) return
+    else if ((e.key === " " || e.key === "Enter") && this.#hover && !e.repeat) {
       e.preventDefault()
       // Shapes: first press sets the start, second press the end. Others act at once.
       if (this.#drag) this.#up()

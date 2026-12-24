@@ -86,6 +86,11 @@ export function when(at: number): string {
   const days = Math.round((day(new Date(at)) - day(new Date())) / 86_400_000)
   return days === 0 || days === 1 ? `${days ? "tomorrow" : "today"} at ${TIME.format(at)}` : `on ${onDate(at)}`
 }
+/** The same for the past: today at 14:05, yesterday at 14:05, on 3 March 2027 at 14:05 */
+export function since(at: number): string {
+  const days = Math.round((day(new Date()) - day(new Date(at))) / 86_400_000)
+  return `${days === 0 ? "today" : days === 1 ? "yesterday" : `on ${onDate(at)}`} at ${TIME.format(at)}`
+}
 export const DAY = 86_400_000
 /** For a mini in one's own gallery */
 export function ownWords(life: Life | null, lockedDays: number): { text: string; urgent: boolean } {

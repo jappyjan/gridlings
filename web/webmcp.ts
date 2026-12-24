@@ -10,10 +10,9 @@ export const BROWSER_AGENT = "Browser agent"
 
 function workspace(live: Live, id: string): Workspace {
   const origin = location.origin
-  const agentId = "agent:" + BROWSER_AGENT.toLowerCase()
   return {
     doc: () => live.doc, rev: () => live.rev, people: () => live.people, entries: () => live.entries,
-    link: () => `${origin}/m/${id}`,
+    links: () => (live.looks ? { view: `${origin}/v/${id}` } : { edit: `${origin}/m/${id}`, ...(live.viewLink && { view: `${origin}/v/${live.viewLink}` }) }),
     fileLink: (orca) => `${origin}/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`,
     life: () => live.life,
     edit(ops, label) {
@@ -22,10 +21,10 @@ function workspace(live: Live, id: string): Workspace {
       sent.catch(() => {}) // the page shows it, should the server refuse it later
       return Promise.resolve()
     },
-    warning: () => (!live.online ? "This page is offline. What you draw is sent when it is connected again. Tell the person you work with to keep the page open."
+    warning: () => (live.looks ? undefined : !live.online ? "This page is offline. What you draw is sent when it is connected again. Tell the person you work with to keep the page open."
       : live.unsaved ? "The server cannot store the drawing right now. Your work is kept in memory and stored as soon as possible. Tell the person you work with to keep the page open." : undefined),
     async undo() {
-      const last = live.entries.findLast((e) => e.by.id === agentId && !e.undone)
+      const last = live.entries.findLast((e) => e.by.id === live.agentId && !e.undone)
       if (!last) return null
       await live.setUndone(last, true)
       return last.label
@@ -53,7 +52,7 @@ function workspace(live: Live, id: string): Workspace {
 export async function offerTools(live: Live, id: string): Promise<number> {
   const w = workspace(live, id), any = globalThis as any
   const run = (t: Tool) => async (input: unknown, options?: { signal?: AbortSignal }) => {
-    live.agentHere(BROWSER_AGENT)
+    if (!live.looks) live.agentHere(BROWSER_AGENT)
     // Some builds still hand the arguments over as a JSON string.
     const args = typeof input === "string" ? JSON.parse(input || "{}") : (input ?? {})
     try {
@@ -82,7 +81,7 @@ export async function offerTools(live: Live, id: string): Promise<number> {
         : null
   if (!register) return 0
   let ok = 0
-  for (const t of TOOLS) {
+  for (const t of TOOLS.filter((t) => t.readOnly || !live.looks)) {
     try { await register(t); ok++ } catch (e) { console.warn(`WebMCP: could not offer ${t.name}`, e) }
   }
   return ok

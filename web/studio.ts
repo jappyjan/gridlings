@@ -1,14 +1,15 @@
 import { EMPTY, MAX_COLOURS, MAX_SIDE, MIN_SIDE, swatchOf, type Op, type Print, type Swatch } from "../shared/doc.ts"
-import { build, coreColour, report } from "../shared/solid.ts"
+import type { Entry } from "../shared/protocol.ts"
 import { resize } from "../shared/tools.ts"
-import { ORCA_PRINTERS } from "../shared/threemf.ts"
-import { copy, el, icon, me, prefs, recent } from "./dom.ts"
-import { Live, newStroke } from "./live.ts"
-import { Preview, type Pose } from "./preview.ts"
+import { el, icon, recent } from "./dom.ts"
+import { newStroke, type Live } from "./live.ts"
+import { connect, downloadButton, downloadMenu, placeMenus, printBox, tellOnce, toaster } from "./parts.ts"
+import { shareDialog } from "./share.ts"
 import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
 import { lifeBar } from "./life.ts"
-import { legalLinks, saveAsFile } from "./site.ts"
+import { legalLinks, saveAsFile, since } from "./site.ts"
+import { versionsDialog } from "./versions.ts"
 
 const TOOLS: [ToolName, string, string][] = [
   ["pencil", "Pencil", "B"], ["eraser", "Eraser", "E"], ["fill", "Fill", "G"], ["line", "Line", "L"],
@@ -19,27 +20,10 @@ const NEW_COLOURS = ["#2f5fb3", "#5f9e3a", "#7a4a2b", "#9aa5b1", "#f08a3c", "#8a
 const BOARD = "Drawing board. Arrow keys move the cursor, space draws."
 
 export async function openStudio(app: HTMLElement, id: string) {
-  document.body.className = "studio"
-  const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
-  app.replaceChildren(opening)
-  const live = new Live(id)
-  const stop = live.on("status", () => {
-    if (live.online) return
-    if (!opening.previousSibling) {
-      document.body.className = "home page"
-      app.replaceChildren(el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", {}, "This mini cannot be opened")), opening, el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))
-    }
-    tellOnce(opening, live.refusal || "The server could not be reached. This page keeps trying.")
-  })
-  await live.connect()
-  stop()
-  if (live.removed) return showRemoved(app, live)
-  document.body.className = "studio"
-  live.on("removed", () => showRemoved(app, live))
-
-  const say = el("p", { role: "status", className: "toast" })
-  let quiet = 0
-  const toast = (text: string) => { say.textContent = text; say.classList.add("on"); clearTimeout(quiet); quiet = window.setTimeout(() => say.classList.remove("on"), 4500) }
+  const opened = await connect(app, id)
+  if (!opened) return
+  const live: Live = opened // function declarations below do not know that it was checked
+  const { say, toast } = toaster()
   const edit = (ops: Op[], label: string, stroke?: string) => {
     try { live.edit(ops, label, { stroke }).catch(() => {}) } catch (e) { toast((e as Error).message) }
   }
@@ -78,19 +62,8 @@ export async function openStudio(app: HTMLElement, id: string) {
   roving(bar)
   setTool("pencil")
 
-  // ---- 3D ----
-  const poses = el("div", { role: "group", "aria-label": "Preview", className: "switch" })
-  let preview: Preview | null = null
-  try { preview = new Preview() } catch { /* no WebGL: everything else still works */ }
-  for (const [p, label] of [["standing", "Standing"], ["apart", "Taken apart"], ["plate", "Print bed"]] as [Pose, string][])
-    poses.append(el("button", { type: "button", "aria-pressed": String(p === "standing"), onclick: (e: Event) => {
-      for (const b of poses.children) b.ariaPressed = String(b === e.currentTarget)
-      if (preview) preview.pose = p
-    } }, label))
-  if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = "3D preview of the printed mini. Drag to turn it." }
-
-  // ---- facts, colours, settings ----
-  const facts = el("dl", { className: "facts" }), checks = el("ul", { className: "checks" })
+  // ---- 3D, facts, colours, settings ----
+  const print = printBox()
   const colours = el("ul", { className: "colours" })
   const add = el("button", { type: "button", className: "quiet", onclick: () => {
     const used = new Set(live.doc.palette.map((s) => s.key)), hexes = new Set(live.doc.palette.map((s) => s.hex))
@@ -204,66 +177,41 @@ export async function openStudio(app: HTMLElement, id: string) {
   // ---- header ----
   const title = el("input", { type: "text", className: "title", id: "title", "aria-label": "Name of the mini", maxLength: 60, onchange: () => edit([{ t: "name", name: title.value }], "Renamed the mini"),
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") title.blur() } })
-  const people = el("ul", { className: "people", "aria-label": "People here" })
-  const invite = inviteDialog(id, live, toast)
-  const get = async (orca?: string) => {
-    if (!live.online) return toast("You are offline. Download again once you are reconnected.")
-    if (!live.settled) return toast("Your last changes are still being saved. Try again in a moment.")
-    if (!/[^.]/.test(live.doc.cells)) return toast("Nothing is drawn yet, so there is nothing to print.")
-    menu.hidePopover?.()
-    toast("Making the file.")
-    const r = await fetch(`/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`).catch(() => null), file = r?.ok ? await r.blob().catch(() => null) : null
-    if (!file) {
-      const answer = r && !r.ok ? await r.json().catch(() => null) : null
-      return toast(typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : "The download failed. Check your connection and try again.")
-    }
-    const href = URL.createObjectURL(file)
-    el("a", { href, download: /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "mini.3mf" }).click()
-    setTimeout(() => URL.revokeObjectURL(href), 60_000)
-    toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : "Downloaded. In Bambu Studio, click Next, Complete All, Confirm to match the filaments.")
-  }
-  const printer = el("select", { id: "orca-printer", onchange: () => prefs.set("orca", printer.value) }, ...Object.entries(ORCA_PRINTERS).map(([k, p]) => el("option", { value: k }, p.name)))
-  printer.value = prefs.get("orca", "a1mini")
-  const menu = el("div", { id: "more-files", popover: "auto", className: "menu" },
-    el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
-    el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
-    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
-    el("button", { type: "button", onclick: () => save() }, el("strong", {}, "Save as file"), el("span", {}, "The drawing itself, not for printing. Open it again on the start page to go on.")))
-  const save = () => {
-    menu.hidePopover?.()
-    try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) }
-  }
-  const life = lifeBar(id, live, save, toast)
+  const people = el("ul", { className: "people", "aria-label": "People here" }), watching = el("p", { className: "watching" })
+  const save = () => { try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) } }
+  const menu = downloadMenu(id, live, toast, save)
+  const life = lifeBar(id, live, save, toast), share = shareDialog(id, live, life), versions = versionsDialog(live, toast)
   const head = el("header", { className: "bar" },
-    el("a", { href: "/", className: "wordmark" }, "Gridlings"), title, people,
-    el("button", { type: "button", className: "secondary", onclick: () => invite.open() }, "Invite"),
-    el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download 3MF"))
+    el("a", { href: "/", className: "wordmark" }, "Gridlings"), title, people, watching,
+    el("button", { type: "button", className: "secondary", onclick: () => share.open() }, "Share"),
+    downloadButton())
 
   // ---- history ----
   const lastChange = el("span", { className: "last" })
   const history = el("ol", { className: "history", reversed: true })
-  const historyBox = el("div", { id: "history", popover: "auto", className: "history-box" }, el("h2", {}, "Changes"), history)
+  const historyBox = el("div", { id: "history", popover: "auto", className: "history-box" },
+    el("div", { className: "history-head" }, el("h2", {}, "Changes"), el("button", { type: "button", className: "secondary", onclick: () => { historyBox.hidePopover?.(); versions.open() } }, "Earlier versions")), history)
   const offline = el("p", { className: "offline", role: "status" })
   const foot = el("div", { className: "foot" }, where, offline, el("button", { type: "button", className: "log", popovertarget: "history" }, lastChange))
+  const what = (e: Entry) => (e.restored ? `restored the version from ${since(e.restored).replace(/^on /, "")}` : e.label)
   const showHistory = () => {
     const last = live.entries.at(-1)
-    lastChange.textContent = last ? `${last.by.name}: ${last.label}` : "No changes yet"
+    lastChange.textContent = last ? `${last.by.name}: ${what(last)}` : "No changes yet"
     history.replaceChildren(...live.entries.slice(-60).reverse().map((e) => el("li", { className: e.undone ? "undone" : "" },
-      el("span", { className: "dot", style: `background:${e.by.colour}` }), el("span", { className: "what" }, el("strong", {}, e.by.name), ` ${e.label}`),
+      el("span", { className: "dot", style: `background:${e.by.colour}` }), el("span", { className: "what" }, el("strong", {}, e.by.name), ` ${what(e)}`, e.turnedBy && el("span", { className: "turned" }, `${e.undone ? "Undone" : "Redone"} by ${e.turnedBy}`)),
       el("button", { type: "button", className: "quiet", onclick: () => live.setUndone(e, !e.undone).catch((x: Error) => toast(x.message)) }, e.undone ? "Redo" : "Undo"))))
     undo.ariaDisabled = String(!live.undoable)
     redo.ariaDisabled = String(!live.redoable)
   }
 
   const settingsBox = el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings), coloursBox = el("section", {}, el("h2", {}, "Colours and heights"), colours, add)
-  app.replaceChildren(head, life,
+  app.replaceChildren(head, life.bar,
     el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, foot),
     el("aside", { className: "side", "aria-label": "Print" },
-      el("section", { className: "view" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses),
-      facts, checks,
+      print.view, print.facts, print.checks,
       coloursBox, settingsBox,
       el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks())),
-    menu, historyBox, invite.dialog, say)
+    menu, historyBox, share.dialog, versions.dialog, say)
   placeMenus([["#download", menu], [".log", historyBox]])
 
   // ---- keep everything in step ----
@@ -277,23 +225,24 @@ export async function openStudio(app: HTMLElement, id: string) {
     for (const f of fields) f()
     if (!wait) wait = requestAnimationFrame(() => {
       wait = 0
-      const r = report(live.doc, build(live.doc)), [w, h, t] = r.size_mm
-      stage.loose = r.loose
+      stage.loose = print.show(live.doc)
       stage.draw()
-      preview?.show(live.doc)
-      facts.replaceChildren(...([
-        ["Size", w ? `${w} × ${h} × ${t} mm` : "–"], ["Weight", w ? `${r.grams} g` : "–"],
-        ["Filaments", String(r.filaments.length)], ["Filament changes", w ? `about ${r.filament_changes}` : "–"],
-      ] as const).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))
-      facts.title = `Plate colour: ${coreColour(live.doc)}`
-      checks.replaceChildren(...r.problems.map((p) => el("li", { className: "problem" }, p)), ...r.notes.map((p) => el("li", {}, p)))
     })
   }
+  /** One letter, and the number that tells people of the same name apart */
+  const short = (name: string) => [...name][0]!.toUpperCase() + (/\((\d+)\)$/.exec(name)?.[1] ?? "")
   const showPeople = () => people.replaceChildren(...live.people.map((p) => el("li", { title: p.id === live.you.id ? `${p.name} (you)` : p.name, className: p.kind, style: `--who:${p.colour}` },
-    p.kind === "agent" ? p.name : [...p.name][0]!.toUpperCase(), el("span", { className: "sr" }, p.kind === "agent" ? " (agent)" : ` ${p.name}`))))
+    p.kind === "agent" ? p.name : short(p.name), el("span", { className: "sr" }, p.kind === "agent" ? " (agent)" : ` ${p.name}`))))
+  const showWatching = () => {
+    const n = live.counts.watching
+    watching.hidden = !n
+    watching.title = n === 1 ? "One person is only looking" : `${n} people are only looking`
+    watching.replaceChildren(icon("eye"), String(n), el("span", { className: "sr" }, ` ${watching.title}`))
+  }
   live.on("doc", show)
   live.on("entries", showHistory)
   live.on("people", showPeople)
+  live.on("counts", showWatching)
   live.on("refused", toast)
   const showStatus = () => tellOnce(offline,
     !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : live.life?.state === "locked" ? "Offline. This page connects again by itself." : "Offline. Keep drawing, your changes are sent when you are back.")
@@ -306,12 +255,11 @@ export async function openStudio(app: HTMLElement, id: string) {
     for (const part of [bar, coloursBox, settings, history]) part.inert = locked
     document.body.classList.toggle("locked", locked)
     canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD
-    invite.lock(locked)
   }
   live.on("life", showLock)
-  show(); showHistory(); showPeople(); showStatus(); showLock()
+  show(); showHistory(); showPeople(); showWatching(); showStatus(); showLock()
   recent.add(id, live.doc.name)
-  addEventListener("pagehide", () => recent.add(id, live.doc.name))
+  addEventListener("pagehide", () => { if (!live.moving) recent.add(id, live.doc.name) })
 
   addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement
@@ -325,63 +273,7 @@ export async function openStudio(app: HTMLElement, id: string) {
     else if (/^[1-9]$/.test(e.key)) { const s = live.doc.palette[Number(e.key) - 1]; if (s) choose(s.key) }
   })
 
-  invite.agent(await offerTools(live, id))
-}
-
-/** Instead of an error, and instead of trying forever */
-function showRemoved(app: HTMLElement, live: Live) {
-  document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close())
-  document.body.className = "home page"
-  document.title = "Removed · Gridlings"
-  const title = el("h1", { tabIndex: -1 }, "This mini is gone")
-  app.replaceChildren(
-    el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title),
-    el("p", {}, live.removed),
-    live.doc ? el("p", {}, "This page still has the drawing as you last saw it. Save it as a file, then open the file on the start page to go on with it under a new link.") : "",
-    el("div", { className: "tools-row" },
-      live.doc ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, "Save as file") : "",
-      el("a", { className: live.doc ? "secondary" : "primary", href: "/" }, "Start a new mini")),
-    el("footer", { className: "links" }, ...legalLinks()))
-  title.focus()
-}
-
-/** Screen readers read a status again whenever it is set, so set it only when it changes. */
-const tellOnce = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text }
-
-function inviteDialog(id: string, live: Live, toast: (t: string) => void) {
-  const link = `${location.origin}/m/${id}`, command = `claude mcp add --transport http gridlings ${location.origin}/mcp`
-  const ask = `Join my mini at ${link} with the Gridlings tools and draw with me.`
-  const row = (idd: string, label: string, value: string) => el("div", { className: "copy" }, el("label", { htmlFor: idd }, label),
-    el("span", {}, el("input", { id: idd, type: "text", readOnly: true, value, onfocus: (e: Event) => (e.target as HTMLInputElement).select() }),
-      el("button", { type: "button", className: "secondary", onclick: async () => toast((await copy(value)) ? "Copied" : "Copying was blocked. Select the text and copy it.") }, "Copy")))
-  const name = el("input", { id: "my-name", type: "text", maxLength: 24, value: me.name === "Guest" ? "" : me.name, placeholder: "Guest", autocomplete: "nickname", onchange: () => { me.rename(name.value); live.rename() } })
-  const browser = el("p", { className: "webmcp" })
-  const title = el("h2", { id: "invite-title" }), share = row("share", "", link)
-  const agents = el("div", {},
-    el("h3", {}, "Bring an agent"),
-    row("mcp", "Connect Claude Code once. Other MCP clients: use the address at the end.", command),
-    row("ask", "Then ask it", ask),
-    browser)
-  const dialog = el("dialog", { closedby: "any", "aria-labelledby": "invite-title" },
-    title,
-    el("div", { className: "copy" }, el("label", { htmlFor: "my-name" }, "Your name"), el("span", {}, name)),
-    share, agents,
-    el("form", { method: "dialog" }, el("button", { className: "primary" }, "Done")))
-  return {
-    dialog, open: () => dialog.showModal(),
-    /** Nobody can draw in it any more. */
-    lock(locked: boolean) {
-      title.textContent = locked ? "Show this mini" : "Draw together"
-      share.querySelector("label")!.textContent = locked ? "Link for people. Anyone who has it can look at the mini and save it. It is read-only." : "Link for people. Anyone who has it can draw."
-      agents.hidden = locked
-    },
-    agent(n: number) {
-      browser.textContent = n
-        ? `WebMCP is on: an agent in this browser can use ${n} drawing tools on this page.`
-        : "WebMCP is not available in this browser. In Chrome, turn on chrome://flags/#enable-webmcp-testing and reload to let an agent in the browser draw here."
-      browser.classList.toggle("on", n > 0)
-    },
-  }
+  share.agent(await offerTools(live, id))
 }
 
 /** Arrow keys inside the toolbar, for browsers without focusgroup. */
@@ -396,16 +288,5 @@ function roving(bar: HTMLElement) {
     if (to == null) return
     e.preventDefault()
     items[(to + n) % n]!.focus()
-  })
-}
-
-/** Popovers sit next to the button that opens them; done by hand where anchor positioning is missing. */
-function placeMenus(list: [string, HTMLElement][]) {
-  if (CSS.supports("position-area", "block-end")) return
-  for (const [sel, box] of list) box.addEventListener("toggle", () => {
-    const b = document.querySelector(sel)!.getBoundingClientRect(), m = box.getBoundingClientRect()
-    box.style.inset = "auto"
-    box.style.left = `${Math.max(8, Math.min(b.right - m.width, innerWidth - m.width - 8))}px`
-    box.style.top = `${b.bottom + m.height + 8 < innerHeight ? b.bottom + 6 : b.top - m.height - 6}px`
   })
 }

@@ -6,7 +6,18 @@ import { ask, cameBack, intent, note, ownWords, Refused, secrets, signInLink, si
 
 const URGENT_MS = 3 * 3_600_000
 
-export function lifeBar(id: string, live: Live, save: () => void, toast: (text: string) => void): HTMLElement {
+export type LifeBar = {
+  bar: HTMLElement
+  /** The same as pressing the button in the line */
+  keep(): void
+  readonly mayKeep: boolean
+  /** It is in the gallery of whoever is signed in here. */
+  readonly mine: boolean
+  /** Called whenever one of these may have changed */
+  onChange(): void
+}
+
+export function lifeBar(id: string, live: Live, save: () => void, toast: (text: string) => void): LifeBar {
   const words = el("p", {}), said = el("p", { role: "status", className: "said" })
   const keepButton = el("button", { type: "button", className: "primary", onclick: () => void keep() }, "Keep this mini")
   const saveButton = el("button", { type: "button", className: "secondary", onclick: save }, "Save as file")
@@ -15,6 +26,11 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
   let here: Site | null = null
   /** What the server says to the signed-in person alone */
   let own: { life: Live["life"]; mine: boolean } = { life: null, mine: false }
+  const self: LifeBar = {
+    bar, keep: () => void keep(), onChange() {},
+    get mayKeep() { return !keepButton.hidden },
+    get mine() { return own.mine && live.life?.state !== "anonymous" },
+  }
   /** Until then nobody knows whether it is one's own. */
   let loaded = false, asked = false
 
@@ -116,6 +132,7 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     // Also where a full gallery is in the way
     gallery.hidden = !mine && !(here?.account && life?.state === "anonymous")
     bar.hidden = !life && !text && !said.textContent
+    self.onChange()
   }
 
   live.on("life", async () => {
@@ -139,5 +156,5 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     if (told) say(told)
     if (told === "" && wanted && here?.account && live.life?.state === "anonymous") await keep()
   })()
-  return bar
+  return self
 }
