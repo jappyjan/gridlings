@@ -15,8 +15,14 @@ function workspace(live: Live, id: string): Workspace {
     doc: () => live.doc, rev: () => live.rev, people: () => live.people, entries: () => live.entries,
     link: () => `${origin}/m/${id}`,
     fileLink: (orca) => `${origin}/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`,
-    edit: (ops, label) => live.edit(ops, label, { agent: BROWSER_AGENT }),
-    warning: () => (live.unsaved ? "The server cannot store the drawing right now. Your work is kept in memory and stored as soon as possible. Tell the person you work with to keep the page open." : undefined),
+    edit(ops, label) {
+      const sent = live.edit(ops, label, { agent: BROWSER_AGENT })
+      if (live.online) return sent
+      sent.catch(() => {}) // the page shows it, should the server refuse it later
+      return Promise.resolve()
+    },
+    warning: () => (!live.online ? "This page is offline. What you draw is sent when it is connected again. Tell the person you work with to keep the page open."
+      : live.unsaved ? "The server cannot store the drawing right now. Your work is kept in memory and stored as soon as possible. Tell the person you work with to keep the page open." : undefined),
     async undo() {
       const last = live.entries.findLast((e) => e.by.id === agentId && !e.undone)
       if (!last) return null

@@ -1,5 +1,5 @@
 // The browser's copy of a drawing. Your own edits show at once; the server decides the order.
-import { applyAll, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
+import { applyAll, BadEdit, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
 import type { Entry, Person, ToClient, ToServer } from "../shared/protocol.ts"
 import { me } from "./dom.ts"
 
@@ -75,7 +75,7 @@ export class Live {
     this.#toggles.delete(mid)
     this.entries = this.entries.map((e) => (e.id === t.entry.id ? t.entry : e))
     this.#emit("entries")
-    t.fail(new Error(reason))
+    t.fail(new BadEdit(reason))
   }
   #send(m: ToServer) { if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(m)) }
 
@@ -117,7 +117,7 @@ export class Live {
       if (m.mid) { this.#toggles.get(m.mid)?.done(); this.#toggles.delete(m.mid) }
     } else if (m.t === "refused") {
       const i = this.#pending.findIndex((p) => p.mid === m.mid)
-      if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(new Error(m.reason)); this.#rebuild() }
+      if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(new BadEdit(m.reason)); this.#rebuild() }
       const undoing = !!m.mid && this.#toggles.has(m.mid)
       if (m.mid) this.#untoggle(m.mid, m.reason)
       if (m.gone != null) { this.entries = this.entries.filter((e) => e.id > m.gone!); this.#emit("entries") }
@@ -164,7 +164,7 @@ export class Live {
   }
   /** One step back or forward through your own changes, after everything you drew has arrived. */
   step(which: "undoable" | "redoable"): Promise<void> {
-    if (!this.online) return Promise.reject(new Error("You are offline. Undo works again once you are reconnected."))
+    if (!this.online) return Promise.reject(new BadEdit("You are offline. Undo works again once you are reconnected."))
     return this.#sent.then(() => {
       const e = this[which]
       if (e) return this.setUndone(e, which === "undoable")
@@ -172,7 +172,7 @@ export class Live {
   }
   /** Undo or redo one change. The list changes at once, so pressing undo twice quickly undoes two changes. */
   setUndone(entry: Entry, undone: boolean): Promise<void> {
-    if (!this.online) return Promise.reject(new Error("You are offline. Undo works again once you are reconnected."))
+    if (!this.online) return Promise.reject(new BadEdit("You are offline. Undo works again once you are reconnected."))
     return new Promise((done, fail) => {
       const mid = uid()
       this.#toggles.set(mid, { entry, done, fail })

@@ -190,11 +190,20 @@ export async function openStudio(app: HTMLElement, id: string) {
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") title.blur() } })
   const people = el("ul", { className: "people", "aria-label": "People here" })
   const invite = inviteDialog(id, live, toast)
-  const get = (orca?: string) => {
-    if (!live.online || !live.settled) return toast("Your last changes are still being saved. Try again in a moment.")
+  const get = async (orca?: string) => {
+    if (!live.online) return toast("You are offline. Download again once you are reconnected.")
+    if (!live.settled) return toast("Your last changes are still being saved. Try again in a moment.")
     if (!/[^.]/.test(live.doc.cells)) return toast("Nothing is drawn yet, so there is nothing to print.")
-    el("a", { href: `/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`, download: "" }).click()
     menu.hidePopover?.()
+    toast("Making the file.")
+    const r = await fetch(`/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`).catch(() => null), file = r?.ok ? await r.blob().catch(() => null) : null
+    if (!file) {
+      const answer = r && !r.ok ? await r.json().catch(() => null) : null
+      return toast(typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : "The download failed. Check your connection and try again.")
+    }
+    const href = URL.createObjectURL(file)
+    el("a", { href, download: /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "mini.3mf" }).click()
+    setTimeout(() => URL.revokeObjectURL(href), 60_000)
     toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : "Downloaded. In Bambu Studio, click Next, Complete All, Confirm to match the filaments.")
   }
   const printer = el("select", { id: "orca-printer", onchange: () => prefs.set("orca", printer.value) }, ...Object.entries(ORCA_PRINTERS).map(([k, p]) => el("option", { value: k }, p.name)))
@@ -263,7 +272,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   live.on("people", showPeople)
   live.on("refused", toast)
   const showStatus = () => tellOnce(offline,
-    !live.online ? live.refusal || "Offline. Keep drawing, your changes are sent when you are back."
+    !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : "Offline. Keep drawing, your changes are sent when you are back.")
     : live.unsaved ? "Not saved: the server has a problem. Keep this page open, it tries again." : "")
   live.on("status", showStatus)
   show(); showHistory(); showPeople(); showStatus()
