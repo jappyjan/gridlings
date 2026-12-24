@@ -125,6 +125,36 @@ try {
   await until("height", async () => (await call("get_mini")).colors.find((c: any) => c.key === "e").height_mm === 2)
   step("a height slider changes the model")
 
+  // Best look, or fewer filament changes
+  const plate = async () => (await call("get_mini")).print.plate_color, changes = async (id: string) => Number((await anna.locator(`.way:has(#${id}) .cost`).textContent())!.match(/\d+/)?.[0])
+  assert.ok(await anna.getByRole("radio", { name: "Best look" }).isChecked())
+  // The ghost's outline is all black, so the inside is too, and the best look costs nothing extra
+  const edge = (key: string) => call("draw_shapes", { shapes: [{ shape: "pixel", key, x: 7, y: 0 }] })
+  await until("equal costs", async () => (await changes("best-look")) === (await changes("save-filament")))
+  assert.match((await anna.locator("#why").textContent())!, /outline is all/)
+  await edge("g")
+  await until("both costs", async () => (await changes("best-look")) > (await changes("save-filament")))
+  await anna.getByRole("radio", { name: "Save filament" }).check()
+  await until("a plate", async () => (await plate()) !== "auto")
+  await until("Ben sees it too", () => ben.getByRole("radio", { name: "Save filament" }).isChecked())
+  await anna.getByRole("radio", { name: "Best look" }).check()
+  await until("no plate", async () => (await plate()) === "auto")
+  await edge("k")
+  await until("equal costs again", async () => (await changes("best-look")) === (await changes("save-filament")))
+  step("the switch between best look and saving filament works for everyone")
+
+  // The colours to draw with are beside the tools, and taking one up ends erasing
+  const known0 = await call("get_mini"), pressed = () => anna.locator(".tools [aria-pressed=true]").first().getAttribute("aria-label")
+  const second = known0.colors[1].name
+  await anna.getByRole("radio", { name: second, exact: true }).click()
+  await anna.getByRole("button", { name: "Eraser" }).click()
+  await anna.getByRole("radio", { name: second, exact: true }).click()
+  assert.equal(await pressed(), "Pencil")
+  assert.ok(await anna.getByRole("radio", { name: second, exact: true }).isChecked())
+  await anna.getByRole("textbox", { name: "Colour name" }).nth(1).focus()
+  assert.ok(await anna.evaluate(() => { const side = document.querySelector(".side")!, list = document.querySelector(".colours")!; return side.scrollTop === 0 && list.getBoundingClientRect().bottom <= innerHeight }), "all colours can be changed without scrolling")
+  step("a colour is taken up beside the tools")
+
   // The 3D preview, enlarged
   const scene = anna.locator(".scene canvas"), small = (await scene.boundingBox())!
   await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
@@ -248,7 +278,30 @@ try {
   await phone.locator(".board").waitFor()
   await phone.waitForTimeout(500)
   assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling")
+  assert.ok(await phone.evaluate(() => [...document.querySelectorAll(".pot")].slice(0, 6).every((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight })), "the colours are beside the drawing")
   await shot(phone, "phone")
+  // One view at a time, each filling the screen
+  const shown = () => phone.evaluate(() => [".mat", ".view", ".colours", ".ways", ".settings"].filter((s) => (document.querySelector(s) as HTMLElement).checkVisibility()))
+  const tab = (name: string) => phone.getByRole("group", { name: "View", exact: true }).getByRole("button", { name })
+  assert.deepEqual(await shown(), [".mat"])
+  await tab("Colours").click()
+  assert.deepEqual(await shown(), [".view", ".colours"])
+  await tab("Print").click()
+  assert.deepEqual(await shown(), [".view", ".ways"])
+  assert.ok(await phone.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), "the page itself never scrolls")
+  await tab("Draw").click()
+  await phone.getByRole("radio", { name: "Yellow", exact: true }).click()
+  const paper = (await phone.locator(".board").boundingBox())!
+  const back = phone.getByRole("button", { name: "Undo my last change" }), usable = async (what: typeof back) => (await what.getAttribute("aria-disabled")) !== "true"
+  await phone.mouse.click(paper.x + paper.width / 2, paper.y + paper.height / 2)
+  await until("a pixel from the phone", () => usable(back))
+  await back.click()
+  await until("undone on the phone", () => usable(phone.getByRole("button", { name: "Redo", exact: true })))
+  // Turned to a wide screen, undo is back beside the tools
+  await phone.setViewportSize({ width: 1200, height: 800 })
+  await phone.locator(".tools .steps").waitFor({ state: "attached" })
+  assert.deepEqual(await shown(), [".mat", ".view", ".colours", ".ways"])
+  step("a phone shows one view at a time, with undo below the drawing")
 
   // Fingers draw and press, they do not zoom or select
   const finger = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
@@ -256,7 +309,7 @@ try {
   await finger.goto(link)
   await finger.locator(".board").waitFor()
   const touch = await finger.evaluate(() => {
-    const style = (q: string) => getComputedStyle(document.querySelector(q)!), facts = document.querySelector(".facts")!
+    const style = (q: string) => getComputedStyle(document.querySelector(q)!), facts = document.querySelector(".stats")!
     const taken = (e: Event) => { facts.dispatchEvent(e); return e.defaultPrevented }, how = { bubbles: true, cancelable: true }
     return {
       selectable: [".board", ".tools", ".tools button", ".view canvas", ".foot", ".colours", ".height input"].filter((q) => style(q).userSelect !== "none"),

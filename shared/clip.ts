@@ -21,7 +21,7 @@ export type Spot = { x: number; y: number; w: number; h: number; turned: boolean
 export type Size = { block: number; length: number; bite: number }
 
 /** Plastic left around a socket */
-const WALL = 0.6
+export const WALL = 0.6
 const BLOCK_WIDTH = 4.8
 /** Half the width of the socket: behind the lip, and at the lip */
 export const CAVITY = BLOCK_WIDTH / 2 - WALL, LIP = CAVITY - 0.35
