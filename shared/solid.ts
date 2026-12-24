@@ -1,5 +1,7 @@
 // Pixels to watertight solids, plus the checks that say whether it will print.
-import { EMPTY, at, snap, type Doc } from "./doc.ts"
+import { CAVITY, centre, clip, findSpots, LIP, lipHeights, minHalf, MOUTH, WALL, type Size, type Spot } from "./clip.ts"
+import { grip, inBump, ROOM } from "./grip.ts"
+import { EMPTY, at, type Doc } from "./doc.ts"
 
 export type Mesh = { positions: number[]; triangles: number[] }
 export type Part = Mesh & { name: string; hex: string; z0: number; z1: number; area: number }
@@ -7,14 +9,15 @@ export type Body = { name: string; parts: Part[]; origin: [number, number]; size
 
 export const BASE_THICKNESS = 3
 const MIN_TAB = 6
-/** A half thinner than this has no room for pegs. */
-const MIN_HALF = 2
 /** Distance between things on the print bed */
 const APART = 8
 
 // Point kinds per grid corner: the corner itself, its twin where it is split, bridge ends
 // near either end of the edge going right (H) and up (V), and the cell's middle.
 const CORNER = 0, TWIN = 1, H0 = 2, H1 = 3, V0 = 4, V1 = 5, MID = 6
+
+/** A rectangular opening in the middle of a block of full cells: lower left cell, cells across and up, half its size in mm. */
+export type Hole = { i: number; j: number; w: number; h: number; rx: number; ry: number }
 
 /**
  * Extrudes a set of grid cells between two heights. `inside(i, j)`: j counts up.
@@ -26,7 +29,7 @@ const CORNER = 0, TWIN = 1, H0 = 2, H1 = 3, V0 = 4, V1 = 5, MID = 6
  * `filled`: all cells of the figure, if this is only one of its colours. Then a bridge goes only
  * where the figure itself touches at a corner, and belongs to the colour of the lower cell.
  */
-export function extrude(xs: number[], ys: number[], inside: (i: number, j: number) => boolean, z0: number, z1: number, bridge: number, filled = inside) {
+export function extrude(xs: number[], ys: number[], inside: (i: number, j: number) => boolean, z0: number, z1: number, bridge: number, holes: Hole[] = [], filled = inside) {
   const nx = xs.length - 1, ny = ys.length - 1
   const within = (i: number, j: number) => i >= 0 && j >= 0 && i < nx && j < ny
   const full = (i: number, j: number) => within(i, j) && inside(i, j)
@@ -58,12 +61,29 @@ export function extrude(xs: number[], ys: number[], inside: (i: number, j: numbe
   }
 
   let area = polys.length * bridge * bridge / 2
+  const extra = (key: number) => { const n = ids.get(key); return n === undefined ? [] : [n] }
+  holes.forEach((o, k) => {
+    // Twins as for the cells below: the upper corners of the block may be split
+    const corner = (i: number, j: number) => point(base(i, j) + (split[j * (nx + 1) + i] && j === o.j + o.h ? TWIN : CORNER), xs[i]!, ys[j]!)
+    const across = (j: number) => Array.from({ length: o.w }, (_, i) => [corner(o.i + i, j), ...extra(base(o.i + i, j) + H0), ...extra(base(o.i + i, j) + H1)]).flat()
+    const upward = (i: number) => Array.from({ length: o.h }, (_, j) => [corner(i, o.j + j), ...extra(base(i, o.j + j) + V0), ...extra(base(i, o.j + j) + V1)]).flat()
+    const [l, r, b, t] = [o.i, o.i + o.w, o.j, o.j + o.h], cx = (xs[l]! + xs[r]!) / 2, cy = (ys[b]! + ys[t]!) / 2
+    const inner = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([x, y], c) => point(-1 - k * 4 - c, cx + x * o.rx, cy + y * o.ry))
+    const se = corner(r, b), ne = corner(r, t), nw = corner(l, t)
+    const sides = [[...across(b), se], [...upward(r), ne], [...across(t), ne].reverse(), [...upward(l), nw].reverse()]
+    sides.forEach((side, c) => {
+      const a = inner[c]!
+      for (let m = 0; m + 1 < side.length; m++) polys.push([a, side[m]!, side[m + 1]!])
+      polys.push([a, side.at(-1)!, inner[(c + 1) % 4]!])
+    })
+    area += (xs[r]! - xs[l]!) * (ys[t]! - ys[b]!) - 4 * o.rx * o.ry
+  })
+  const cut = (i: number, j: number) => holes.some((o) => i >= o.i && j >= o.j && i < o.i + o.w && j < o.j + o.h)
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    if (!full(i, j)) continue
+    if (!full(i, j) || cut(i, j)) continue
     area += (xs[i + 1]! - xs[i]!) * (ys[j + 1]! - ys[j]!)
     const at = (ci: number, cj: number) =>
       point(base(ci, cj) + (split[cj * (nx + 1) + ci] && j < cj ? TWIN : CORNER), xs[ci]!, ys[cj]!)
-    const extra = (key: number) => { const n = ids.get(key); return n === undefined ? [] : [n] }
     const ring = [
       at(i, j), ...extra(base(i, j) + H0), ...extra(base(i, j) + H1),
       at(i + 1, j), ...extra(base(i + 1, j) + V0), ...extra(base(i + 1, j) + V1),
@@ -105,7 +125,8 @@ export function outlineColours(d: Doc): string[] {
     const h = hex.get(at(d, x, y))
     if (h && [at(d, x - 1, y), at(d, x + 1, y), at(d, x, y - 1), at(d, x, y + 1)].includes(EMPTY)) count.set(h, (count.get(h) ?? 0) + 1)
   }
-  return [...count].sort((a, b) => b[1] - a[1]).map(([h]) => h)
+  // Equal counts in a fixed order, so that a mirrored half gets the same colours
+  return [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([h]) => h)
 }
 
 /** What is behind the relief: a chosen colour, the main colour of the outline for the best look, or the darkest colour in use */
@@ -138,8 +159,8 @@ export type Model = {
   front: Body
   /** The mirrored half for the other side, printed face up like the front */
   back: Body | null
-  /** All pegs side by side as they are printed, and where each one goes, in front coordinates */
-  pegs: { body: Body; at: Pt[]; length: number } | null
+  /** All clips side by side as they are printed, and where the middle of each one goes, in front coordinates */
+  clips: { body: Body; at: { x: number; y: number; turned: boolean }[]; height: number } | null
   base: Body | null
   /** Where a half stands, in its own print coordinates: x centre, y of the sole */
   foot: { x: number; y: number }
@@ -149,7 +170,7 @@ export type Model = {
 }
 type Pt = [number, number]
 
-export const bodies = (m: Model): Body[] => [m.front, m.back, m.base, m.pegs?.body].filter((b): b is Body => !!b)
+export const bodies = (m: Model): Body[] => [m.front, m.back, m.base, m.clips?.body].filter((b): b is Body => !!b)
 
 function bounds(parts: Part[]) {
   const box = [Infinity, Infinity, 0, -Infinity, -Infinity, 0] as [number, number, number, number, number, number]
@@ -172,24 +193,23 @@ export function build(d: Doc): Model | null {
   const p = d.print, tab = tabSpan(d)
   if (!tab) return null
   const px = p.pixel, core = coreColour(d), double = p.back === "double"
-  const plate = double ? snap(Math.max(p.core, MIN_HALF), p.layer) : p.core
-  const holes = double ? sockets(d) : null
+  const plate = double ? Math.max(p.core, minHalf(p.layer)) : p.core
+  const found = double ? findSpots(d) : null
   // A socket stops two layers below the relief, so nothing shows through.
   const depth = plate - 2 * p.layer
   const thick = double ? 2 * plate : plate + (p.back === "picture" ? 2 * p.layer : 0)
-  const make = (doc: Doc, name: string, at: Pt[]) => half(doc, name, core, plate, holes ? { side: holes.side, at, depth } : null)
-  const W = d.w * px
+  const make = (doc: Doc, name: string, spots: Spot[] = []) => half(doc, name, core, plate, found ? { size: found.size, spots, depth } : null)
   return {
     core, thick,
     foot: { x: ((tab.from + tab.to + 1) / 2) * px, y: (d.h - 1 - tab.row) * px },
-    front: make(d, double ? `${d.name} front` : d.name, holes?.at ?? []),
-    back: double ? make(mirrored(d), `${d.name} back`, holes?.at.map(([x, y]): Pt => [W - x, y]) ?? []) : null,
-    pegs: holes && pegs(d, core, holes, 2 * depth - 0.3),
+    front: make(d, double ? `${d.name} front` : d.name, found?.spots),
+    back: double ? make(mirrored(d), `${d.name} back`, found?.spots.map((s) => ({ ...s, x: d.w - s.x - s.w }))) : null,
+    clips: found && clips(d, core, found.size, found.spots, depth),
     base: p.stand === "base" ? buildBase(d, (tab.to - tab.from + 1) * px, thick, core) : null,
   }
 }
 
-function half(d: Doc, name: string, core: string, plate: number, holes: { side: number; at: Pt[]; depth: number } | null): Body {
+function half(d: Doc, name: string, core: string, plate: number, sockets: { size: Size; spots: Spot[]; depth: number } | null): Body {
   const p = d.print, px = p.pixel, tab = tabSpan(d)!, stand = p.stand === "base"
   const pad = stand ? Math.max(0, -tab.from, tab.to - d.w + 1) : 0
   const sole = d.h - 1 - tab.row
@@ -204,68 +224,77 @@ function half(d: Doc, name: string, core: string, plate: number, holes: { side: 
   const top = skin + plate
   const parts: Part[] = []
   type Cells = (i: number, j: number) => boolean
-  const add = (label: string, hex: string, z0: number, z1: number, inside: Cells, b: number, grid: [number[], number[]] = [xs, ys], filled?: Cells) => {
-    const m = extrude(...grid, inside, +z0.toFixed(3), +z1.toFixed(3), b, filled)
+  const add = (label: string, hex: string, z0: number, z1: number, inside: Cells, b: number, holes: Hole[] = [], filled?: Cells, grid: [number[], number[]] = [xs, ys]) => {
+    const m = extrude(...grid, inside, +z0.toFixed(3), +z1.toFixed(3), b, holes, filled)
     if (m.triangles.length) parts.push({ name: label, hex, z0, z1, ...m })
   }
-  // Sockets sit on half-pixel lines. That keeps clear of the corner bridges, which reach 0.45 of a pixel.
-  // Only the lines around the sockets are added: a drawing full of colours is large enough without them.
-  const fine = (v: number[], axis: 0 | 1) => {
-    const more = (holes?.at ?? []).flatMap((c) => [holes!.side / 2, (holes!.side + px) / 2].flatMap((r) => [c[axis] - r, c[axis] + r]))
-    return more.reduce((all, a) => (a > v[0]! && a < v.at(-1)! && all.every((b) => Math.abs(a - b) > 1e-6) ? [...all, a] : all), v).toSorted((a, b) => a - b)
+  const { mouth, lip } = lipHeights(p.layer)
+  const slabs = sockets ? ([["socket mouths", 0, mouth, MOUTH], ["socket lips", mouth, lip, LIP], ["sockets", lip, sockets.depth, CAVITY]] as const) : []
+  const opening = (s: Spot, r: number): Hole => {
+    const long = sockets!.size.length / 2
+    return { i: s.x + pad, j: d.h - sole - s.y - s.h + 1, w: s.w, h: s.h, rx: s.turned ? r : long, ry: s.turned ? long : r }
   }
-  const mid = (v: number[], i: number) => (v[i]! + v[i + 1]!) / 2
-  /** For each cell between the fine lines, the pixel it is part of */
-  const owner = (f: number[], v: number[]) => f.slice(1).map((_, i) => v.findLastIndex((a) => a < mid(f, i)))
-  const fx = fine(xs, 0), fy = fine(ys, 1), ox = owner(fx, xs), oy = owner(fy, ys)
-  /** The socket whose square, `rim` larger on each side, holds the middle of this cell. */
-  const socket = (i: number, j: number, rim = 0) => holes
-    ? holes.at.findIndex(([x, y]) => Math.abs(mid(fx, i) - x) < holes.side / 2 + rim && Math.abs(mid(fy, j) - y) < holes.side / 2 + rim) : -1
+  const covers = (o: Hole, i: number, j: number) => i >= o.i && j >= o.j && i < o.i + o.w && j < o.j + o.h
 
   if (goesThrough(d)) {
     // The tab continues the colours of the feet, so that it does not break off where two colours meet.
     const feet = Array.from({ length: d.w }, (_, x) => x).filter((x) => at(d, x, tab.row) !== EMPTY)
     const under = (x: number) => at(d, feet.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a)), tab.row)
-    const map = (nx: number, ny: number, f: (i: number, j: number) => string) => {
-      const keys = Array.from({ length: nx * ny }, (_, n) => f(n % nx, Math.floor(n / nx)))
-      return { of: (k: string): Cells => (i, j) => keys[j * nx + i] === k, filled: ((i, j) => keys[j * nx + i] !== EMPTY) as Cells, keys }
-    }
     const nx = xs.length - 1, ny = ys.length - 1
     const outline = outlineColours(d), used = usedColours(d), seen = new Set(used.filter((s) => outline.includes(s.hex)).map((s) => s.key))
-    const main = used.find((s) => s.hex === outline[0])!.key, hides = seen.size < used.length
-    const drawn = map(nx, ny, (i, j) => (isTab(i, j) ? under(i - pad) : key(i, j)))
+    const main = used.find((s) => s.hex === outline[0])!.key
+    const drawn = Array.from({ length: nx * ny }, (_, n) => { const i = n % nx, j = Math.floor(n / nx); return isTab(i, j) ? under(i - pad) : key(i, j) })
     /** The same behind the relief, where hidden colours give way to the main one */
-    const figure = map(nx, ny, (i, j) => { const k = drawn.keys[j * nx + i]!; return k === EMPTY || seen.has(k) ? k : main })
-    const colour = (i: number, j: number) => figure.keys[oy[j]! * nx + ox[i]!]!
-    // The roof over a socket is printed in mid-air. It holds best in one piece, so it gets the most
-    // common colour there. It rests on the rim of the socket, but never shows on the outside.
-    const roofs = (holes?.at ?? []).map(() => new Map<string, number>()), affected = new Set<string>()
-    const low = map(ox.length, oy.length, (i, j) => {
-      const k = colour(i, j), n = socket(i, j)
-      if (socket(i, j, px / 2) >= 0) affected.add(k)
-      if (n < 0) return k
-      roofs[n]!.set(k, (roofs[n]!.get(k) ?? 0) + 1)
-      return EMPTY
+    const behind = drawn.map((k) => (k === EMPTY || seen.has(k) ? k : main))
+    const filled: Cells = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && drawn[j * nx + i] !== EMPTY
+    const of = (keys: string[], k: string): Cells => (i, j) => keys[j * nx + i] === k
+
+    // The block around a socket is in one colour as far as it cannot be seen. If more than one colour
+    // of the outline reaches it, each keeps its piece of the wall.
+    const blocks = (sockets?.spots ?? []).map((spot) => {
+      const o = opening(spot, 0), cells = Array.from({ length: o.w * o.h }, (_, n) => [o.i + (n % o.w), o.j + Math.floor(n / o.w)] as const)
+      const bare = cells.filter(([i, j]) => [key(i - 1, j), key(i + 1, j), key(i, j - 1), key(i, j + 1)].includes(EMPTY))
+      const walls = new Set(bare.map(([i, j]) => behind[j * nx + i]!)), fill = walls.size === 1 ? [...walls][0]! : main
+      for (const c of cells) if (!bare.includes(c)) behind[c[1] * nx + c[0]] = fill
+      return { spot, fill, mixed: walls.size > 1, keys: new Set([fill, ...walls]) }
     })
-    const roof = roofs.map((r) => [...r].reduce((a, b) => (b[1] > a[1] ? b : a))[0])
-    const buried: Cells = (i, j) => [-1, 0, 1].every((a) => [-1, 0, 1].every((b) => solid(ox[i + a] ?? -1, oy[j + b] ?? -1)))
-    const high = map(ox.length, oy.length, (i, j) => { const n = socket(i, j, px / 2); return n >= 0 && buried(i, j) ? roof[n]! : colour(i, j) })
+    const mixed = blocks.filter((b) => b.mixed)
+    /** The pieces of one colour in such a block: a grid of its own, with lines along the opening */
+    const wall = (label: string, hex: string, k: string, z0: number, z1: number, o: Hole) => {
+      const cut = (v: number[], from: number, n: number, r: number) => {
+        const lines = Array.from({ length: n + 3 }, (_, c) => { const i = from - 1 + c; return v[i] ?? (i < 0 ? v[0]! + i * px : v.at(-1)! + (i - v.length + 1) * px) })
+        const centre = (lines[1]! + lines[n + 1]!) / 2
+        const all = [...lines, ...[centre - r, centre + r].filter((a) => lines.every((b) => Math.abs(a - b) > 1e-3))].sort((a, b) => a - b)
+        const mids = all.slice(1).map((a, i) => (a + all[i]!) / 2)
+        return { all, pixel: mids.map((m) => from - 1 + lines.findLastIndex((a) => a < m)), open: mids.map((m) => Math.abs(m - centre) < r) }
+      }
+      const x = cut(xs, o.i, o.w, o.rx), y = cut(ys, o.j, o.h, o.ry)
+      add(`${label}, socket walls`, hex, z0, z1, (i, j) => covers(o, x.pixel[i]!, y.pixel[j]!) && !(x.open[i] && y.open[j]) && of(behind, k)(x.pixel[i]!, y.pixel[j]!),
+        Math.min(bridge, WALL - 0.05), [], (i, j) => filled(x.pixel[i]!, y.pixel[j]!), [x.all, y.all])
+    }
+
+    const changed = new Set(drawn.flatMap((k, n) => (k === behind[n] ? [] : [k, behind[n]!])))
     for (const { key: k, name: label, hex, height } of used) {
-      const pegged = holes && affected.has(k), alone = seen.has(k) && !(hides && k === main)
-      if (alone && !pegged) { add(label, hex, 0, top + height, figure.of(k), bridge, [xs, ys], figure.filled); continue }
-      if (skin) add(`${label} (back)`, hex, 0, skin, drawn.of(k), bridge, [xs, ys], drawn.filled)
-      if (pegged) {
-        add(`${label} with sockets`, hex, 0, holes.depth, low.of(k), bridge, [fx, fy], low.filled)
-        add(`${label} over sockets`, hex, holes.depth, top, high.of(k), bridge, [fx, fy], high.filled)
-      } else add(`${label} inside`, hex, skin, top, figure.of(k), bridge, [xs, ys], figure.filled)
-      add(label, hex, top, top + height, (i, j) => key(i, j) === k, bridge, [xs, ys], (i, j) => key(i, j) !== EMPTY)
+      const mine = blocks.filter((b) => b.keys.has(k))
+      if (!mine.length && !changed.has(k)) { add(label, hex, 0, top + height, of(drawn, k), bridge, [], filled); continue }
+      if (skin) add(`${label} (back)`, hex, 0, skin, of(drawn, k), bridge, [], filled)
+      const holes = mine.filter((b) => !b.mixed), rest: Cells = (i, j) => of(behind, k)(i, j) && !mixed.some((b) => covers(opening(b.spot, 0), i, j))
+      // One solid where no opening is in the way: a drawing full of colours is large enough.
+      const joined = mine.length > 0 && !holes.length
+      if (joined) add(`${label} beside sockets`, hex, 0, top, rest, bridge, [], filled)
+      for (const [what, z0, z1, r] of mine.length ? slabs : []) {
+        if (holes.length) add(`${label}, ${what}`, hex, z0, z1, rest, bridge, holes.map((b) => opening(b.spot, r)), filled)
+        for (const b of mine) if (b.mixed) wall(label, hex, k, z0, z1, opening(b.spot, r))
+      }
+      add(`${label} inside`, hex, mine.length ? sockets!.depth : skin, top, joined ? (i, j) => of(behind, k)(i, j) && !rest(i, j) : of(behind, k), bridge, [], filled)
+      add(label, hex, top, top + height, (i, j) => key(i, j) === k, bridge, [], (i, j) => key(i, j) !== EMPTY)
     }
     return body(name, parts)
   }
 
-  if (holes) {
-    add("Plate with sockets", core, 0, holes.depth, (i, j) => solid(ox[i]!, oy[j]!) && socket(i, j) < 0, bridge, [fx, fy])
-    add("Plate", core, holes.depth, top, solid, bridge)
+  if (sockets) {
+    for (const [what, z0, z1, r] of slabs) add(`Plate, ${what}`, core, z0, z1, solid, bridge, sockets.spots.map((s) => opening(s, r)))
+    add("Plate", core, sockets.depth, top, solid, bridge)
   } else add("Plate", core, skin, top, solid, bridge)
   if (skin && stand) add("Tab", core, 0, skin, isTab, 0)
   for (const s of usedColours(d)) {
@@ -275,73 +304,41 @@ function half(d: Doc, name: string, core: string, plate: number, holes: { side: 
   return body(name, parts)
 }
 
-/** Up to four places for pegs, as far apart as the figure allows. Smaller pegs where it is slim. */
-function sockets(d: Doc): { side: number; at: Pt[] } | null {
-  const u = d.print.pixel / 2, wall = Math.ceil(0.6 / u - 1e-6)
-  for (const wish of [2.8, 1.5]) {
-    let m = Math.ceil(wish / u - 1e-6)
-    if (m % 2) m++
-    const k = (2 * wall + m) / 2, spots: Pt[] = []
-    if (!Number.isInteger(k)) continue
-    for (let y = 0; y + k <= d.h; y++) for (let x = 0; x + k <= d.w; x++) {
-      let full = true
-      for (let j = 0; full && j < k; j++) for (let i = 0; full && i < k; i++) full = at(d, x + i, y + j) !== EMPTY
-      if (full) spots.push([(x + k / 2) * 2 * u, (d.h - y - k / 2) * 2 * u])
-    }
-    if (!spots.length) continue
-    const far = (a: Pt, b: Pt) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))
-    // Start near the middle of the topmost row, then keep adding the spot farthest from all others.
-    const rowTop = spots.filter((s) => s[1] === spots[0]![1]), chosen: Pt[] = [rowTop[rowTop.length >> 1]!]
-    while (chosen.length < 4) {
-      const gap = (s: Pt) => Math.min(...chosen.map((c) => far(s, c)))
-      const next = spots.reduce((a, b) => (gap(b) > gap(a) + 1e-6 ? b : a))
-      if (gap(next) < k * 2 * u + 2) break
-      chosen.push(next)
-    }
-    return { side: m * u, at: chosen }
-  }
-  return null
+function clips(d: Doc, hex: string, size: Size, spots: Spot[], depth: number) {
+  const one = clip(size, d.print.layer, depth, d.print.gap), dx = one.length + 3, dy = one.width + 3
+  const parts = spots.map((_, i): Part => ({
+    name: `Clip ${i + 1}`, hex, z0: 0, z1: one.height, area: one.area, triangles: one.triangles,
+    positions: one.positions.map((v, k) => (k % 3 === 0 ? v + (i % 2) * dx : k % 3 === 1 ? v + (i >> 1) * dy : v)),
+  }))
+  const at = spots.map((s) => { const [x, y] = centre(d, s); return { x, y, turned: s.turned } })
+  return { body: body(`${d.name} clips`, parts), at, height: one.height }
 }
 
-/**
- * Loose square pegs. The ends are tapered to find the socket, and the waist is a little
- * slimmer because the first layer of a print bulges into the mouth of the socket.
- */
-function pegs(d: Doc, hex: string, holes: { side: number; at: Pt[] }, length: number) {
-  const r = holes.side / 2 - d.print.gap, step = holes.side + 3
-  const rings: Pt[] = [[r - 0.3, 0], [r, 0.4], [r, length / 2 - 0.4], [r - 0.12, length / 2 - 0.2], [r - 0.12, length / 2 + 0.2], [r, length / 2 + 0.4], [r, length - 0.4], [r - 0.3, length]]
-  const parts = holes.at.map((_, i): Part => {
-    const positions: number[] = [], triangles: number[] = []
-    for (const [h, z] of rings) for (const [x, y] of [[-h, -h], [h, -h], [h, h], [-h, h]] as Pt[]) positions.push(x + (i % 2) * step, y + (i >> 1) * step, z)
-    for (let k = 0; k + 1 < rings.length; k++) for (let c = 0; c < 4; c++) {
-      const a = k * 4 + c, b = k * 4 + ((c + 1) % 4)
-      triangles.push(a, b, b + 4, a, b + 4, a + 4)
-    }
-    const t = (rings.length - 1) * 4
-    triangles.push(0, 2, 1, 0, 3, 2, t, t + 1, t + 2, t, t + 2, t + 3)
-    return { name: `Peg ${i + 1}`, hex, z0: 0, z1: length, area: (2 * r) ** 2, positions, triangles }
-  })
-  return { body: body(`${d.name} pegs`, parts), at: holes.at, length }
-}
-
-/** A round base made of pixels, with a slot. Centred on the origin. */
+/** A round base made of pixels, with a slot and the fingers that grip the tab in it. Centred on the origin. */
 function buildBase(d: Doc, tabWidth: number, thick: number, core: string): Body {
   const px = d.print.pixel, r = d.print.baseDiameter / 2, n = Math.max(3, Math.round((2 * r) / px))
-  const sx = tabWidth / 2 + d.print.gap + 0.05, sy = thick / 2 + d.print.gap + 0.05
-  const lines = (slot: number) => {
-    const grid = Array.from({ length: n + 1 }, (_, i) => (i - n / 2) * px)
-    return [...grid.filter((v) => Math.abs(Math.abs(v) - slot) > 1e-3), -slot, slot].sort((a, b) => a - b)
-  }
-  const xs = lines(sx), ys = lines(sy)
-  const mid = (v: number[], i: number) => (v[i]! + v[i + 1]!) / 2
+  const sx = tabWidth / 2 + d.print.gap + ROOM, sy = thick / 2 + d.print.gap + ROOM
   const pixelCentre = (v: number) => (Math.floor(v / px + n / 2) - n / 2 + 0.5) * px
-  const inside = (i: number, j: number) => {
-    const x = mid(xs, i), y = mid(ys, j)
-    if (Math.abs(x) < sx && Math.abs(y) < sy) return false
-    return Math.hypot(pixelCentre(x), pixelCentre(y)) <= r
+  const covers = (x: number, y: number) => Math.hypot(pixelCentre(x), pixelCentre(y)) <= r
+  const g = grip(sx, sy, d.print.gap, d.print.layer, BASE_THICKNESS, covers)
+  const lines = (cuts: number[]) => {
+    const own = cuts.toSorted((a, b) => a - b).filter((v, i, all) => !i || v - all[i - 1]! > 1e-3)
+    const grid = Array.from({ length: n + 1 }, (_, i) => (i - n / 2) * px)
+    return [...grid.filter((v) => own.every((c) => Math.abs(v - c) > 1e-3)), ...own].sort((a, b) => a - b)
   }
-  const m = extrude(xs, ys, inside, 0, BASE_THICKNESS, 0)
-  return body(`${d.name} base`, [{ name: "Base", hex: d.print.baseHex === "auto" ? core : d.print.baseHex, z0: 0, z1: BASE_THICKNESS, ...m }])
+  const both = (cuts: number[]) => lines(cuts.flatMap((v) => [-v, v]))
+  const xs = both([sx, ...(g?.xs ?? [])])
+  const mid = (v: number[], i: number) => (v[i]! + v[i + 1]!) / 2
+  const parts = (g?.levels ?? [{ z0: 0, z1: BASE_THICKNESS, bump: 0 }]).filter((l) => l.z1 - l.z0 > 1e-3).map(({ z0, z1, bump }, k): Part => {
+    const ys = both([sy, sy - bump, ...(g?.ys ?? [])])
+    const inside = (i: number, j: number) => {
+      const x = mid(xs, i), y = mid(ys, j)
+      if (Math.abs(x) < sx && Math.abs(y) < sy) return inBump(x, y, sy, bump)
+      return !g?.empty(x, y) && covers(x, y)
+    }
+    return { name: k ? `Base, step ${k + 1}` : "Base", hex: d.print.baseHex === "auto" ? core : d.print.baseHex, z0, z1, ...extrude(xs, ys, inside, z0, z1, 0) }
+  })
+  return body(`${d.name} base`, parts)
 }
 
 /** Side by side in rows, lower left corner at 0, 0. A row is as wide as a 180 mm bed allows. */
@@ -432,9 +429,9 @@ export function report(d: Doc, m: Model | null = build(d)): Report {
   if (filaments.length > 4) notes.push(`${filaments.length} filaments: more than one 4-slot AMS holds.`)
   const own = goesThrough(d) ? outlineColours(d) : [m.core]
   if (usedColours(d).some((s) => s.height < 2 * p.layer - 1e-6 && !own.includes(s.hex))) notes.push("A colour only one layer high may let the colour behind it show through.")
-  if (p.back === "double") notes.push(m.pegs
-    ? `Two halves: press the ${m.pegs.at.length === 1 ? "peg" : `${m.pegs.at.length} pegs`} into one half, then push the other half on.`
-    : "The figure is too slim for pegs. Glue the two halves together, or choose a one-piece back.")
+  if (p.back === "double") notes.push(m.clips
+    ? `Two halves: press ${m.clips.at.length === 1 ? "the clip" : `each of the ${m.clips.at.length} clips`} into one half until it snaps in, then push the other half on.`
+    : "The figure is too slim for clips. Glue the two halves together, or choose a one-piece back.")
   if (Math.max(...layout(m).size) > 175) notes.push("This needs a print bed larger than 180 mm.")
   const relief = m.front.size[2] - (p.back === "double" ? m.thick / 2 : m.thick)
   const tabDepth = m.base ? BASE_THICKNESS - p.layer : 0

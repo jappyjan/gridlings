@@ -48,6 +48,11 @@ export async function openStudio(app: HTMLElement, id: string) {
   const canvas = el("canvas", { className: "board", tabIndex: 0, role: "application", "aria-label": BOARD, "aria-describedby": "where" })
   const stage = new Stage(live, canvas)
   stage.key = live.doc.palette[0]?.key ?? EMPTY
+  const all = el("button", { type: "button", className: "show-all", hidden: true, onclick: () => {
+    if (document.activeElement === all) canvas.focus() // the button goes away
+    stage.showAll()
+  } }, "Show all")
+  stage.onZoom = (zoomed) => { all.hidden = !zoomed }
   const where = el("p", { id: "where", className: "where", "aria-live": "polite" })
   let at: Parameters<typeof stage.onHover>[0] = null
   const showWhere = () => {
@@ -89,6 +94,12 @@ export async function openStudio(app: HTMLElement, id: string) {
       if (preview) preview.pose = p
     } }, label))
   if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = "3D preview of the printed mini. Drag to turn it." }
+  const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses)
+  // There is one 3D scene: it moves into the dialog and back, and keeps its angle.
+  const large = el("dialog", { closedby: "any", className: "large", "aria-label": "3D preview", onclose: () => view.prepend(scene) },
+    el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": "Close", title: "Close (Esc)" }, icon("close"))))
+  const view = el("section", { className: "view" }, scene,
+    preview && el("button", { type: "button", className: "corner", "aria-label": "Enlarge the 3D preview", title: "Enlarge", onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
 
   // ---- facts, colours, settings ----
   const facts = el("dl", { className: "stats" }), problems = el("ul", { className: "checks" }), notes = el("ul", { className: "checks" })
@@ -253,6 +264,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   // ---- header ----
   const title = el("input", { type: "text", className: "title", id: "title", "aria-label": "Name of the mini", maxLength: 60, onchange: () => edit([{ t: "name", name: title.value }], "Renamed the mini"),
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") title.blur() } })
+  const rename = el("button", { type: "button", className: "rename", "aria-label": "Rename the mini", title: "Rename", onclick: () => { title.focus(); title.select() } }, icon("pencil"))
   const people = el("ul", { className: "people", "aria-label": "People here" })
   const invite = inviteDialog(id, live, toast)
   const get = async (orca?: string) => {
@@ -284,7 +296,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
   const life = lifeBar(id, live, save, toast)
   const head = el("header", { className: "bar" },
-    el("a", { href: "/", className: "wordmark" }, "Gridlings"), title, people,
+    el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("div", { className: "naming" }, title, rename), people,
     el("button", { type: "button", className: "secondary", onclick: () => invite.open() }, "Invite"),
     el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download", el("span", { className: "wide" }, " 3MF")))
 
@@ -327,12 +339,11 @@ export async function openStudio(app: HTMLElement, id: string) {
   placeSteps()
 
   const side = el("aside", { className: "side", "aria-label": "Print" },
-    el("section", { className: "view" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses),
-    facts, waysBox, problems, coloursBox, notes, settingsBox,
+    view, facts, waysBox, problems, coloursBox, notes, settingsBox,
     el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))
   app.replaceChildren(head, life,
-    el("section", { className: "mat", "aria-label": "Drawing" }, el("div", { className: "dock" }, bar, paint), canvas, foot),
-    side, tabs, menu, historyBox, invite.dialog, say)
+    el("section", { className: "mat", "aria-label": "Drawing" }, el("div", { className: "dock" }, bar, paint), canvas, all, foot),
+    side, tabs, menu, historyBox, invite.dialog, large, say)
   showView("draw")
   placeMenus([["#download", menu], [".log", historyBox]])
 
@@ -375,7 +386,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   /** Read-only: everything that would change the drawing is out of reach. Looking and downloading go on. */
   const showLock = () => {
     const locked = live.life?.state === "locked"
-    title.readOnly = locked
+    title.readOnly = rename.hidden = locked
     for (const part of [bar, steps, paint, waysBox, coloursBox, settings, history]) part.inert = locked
     document.body.classList.toggle("locked", locked)
     canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD

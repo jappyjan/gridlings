@@ -41,10 +41,12 @@ function pose(d: Doc, how: Pose): THREE.Group {
     back.position.set(d.w * d.print.pixel - foot.x, sole - foot.y, -apart)
     all.add(back)
   }
-  model.pegs?.at.forEach(([x, y], i) => {
-    const peg = mesh(model.pegs!.body.parts[i]!), own = new THREE.Box3().setFromObject(peg).getCenter(new THREE.Vector3())
-    peg.position.set(x - foot.x - own.x, y + sole - foot.y - own.y, -own.z)
-    all.add(peg)
+  model.clips?.at.forEach(({ x, y, turned }, i) => {
+    const clip = mesh(model.clips!.body.parts[i]!)
+    clip.geometry.center()
+    if (turned) clip.rotateZ(Math.PI / 2)
+    clip.position.set(x - foot.x, y + sole - foot.y, 0)
+    all.add(clip)
   })
   if (model.base) all.add(group(model.base).rotateX(-Math.PI / 2))
   return all
@@ -99,6 +101,8 @@ export class Preview {
   #size = ""
   #doc?: Doc
   #wanted = false
+  /** How far away the camera was put to fit everything in */
+  #far = 0
 
   constructor() {
     this.#gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true })
@@ -107,14 +111,17 @@ export class Preview {
     this.#controls = new OrbitControls(this.#cam, this.canvas)
     this.#controls.enablePan = false
     this.#controls.maxPolarAngle = Math.PI / 2 - 0.02
-    this.canvas.style.touchAction = "pan-y"
+    this.canvas.style.touchAction = "" // OrbitControls sets it, but it depends on the place: see style.css
     this.#controls.addEventListener("change", () => this.#draw())
     new ResizeObserver(([e]) => {
       const { width, height } = e!.contentRect
       if (!width || !height) return
       this.#gl.setSize(width, height, false)
       this.#cam.aspect = width / height
-      this.#fit()
+      const from = this.#cam.position.clone().sub(this.#controls.target)
+      if (this.#far) this.#fit(from, from.length() / this.#far)
+      else this.#fit()
+      this.#gl.render(this.#scene, this.#cam) // at once: the new size has emptied the canvas
     }).observe(this.canvas)
   }
   set pose(p: Pose) { this.#pose = p; this.#size = ""; if (this.#doc) this.show(this.#doc) }
@@ -125,12 +132,15 @@ export class Preview {
     this.#scene.remove(this.#shown)
     this.#shown = pose(d, this.#pose)
     this.#scene.add(this.#shown)
-    // Keep the angle the person chose; only reframe when the canvas itself changes size.
+    // Keep the angle the person chose; only start over when the mini itself changes size.
     const size = [d.w, d.h, d.print.pixel, d.print.stand, d.print.back, d.print.baseDiameter, /[^.]/.test(d.cells)].join()
     if (size !== this.#size) { this.#size = size; this.#fit() } else this.#draw()
   }
-  #fit() {
-    this.#controls.target.copy(frame(this.#cam, this.#shown, VIEW[this.#pose]))
+  #fit(from = VIEW[this.#pose], zoom = 1) {
+    const { position } = this.#cam, { target } = this.#controls
+    target.copy(frame(this.#cam, this.#shown, from))
+    this.#far = position.distanceTo(target)
+    position.sub(target).multiplyScalar(zoom).add(target)
     this.#controls.update()
     this.#draw()
   }

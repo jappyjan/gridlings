@@ -80,6 +80,11 @@ try {
   await shot(ben, "agent-draws")
   step("an MCP agent draws a figure and everyone sees it")
 
+  await anna.getByRole("button", { name: "Rename the mini" }).click()
+  assert.equal(await anna.locator("#title").evaluate((t: HTMLInputElement) => document.activeElement === t && t.value.slice(t.selectionStart!, t.selectionEnd!)), "Ghost")
+  await anna.keyboard.press("Enter")
+  step("the pencil next to the name starts renaming")
+
   // The agent in the page
   const tools = await anna.evaluate(async () => (await (document as any).modelContext.getTools()).map((t: any) => t.name))
   assert.equal(tools.length, 8, String(tools))
@@ -149,6 +154,25 @@ try {
   await anna.getByRole("textbox", { name: "Colour name" }).nth(1).focus()
   assert.ok(await anna.evaluate(() => { const side = document.querySelector(".side")!, list = document.querySelector(".colours")!; return side.scrollTop === 0 && list.getBoundingClientRect().bottom <= innerHeight }), "all colours can be changed without scrolling")
   step("a colour is taken up beside the tools")
+
+  // The 3D preview, enlarged
+  const scene = anna.locator(".scene canvas"), small = (await scene.boundingBox())!
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  const big = (await scene.boundingBox())!
+  assert.ok(big.width > 1300 && big.height > 800, `${big.width} x ${big.height}`)
+  await until("the picture is as sharp as it is large", () => scene.evaluate((c: HTMLCanvasElement) => c.width === c.clientWidth && c.height === c.clientHeight))
+  await anna.getByRole("dialog").getByRole("button", { name: "Taken apart" }).click()
+  await anna.keyboard.press("e") // no tool keys while the drawing is covered
+  assert.equal(await anna.locator(".board").getAttribute("data-tool"), "pencil")
+  await shot(anna, "preview-enlarged")
+  await anna.getByRole("dialog").getByRole("button", { name: "Close" }).click()
+  await until("the preview is back in its place", async () => JSON.stringify(await scene.boundingBox()) === JSON.stringify(small))
+  assert.equal(await anna.evaluate(() => document.activeElement?.ariaLabel), "Enlarge the 3D preview")
+  assert.equal(await anna.locator(".view").getByRole("button", { name: "Taken apart" }).getAttribute("aria-pressed"), "true")
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  await anna.keyboard.press("Escape")
+  await until("Escape closes it too", async () => (await anna.locator(".view .scene").count()) === 1)
+  step("the 3D preview can be enlarged and put back")
 
   // Connection loss: nothing drawn meanwhile is lost
   const known = await call("get_mini"), size = [known.width, known.height], third = known.colors[2].key
@@ -278,6 +302,111 @@ try {
   await phone.locator(".tools .steps").waitFor({ state: "attached" })
   assert.deepEqual(await shown(), [".mat", ".view", ".colours", ".ways"])
   step("a phone shows one view at a time, with undo below the drawing")
+
+  // Fingers draw and press, they do not zoom or select
+  const finger = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
+  finger.on("pageerror", (e) => errors.push(e.message))
+  await finger.goto(link)
+  await finger.locator(".board").waitFor()
+  const touch = await finger.evaluate(() => {
+    const style = (q: string) => getComputedStyle(document.querySelector(q)!), facts = document.querySelector(".stats")!
+    const taken = (e: Event) => { facts.dispatchEvent(e); return e.defaultPrevented }, how = { bubbles: true, cancelable: true }
+    return {
+      selectable: [".board", ".tools", ".tools button", ".view canvas", ".foot", ".colours", ".height input"].filter((q) => style(q).userSelect !== "none"),
+      typing: ["#title", ".name"].map((q) => style(q).userSelect),
+      small: [...document.querySelectorAll("input, select")].filter((i) => parseFloat(getComputedStyle(i).fontSize) < 16).map((i) => i.id),
+      touchAction: style("html").touchAction,
+      zoom: [new MouseEvent("dblclick", how), new Event("gesturestart", how), new WheelEvent("wheel", { ...how, ctrlKey: true })].map(taken),
+      scroll: taken(new WheelEvent("wheel", how)),
+    }
+  })
+  assert.deepEqual(touch, { selectable: [], typing: ["text", "text"], small: [], touchAction: "pan-x pan-y", zoom: [true, true, true], scroll: false })
+  const drawing = async () => (await call("get_mini")).rows.join("\n"), untouched = await drawing()
+  await finger.locator("#title").tap()
+  await finger.locator(".board").tap()
+  await until("a tap draws", async () => (await drawing()) !== untouched)
+  assert.ok(await finger.evaluate(() => !document.activeElement!.matches("#title")), "a tap on the board leaves the text field")
+  step("touch draws without zooming in or selecting anything")
+
+  // Two fingers zoom and move the drawing, and never draw
+  const cdp = await finger.context().newCDPSession(finger), fb = await board(finger), cx = fb.x + fb.width / 2, cy = fb.y + fb.height / 2
+  const touches = (type: "touchStart" | "touchMove" | "touchEnd", ...at: [number, number][]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) })
+  const pinch = async (from: number, to: number, dx = 0) => {
+    await touches("touchStart", [cx - from, cy]) // fingers never land at the same moment
+    await touches("touchStart", [cx - from, cy], [cx + from, cy])
+    for (let i = 1; i <= 8; i++) { const r = from + ((to - from) * i) / 8, x = cx + (dx * i) / 8; await touches("touchMove", [x - r, cy], [x + r, cy]) }
+    await touches("touchEnd", [cx + dx - to, cy]) // one stays a moment longer, and slides
+    await touches("touchMove", [cx + dx - to + 30, cy + 30])
+    await touches("touchEnd")
+  }
+  const stroke = async (length: number, pause = 0) => {
+    await touches("touchStart", [cx, cy])
+    if (pause) await finger.waitForTimeout(pause)
+    for (let i = 1; i <= 8; i++) await touches("touchMove", [cx + (length * i) / 8, cy])
+    await touches("touchEnd")
+  }
+  const settled = async () => { await finger.waitForTimeout(400); return drawing() }
+  const changed = (a: string, b: string) => [...a].filter((c, i) => c !== b[i]).length
+  const showAll = finger.getByRole("button", { name: "Show all" })
+  const wipe = async () => { await call("draw_rows", { clear_first: true, rows: Array(32).fill(".".repeat(32)) }); return settled() }
+  const blank = await wipe()
+  assert.ok(await showAll.isHidden())
+  await pinch(30, 120)
+  assert.equal(await settled(), blank, "a pinch leaves no mark")
+  assert.ok(await showAll.isVisible())
+  await shot(finger, "zoomed")
+  await stroke(100, 200)
+  const near = changed(blank, await settled())
+  await showAll.tap()
+  assert.ok(await showAll.isHidden())
+  const empty = await wipe()
+  await stroke(100)
+  const far = changed(empty, await settled())
+  assert.ok(near > 1 && far > near * 2, `the same stroke covers fewer pixels when zoomed in: ${near} and ${far}`)
+  // The point between the fingers stays there: a tap hits the same pixel before and after
+  await wipe()
+  await finger.touchscreen.tap(cx, cy)
+  const dot = await settled()
+  await pinch(30, 90)
+  await finger.touchscreen.tap(cx, cy)
+  assert.equal(await settled(), dot, "zooming is around the fingers")
+  await pinch(60, 60, 70)
+  assert.equal(await settled(), dot, "moving leaves no mark")
+  await finger.touchscreen.tap(cx, cy)
+  assert.equal(changed(dot, await settled()), 1, "two fingers move the drawing")
+  await pinch(120, 20)
+  assert.ok(await showAll.isHidden(), "pinching together shows everything again")
+  // A second finger during a stroke does not break it off, and filling waits for the finger to lift
+  const plain = await wipe()
+  await touches("touchStart", [cx - 40, cy])
+  await finger.waitForTimeout(200)
+  await touches("touchMove", [cx, cy])
+  await touches("touchStart", [cx, cy], [cx + 60, cy + 80])
+  await touches("touchMove", [cx + 40, cy], [cx + 90, cy + 120])
+  await touches("touchEnd")
+  assert.ok(changed(plain, await settled()) > 5, "the stroke goes on")
+  assert.ok(await showAll.isHidden())
+  await finger.getByRole("button", { name: "Fill", exact: true }).tap()
+  const lined = await drawing()
+  await pinch(30, 120)
+  assert.equal(await settled(), lined, "a pinch does not fill")
+  await finger.touchscreen.tap(cx, cy + 40)
+  assert.ok(changed(lined, await settled()) > 50, "a tap fills")
+  // Trackpad on a computer
+  const still = await drawing(), ab = await board(anna)
+  await anna.mouse.move(ab.x + ab.width / 2, ab.y + ab.height / 2)
+  await anna.keyboard.down("Control")
+  for (let i = 0; i < 6; i++) await anna.mouse.wheel(0, -20)
+  await anna.keyboard.up("Control")
+  const all = anna.getByRole("button", { name: "Show all" })
+  await all.waitFor()
+  await anna.mouse.wheel(40, 40)
+  await shot(anna, "zoomed-desktop")
+  assert.equal(await drawing(), still)
+  await all.click()
+  await all.waitFor({ state: "hidden" })
+  step("two fingers zoom and move the drawing, on glass and on a trackpad")
+
   await anna.getByRole("button", { name: "Invite" }).click()
   await shot(anna, "invite")
   await anna.keyboard.press("Escape")
