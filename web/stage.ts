@@ -10,6 +10,8 @@ const VERB: Record<ToolName, string> = {
   rect: "Drew a rectangle", ellipse: "Drew an ellipse", pick: "", move: "Moved the drawing",
 }
 const RULER = 26
+/** The numbers beside the drawing need more room than those above it. */
+const SIDE = 32
 
 export class Stage {
   readonly canvas: HTMLCanvasElement
@@ -68,7 +70,7 @@ export class Stage {
     const d = this.#live.doc
     if (!d || !this.#w) return
     // The base is drawn below the canvas, to scale.
-    const base = d.print.stand === "base" ? BASE_THICKNESS / d.print.pixel : 0, w = this.#w - RULER * 2, h = this.#h - RULER * 2
+    const base = d.print.stand === "base" ? BASE_THICKNESS / d.print.pixel : 0, w = this.#w - SIDE * 2, h = this.#h - RULER * 2
     this.#cell = Math.max(3, Math.floor(Math.min(w / d.w, h / (d.h + base), 44)))
     this.#x0 = Math.round((this.#w - this.#cell * d.w) / 2)
     this.#y0 = Math.round((this.#h - this.#cell * (d.h + base)) / 2 + RULER / 2)

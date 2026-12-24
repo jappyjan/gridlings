@@ -1,5 +1,5 @@
 // The page behind a view-only link: the drawing live, in 3D and as a file, and nothing to change it with.
-import { swatchOf } from "../shared/doc.ts"
+import { heightText, swatchOf } from "../shared/doc.ts"
 import { el, icon, recent } from "./dom.ts"
 import { connect, downloadButton, downloadMenu, placeMenus, printBox, tellOnce, toaster } from "./parts.ts"
 import { shareView } from "./share.ts"
@@ -41,7 +41,7 @@ export async function openView(app: HTMLElement, id: string) {
     title.textContent = d.name
     document.title = `${d.name} · Gridlings`
     showWhere()
-    colours.replaceChildren(...d.palette.map((s) => el("li", { style: `--c:${s.hex}` }, el("span", { className: "chip" }), el("span", { className: "name" }, s.name), el("span", { className: "height" }, `${+s.height.toFixed(2)} mm`))))
+    colours.replaceChildren(...d.palette.map((s) => el("li", { style: `--c:${s.hex}` }, el("span", { className: "chip" }), el("span", { className: "name" }, s.name), el("span", { className: "height" }, heightText(s.height, p.layer)))))
     settings.replaceChildren(...([
       ["Canvas", `${d.w} × ${d.h} px`], ["Pixel size", `${p.pixel} mm`], ["Plate thickness", `${p.core} mm`], ["Layer height", `${p.layer} mm`],
       ["Back side", BACK[p.back]], ["Base", p.stand === "none" ? "No base" : `${p.baseDiameter} mm round`],

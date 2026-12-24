@@ -88,6 +88,8 @@ export const hexColour = (v: unknown, what = "Colour"): string => {
 export const colourKey = (v: unknown): string =>
   typeof v === "string" && /^[A-Za-z0-9]$/.test(v) ? v : bad("A colour key must be a single letter or digit.")
 
+/** A height as people read it: with a second decimal only if the layers need one. */
+export const heightText = (mm: number, layer: number) => `${mm.toFixed(layer % 0.1 > 0.001 && layer % 0.1 < 0.099 ? 2 : 1)} mm`
 export const snap = (mm: number, layer: number) => +(Math.max(1, Math.round(mm / layer)) * layer).toFixed(3)
 
 const cleanSwatch = (s: Swatch, layer: number): Swatch => ({

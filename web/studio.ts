@@ -1,4 +1,4 @@
-import { EMPTY, MAX_COLOURS, MAX_SIDE, MIN_SIDE, swatchOf, type Op, type Print, type Swatch } from "../shared/doc.ts"
+import { EMPTY, heightText, MAX_COLOURS, MAX_SIDE, MIN_SIDE, swatchOf, type Op, type Print, type Swatch } from "../shared/doc.ts"
 import type { Entry } from "../shared/protocol.ts"
 import { resize } from "../shared/tools.ts"
 import { el, icon, recent } from "./dom.ts"
@@ -116,7 +116,7 @@ export async function openStudio(app: HTMLElement, id: string) {
       slide.ariaValueText = `${s.height} millimetres, ${Math.round(s.height / l)} layers`
       slide.style.setProperty("--fill", `${(s.height / Math.max(3, s.height)) * 100}%`)
       slide.style.setProperty("--tick", `${(l / Math.max(3, s.height)) * 100}%`)
-      out.textContent = `${s.height.toFixed(l % 0.1 > 0.001 && l % 0.1 < 0.099 ? 2 : 1)} mm`
+      out.textContent = heightText(s.height, l)
       hex.value = s.hex
     } }
   }
