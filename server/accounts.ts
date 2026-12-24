@@ -317,11 +317,12 @@ export class Accounts {
       return null
     })
   }
-  /** Everything stored for it is gone. */
-  finished(id: string, reason: Reason) {
+  /** Everything stored for it is gone. Its links can say so, too. */
+  finished(id: string, reason: Reason, links: (string | undefined)[] = []) {
     this.#try(null, () => inOneGo(this.#db!, () => {
       this.#q("DELETE FROM minis WHERE id = ? AND removing IS NOT NULL").run(id)
       this.#q("INSERT OR REPLACE INTO removed (id, reason, at) VALUES (?, ?, ?)").run(id, reason, Date.now())
+      for (const l of links) if (l && l !== id) this.#q("INSERT OR REPLACE INTO removed (id, reason, at) VALUES (?, ?, ?)").run(l, reason, Date.now())
     }))
   }
   /** Why there is no such mini any more, for 90 days */

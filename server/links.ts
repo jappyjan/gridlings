@@ -1,0 +1,92 @@
+// What a link opens. A mini is stored under one name for good: the code of its first edit link.
+// Its links are separate from that, so the owner can replace them, and only this file knows both.
+//
+// <name>.links says which links a mini has, and is the only thing that counts. <link>.link leads
+// from a link to the name; it is written first, so a crash in between leaves the old link working.
+import { randomInt } from "node:crypto"
+import { complain, Refusal } from "./limits.ts"
+import type { Storage } from "./storage.ts"
+
+/** edit: may change everything. view: may only look. */
+export type Role = "edit" | "view"
+/** No `view`: it could not be stored so far. */
+export type Links = { edit: string; view?: string }
+/** `id` is the name the mini is stored under. It may be an edit link, so it is never sent to anybody. */
+export type Access = { id: string; role: Role }
+
+const WORDS_A = "brave tiny mossy iron sleepy golden grumpy lucky ember frosty hidden noble rusty swift wobbly cosmic".split(" ")
+const WORDS_B = "owl knight goblin potion wizard slime turnip dragon beacon badger anvil mushroom raven golem lantern axe".split(" ")
+const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
+const pick = <T>(a: ArrayLike<T>) => a[randomInt(a.length)]!
+const code = () => Array.from({ length: 16 }, () => pick(CODE)).join("") // 79 bits
+
+export const newEditLink = () => `${pick(WORDS_A)}-${pick(WORDS_B)}-${code()}`
+/** Made on its own, so nobody can work out the edit link from it. */
+export const newViewLink = () => `view-${pick(WORDS_B)}-${code()}`
+/** Those with 6 characters are from before and work for as long as their mini. */
+export const isId = (s: string) => /^(?!view-)[a-z]{3,10}-[a-z]{3,10}-(?:[a-z2-9]{6}|[a-z2-9]{16})$/.test(s)
+export const isView = (s: string) => /^view-[a-z]{3,10}-[a-z2-9]{16}$/.test(s)
+
+/** The code in what somebody gave us: a link, or the code alone. Never a part of something longer. */
+export function codeIn(text: string): string | null {
+  const all = text.trim(), found = /\/[mv]\/([\w-]+)/.exec(all)?.[1] ?? all
+  return isId(found) || isView(found) ? found : null
+}
+
+export const VIEW_ONLY = "This link is view-only. Ask for the edit link to draw."
+export const viewOnly = () => new Refusal(403, VIEW_ONLY)
+export const REPLACED = "The owner replaced this link."
+export const replaced = () => new Refusal(410, REPLACED)
+
+const absent = (e: unknown) => { if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return null; throw e }
+
+export class LinkBook {
+  #storage: Storage
+  constructor(storage: Storage) { this.#storage = storage }
+
+  /** The links of a mini. One from before has only the link it was made with. */
+  async of(id: string): Promise<Links> {
+    const text = await this.#storage.read(id + ".links").catch(absent)
+    if (text === null) return { edit: id }
+    try {
+      const { edit, view } = JSON.parse(text)
+      if (isId(edit) && (view === undefined || isView(view))) return { edit, view }
+    } catch { /* the same as nonsense */ }
+    // Guessing could bring a replaced link back.
+    complain(id + ".links", `${id}.links is damaged. The mini cannot be opened until it is restored from a backup.`)
+    throw new Refusal(500, "The links of this mini are damaged, so it cannot be opened. Ask the owner of this site for a backup.")
+  }
+
+  /** What a link opens, whether or not the mini still exists. Null if it opens nothing. */
+  async find(link: string): Promise<Access | null> {
+    const role = isView(link) ? "view" : isId(link) ? "edit" : null
+    if (!role) return null
+    const id = (await this.#storage.read(link + ".link").catch(absent)) ?? (role === "edit" ? link : null)
+    return id && isId(id) && (await this.of(id))[role] === link ? { id, role } : null
+  }
+
+  /** The links of a mini, with everything that is still missing. If that cannot be stored now, it is tried again next time. */
+  async complete(id: string): Promise<Links> {
+    const links = await this.of(id)
+    try {
+      if (!links.view) return await this.set(id, { ...links, view: newViewLink() })
+      await this.heal(id, links)
+    } catch (e) { complain("links", "Could not store the links of a mini, will try again:", e) }
+    return links
+  }
+  /** A backup made at the wrong moment may lack the way from a link to its mini. */
+  async heal(id: string, links: Links) {
+    for (const l of [links.edit, links.view]) if (l && l !== id && !(await this.#storage.info(l + ".link"))) await this.#lead(l, id)
+  }
+  #lead(link: string, id: string) { return this.#storage.write(link + ".link", () => id) }
+
+  /** From the moment the second file is there, the new links count and the old ones do not. */
+  async set(id: string, links: Links): Promise<Links> {
+    const before = await this.of(id)
+    await this.heal(id, links)
+    await this.#storage.write(id + ".links", () => JSON.stringify(links))
+    const old = [before.edit, before.view].filter((l) => l && l !== links.edit && l !== links.view)
+    await this.#storage.remove(...old.map((l) => l + ".link")).catch((e) => complain("old link", "Could not remove an old link. It opens nothing any more:", e))
+    return links
+  }
+}

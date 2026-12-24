@@ -2,12 +2,13 @@
 import type { IncomingMessage, Server } from "node:http"
 import type { Duplex } from "node:stream"
 import { WebSocketServer, type RawData, type WebSocket } from "ws"
-import { BadEdit } from "../shared/doc.ts"
-import { CLOSED, type Person, type ToClient, type ToServer } from "../shared/protocol.ts"
+import { BadEdit, type Op } from "../shared/doc.ts"
+import { CLOSED, VERSIONS_AT_ONCE, type Person, type ToClient, type ToServer, type ToViewer } from "../shared/protocol.ts"
 import { goneText } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
-import { complain, computing, connections, LIMITS, lookups, Refusal, traffic } from "./limits.ts"
-import { agentPerson, cleanName, person, type Room, type Rooms } from "./rooms.ts"
+import { complain, computing, connections, LIMITS, lookups, Refusal, traffic, viewing } from "./limits.ts"
+import { REPLACED, VIEW_ONLY, type Role } from "./links.ts"
+import { humanPerson, pageAgent, whoIs, type Room, type Rooms } from "./rooms.ts"
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.message })
 
@@ -47,10 +48,16 @@ export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
     try {
       if (computing.left(who) <= 0) throw new Refusal(503, "")
       const id = /^\/live\/([\w-]{1,100})$/.exec(req.url ?? "")?.[1]
-      const room = await lookups.find(who, async () => (id ? rooms.get(id, who) : null))
-      if (!room) return answer(socket, "404 Not Found")
-      if (room.connections >= LIMITS.roomConnections) return explain(req, socket, head, CLOSED.roomFull, "This mini is full. Keep this page open, it joins when someone leaves.")
-      wss.handleUpgrade(req, socket, head, (ws) => { hold.inUse = true; join(ws, room, who, slot) })
+      const found = await lookups.find(who, async () => (id ? rooms.enter(id, who) : null))
+      if (!found) return answer(socket, "404 Not Found")
+      const { room, role } = found, looks = role === "view"
+      if (room.connections >= LIMITS.roomConnections || (looks && room.viewers >= LIMITS.roomViewers))
+        return explain(req, socket, head, CLOSED.roomFull, looks ? "Many people are looking at this mini. Keep this page open, it opens when someone leaves." : "This mini is full. Keep this page open, it joins when someone leaves.")
+      const seat = looks ? viewing.take(who) : () => {}
+      if (typeof seat === "string") return explain(req, socket, head, CLOSED.serverFull, FULL)
+      socket.once("close", () => { if (!hold.inUse) seat() })
+      const link = { role, current: () => room.links[role] === id }
+      wss.handleUpgrade(req, socket, head, (ws) => { hold.inUse = true; join(ws, room, link, who, () => { slot(); seat() }) })
     } catch (e) {
       if (!(e instanceof Refusal)) complain("upgrade", "Could not open a connection:", e)
       if (!(e instanceof Refusal)) answer(socket, "500 Internal Server Error")
@@ -110,15 +117,28 @@ function plan(step: () => boolean) {
   })
 }
 
-function join(ws: WebSocket, room: Room, who: string, release: () => void) {
+/** `link`: what the link of this page allows, for as long as it counts. */
+function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean }, who: string, release: () => void) {
+  const looks = link.role === "view"
   let me: Person | null = null
+  /** From the browser's secret. Its agent has the same one. */
+  let key = ""
+  /** A page that was opened before the last update */
+  let old = false
   room.connections++
-  const hear = (m: ToClient, data: Buffer) => {
+  if (looks) { room.viewers++; room.count() }
+  const hear = (m: ToClient | ToViewer, data: Buffer) => {
+    // It would not understand this one. Connected again, it gets the whole drawing.
+    if (old && m.t === "edit" && m.ops.some((o: Op) => o.t === "doc")) return drop(ws)
     sendTo(ws, data)
     if (m.t === "removed") ws.close(CLOSED.removed, m.reason)
   }
+  const onReplaced = () => { if (!link.current()) ws.close(CLOSED.replaced, REPLACED) }
+  room.on("replaced", onReplaced)
+  onReplaced()
   /** Only to this client */
-  const tell = (m: ToClient) => {
+  const tell = (m: ToClient) => send(m), show = (m: ToViewer) => send(m)
+  const send = (m: ToClient | ToViewer) => {
     const data = Buffer.from(JSON.stringify(m))
     traffic.spend(who, data.length + 100)
     sendTo(ws, data)
@@ -126,17 +146,19 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
 
   // ---- messages, no faster than the limits allow. The rest waits here; nothing is lost. ----
   const queue: RawData[] = []
-  let recent = 0, gone = false, flooded = false
+  let recent = 0, gone = false, flooded = false, reading = false
   const step = () => {
-    const able = () => queue.length > 0 && !room.closing && recent < LIMITS.messagesPerSecond && traffic.left(who) > 0 && computing.left(who) > 0
+    const able = () => queue.length > 0 && !reading && !room.closing && recent < LIMITS.messagesPerSecond && traffic.left(who) > 0 && computing.left(who) > 0
     if (able()) {
       recent++
       const sent = room.sent, start = performance.now()
-      handle(queue.shift()!)
+      const later = handle(queue.shift()!)
+      // It has to read a file first. What came after it waits.
+      if (later) { reading = true; void later.finally(() => { reading = false; plan(step) }) }
       traffic.spend(who, room.sent - sent)
       computing.spend(who, performance.now() - start)
     }
-    if (!queue.length) {
+    if (!queue.length && !reading) {
       if (ws.isPaused) ws.resume()
       if (gone) leave()
     }
@@ -171,47 +193,81 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
     pointing = setTimeout(showPointer, CURSOR_MS)
   }
 
-  const hello = (m: ToServer & { t: "hello" }) => {
-    const name = cleanName(m.name, "Guest")
+  const hello = (m: ToServer & { t: "hello"; id?: unknown }) => {
+    if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
     if (me) {
-      // Only a new name. The page has everything else already.
-      if (name === me.name) return
-      me = { ...me, name }
+      // Only a new name: who somebody is was settled the first time. The page has everything else already.
+      const now = room.named(humanPerson(key, m.name))
+      if (now.name === me.name) return
+      me = now
       if (!gone) room.humans.set(ws, me)
       return room.announce()
     }
-    if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
-    me = person("human:" + cleanName(m.id, "?"), name, "human")
+    key = whoIs(m, room.id)
+    old = typeof m.secret !== "string"
+    me = room.named(humanPerson(key, m.name))
     if (gone) return
     room.on("message", hear)
     room.humans.set(ws, me)
-    tell({ t: "welcome", doc: room.doc, rev: room.rev, entries: room.entries, people: room.people, you: me, life: room.life, ...(room.unsaved && { unsaved: true }) })
+    tell({
+      t: "welcome", doc: room.doc, rev: room.rev, entries: room.entries, people: room.people, you: me, agent: pageAgent(key, "").id,
+      view: room.links.view, counts: room.counts, life: room.life, ...(room.unsaved && { unsaved: true }),
+    })
     room.announce()
   }
 
-  const handle = (raw: RawData) => {
+  /** Everything a page can say that may only look. There is nothing else, whatever it sends. */
+  let shows = false
+  const look = (m: ToServer) => {
+    if (m.t !== "hello") return show({ t: "refused", reason: VIEW_ONLY })
+    if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
+    if (shows || gone) return
+    shows = true
+    room.on("view", hear)
+    show({ t: "show", doc: room.doc, rev: room.rev, ...room.counts })
+  }
+
+  const versions = () => tell({ t: "versions", list: room.snapshots.list.map(({ id, at, before }) => ({ id, at, before })) })
+  async function readVersions(ids: unknown) {
+    const wanted = Array.isArray(ids) ? [...new Set(ids.filter(Number.isSafeInteger))].slice(0, VERSIONS_AT_ONCE) as number[] : []
+    const found = await room.snapshots.read(wanted)
+    if (link.current()) for (const id of wanted) tell({ t: "version", id, doc: found.get(id) })
+  }
+  async function restore(by: Person, id: unknown) {
+    const sent = room.sent
+    try { if (await room.restore(by, id, link.current)) versions() } catch (e) { refuse(e) }
+    traffic.spend(who, room.sent - sent)
+  }
+  const refuse = (e: unknown, more: { mid?: string; gone?: number } = {}) => {
+    if (!(e instanceof BadEdit)) complain("message", "Could not handle a message:", e)
+    tell({ t: "refused", reason: e instanceof BadEdit ? e.message : "That change could not be applied.", ...more })
+  }
+
+  const handle = (raw: RawData): Promise<void> | void => {
+    // It was sent before the link was replaced, or while this page is being sent away.
+    if (!link.current()) return
     let m: ToServer
     try { m = JSON.parse(String(raw)) } catch { return }
     if (!m || typeof m !== "object") return
+    if (looks) return look(m)
     if (m.t === "hello") return hello(m)
     if (!me) return
     const mid = "mid" in m && typeof m.mid === "string" && m.mid.length <= 64 ? m.mid : undefined
     try {
       if (m.t === "edit") {
-        const by = m.agent ? agentPerson(m.agent) : me
-        if (m.agent) room.letIn(who, by)
+        const by = m.agent ? room.letIn(who, pageAgent(key, m.agent)) : me
         if (!room.edit(by, m.ops, m.label, { stroke: m.stroke, mid: m.mid })) nothing(by, mid)
       } else if (m.t === "undo") {
         if (!room.setUndone(me, m.entry, !!m.undone, { mid: m.mid })) nothing(me, mid)
-      } else if (m.t === "agent") room.letIn(who, agentPerson(m.name))
+      } else if (m.t === "agent") void room.letIn(who, pageAgent(key, m.name))
       else if (m.t === "cursor") {
         pointer = Array.isArray(m.at) && m.at.length === 2 && m.at.every((v) => Number.isFinite(v)) ? [m.at[0], m.at[1]] : null
         if (!pointing) showPointer()
-      }
+      } else if (m.t === "versions") versions()
+      else if (m.t === "version") return readVersions(m.ids)
+      else if (m.t === "restore") return restore(me, m.id)
     } catch (e) {
-      if (!(e instanceof BadEdit)) complain("message", "Could not handle a message:", e)
-      const gone = m.t === "undo" && Number.isSafeInteger(m.entry) && !room.has(m.entry) && { gone: m.entry }
-      tell({ t: "refused", mid, reason: e instanceof BadEdit ? e.message : "That change could not be applied.", ...gone })
+      refuse(e, { mid, ...(m.t === "undo" && Number.isSafeInteger(m.entry) && !room.has(m.entry) && { gone: m.entry }) })
     }
   }
   /** Nothing changed, but the sender still waits for an answer. */
@@ -225,6 +281,8 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
     clearTimeout(pointing)
     measure(ws)
     room.off("message", hear)
+    room.off("view", hear)
+    room.off("replaced", onReplaced)
     room.humans.delete(ws)
     if (me) {
       const sent = room.sent
@@ -243,6 +301,7 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
     clearInterval(calm)
     clearTimeout(giveUp) // it would keep the whole mini in memory
     room.connections--
+    if (looks) { room.viewers--; room.count() }
     release()
   }
 }

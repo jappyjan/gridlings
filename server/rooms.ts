@@ -1,10 +1,12 @@
-import { randomInt } from "node:crypto"
+import { createHmac, randomBytes } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { applyAll, BadEdit, cleanOps, MAX_SIDE, MIN_SIDE, shorten, type Doc, type Op } from "../shared/doc.ts"
-import type { Entry, Life, Person, ToClient } from "../shared/protocol.ts"
+import { applyAll, BadEdit, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, type Doc, type Op } from "../shared/doc.ts"
+import type { Entry, Life, Person, ToClient, ToViewer } from "../shared/protocol.ts"
 import { Accounts, gone, goneText, type Account, type Reason, type Seen } from "./accounts.ts"
 import { History, tidy } from "./history.ts"
 import { complain, computing, LIMITS, mayUseName, Refusal } from "./limits.ts"
+import { isId, isView, LinkBook, newEditLink, newViewLink, type Access, type Links, type Role } from "./links.ts"
+import { sameDoc, Snapshots } from "./snapshots.ts"
 import { Gate, type Storage } from "./storage.ts"
 
 const AGENT_AWAY_MS = 90_000
@@ -17,16 +19,40 @@ const TOUCH_MS = 60_000
 /** People are told a new date only if it moved by so much. */
 const TELL_MS = 30_000
 
-type Stored = { doc: Doc; rev: number; entries: unknown; changed: number; marked: boolean }
+/** Numbers of people are told at most so often. */
+const COUNT_MS = 2_000
+const RESTORES_MS = 10 * 60_000
+/** Edits remembered per person, and for how many people */
+const SEEN = 1000, SEEN_PEOPLE = 20
+
+type Stored = { doc: Doc; rev: number; entries: unknown; changed: number; marked: boolean; links: Links; snapshots: Snapshots }
 
 export const cleanName = (v: unknown, fallback: string) =>
   (typeof v === "string" ? shorten(v, 24) : "") || fallback
 const colourFor = (id: string) => COLOURS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLOURS.length]!
 export const person = (id: string, name: string, kind: Person["kind"]): Person => ({ id, name, kind, colour: colourFor(id) })
+/** An agent without a page is known only by the name it gives. */
 export const agentPerson = (name: unknown) => {
-  const n = cleanName(name, "Agent")
+  const n = plain(name, "Agent")
   return person("agent:" + n.toLowerCase(), n, "agent")
 }
+/** Without a number at the end: that is for telling people of the same name apart. */
+const plain = (name: unknown, fallback: string) => cleanName(name, "").replace(/(\s*\(\d*\)?)+$/, "") || fallback
+
+/**
+ * Who somebody is in one mini. Everybody there sees this, but only the browser with the secret can be this person:
+ * nobody can work the secret out from it, and in another mini it looks different. The secret itself is never kept.
+ */
+export function whoIs(hello: { secret?: unknown; id?: unknown }, mini: string): string {
+  const { secret, id } = hello
+  const from = typeof secret === "string" && /^[\w-]{22,100}$/.test(secret) ? "secret " + secret
+    : typeof id === "string" && id ? "old " + id.slice(0, 100) // a page opened before there were secrets
+      : "nobody " + randomBytes(16).toString("hex")
+  return createHmac("sha256", from).update(mini).digest("base64url").slice(0, 22)
+}
+export const humanPerson = (key: string, name: unknown) => person("human:" + key, plain(name, "Guest"), "human")
+/** The agent in somebody's browser. It belongs to that person, whatever it is called. */
+export const pageAgent = (key: string, name: unknown) => person("page:" + key, plain(name, "Agent"), "agent")
 /** Marks sent by a page: which stroke, which message. */
 const mark = (v: unknown, what: string): string | undefined => {
   if (v == null) return undefined
@@ -46,14 +72,23 @@ export type House = {
   accounts: Accounts
 }
 
-/** One drawing, its history and the people in it. Emits "message" for everyone; `data` is the same as text. */
-export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
+/**
+ * One drawing, its history and the people in it. `data` is the message as text.
+ * "message" is for those who draw. Whoever only looks gets "view", which knows nothing of links, people or history.
+ * "replaced" tells that the links of this role no longer count.
+ */
+export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view: [ToViewer, data: Buffer]; replaced: [Role] }> {
+  /** The name it is stored under. Links come from `links`; this must never be sent to anybody. */
   readonly id: string
+  links: Links
+  readonly snapshots: Snapshots
   doc: Doc
   rev: number
   readonly humans = new Map<object, Person>()
   /** Open connections, including those that have not said hello yet */
   connections = 0
+  /** Of these, the ones that may only look */
+  viewers = 0
   /** Bytes sent to people so far */
   sent = 0
   /** The latest attempt to save failed. The work is safe in memory only. */
@@ -74,8 +109,13 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   #failures = 0
   #saveTimer?: NodeJS.Timeout
   #saving = Promise.resolve()
-  /** Edits already applied, so one resent after a dropped connection is not applied twice. */
-  #seen = new Set<string>()
+  /** Edits already applied, so one resent after a dropped connection is not applied twice. For each person alone, or one could block another's. */
+  #seen = new Map<string, Set<string>>()
+  #keeping = Promise.resolve()
+  #keepTimer?: NodeJS.Timeout
+  #restores: number[] = []
+  #counted = { at: 0, text: "" }
+  #countTimer?: NodeJS.Timeout
 
   constructor(id: string, s: Stored, house: House) {
     super()
@@ -83,11 +123,20 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     this.id = id
     this.doc = s.doc
     this.rev = s.rev
+    this.links = s.links
+    this.snapshots = s.snapshots
     this.#house = house
     this.changed = this.#touched = s.changed
     this.marked = s.marked
     this.#told = this.life
     this.#history = new History(s.entries, house.grown)
+    // From before there were numbers: the same name twice for different people
+    const named = new Map<string, Person>()
+    for (const e of this.#history.entries) {
+      const name = named.get(e.by.id)?.name ?? this.#apart(e.by, [...named.values()])
+      if (name !== e.by.name) e.by = { ...e.by, name }
+      named.set(e.by.id, e.by)
+    }
   }
 
   get entries() { return this.#history.entries }
@@ -96,10 +145,12 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     return [...new Map(all.map((p) => [p.id, p])).values()] // one person, several tabs
   }
   /** Nobody is connected or waiting. An agent may still count as here for a while after its last call. */
-  get vacant() { return !this.connections && !this.humans.size && !this.listenerCount("message") }
+  get vacant() { return !this.connections && !this.humans.size && !this.listenerCount("message") && !this.listenerCount("view") }
   get idle() { return this.vacant && !this.#agents.size }
+  /** Somebody who may draw is here. Whoever only looks does not make a mini stay. */
+  get inUse() { return this.connections > this.viewers || !!this.humans.size || !!this.listenerCount("message") || !!this.#agents.size }
   /** Nothing would be lost if this room left the memory now. */
-  get saved() { return !this.#dirty && !this.#writing && !this.unsaved }
+  get saved() { return !this.#dirty && !this.#writing && !this.unsaved && this.snapshots.stored }
 
   get closing() { return this.#house.closing }
   /** The one check before every change, whoever makes it and whichever way it comes. */
@@ -121,18 +172,43 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     this.say({ t: "life", life: now })
   }
 
-  say(m: ToClient) {
+  /** To everyone who may draw. Those who only look get nothing but `shown`. */
+  say(m: ToClient, shown?: ToViewer) {
     const data = Buffer.from(JSON.stringify(m))
     // A message costs more than its text, however short it is.
     this.sent += (data.length + 100) * this.humans.size
     this.emit("message", m, data)
+    if (shown) this.show(shown)
+  }
+  show(m: ToViewer) {
+    const n = this.listenerCount("view")
+    if (!n) return
+    const data = Buffer.from(JSON.stringify(m))
+    this.sent += (data.length + 100) * n
+    this.emit("view", m, data)
+  }
+
+  // ---- who is who ----
+
+  /** The name under which somebody is shown here: a number tells people of the same name apart. Whoever was first has none. */
+  #apart(p: Person, others: Iterable<Person>): string {
+    const taken = new Set<string>()
+    for (const o of others) if (o.id !== p.id) taken.add(o.name.toLowerCase())
+    const free = (name: string) => !taken.has(name.toLowerCase())
+    for (let n = 1; ; n++) { const name = n > 1 ? `${p.name} (${n})` : p.name; if (free(name)) return name }
+  }
+  /** Somebody comes in or changes their name. */
+  named(p: Person): Person {
+    const all = [...this.people, ...this.entries.map((e) => e.by)]
+    const before = all.find((o) => o.id === p.id && plain(o.name, "") === p.name)
+    return before ? { ...p, name: before.name } : { ...p, name: this.#apart(p, all) }
   }
 
   /** Null if it changes nothing. */
   edit(by: Person, input: unknown, label: unknown, extra: { stroke?: unknown; mid?: unknown } = {}): Entry | null {
     this.#mayChange()
     const mid = mark(extra.mid, "The edit's mark"), stroke = mark(extra.stroke, "The stroke's mark"), ops = cleanOps(input)
-    if (mid && this.#seen.has(mid)) return null
+    if (mid && this.#seen.get(by.id)?.has(mid)) return null
     const { doc, inverse } = applyAll(this.doc, ops), back = tidy(inverse)
     if (!back.length) return null
     const last = this.#history.last
@@ -153,18 +229,52 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     if (!entry) throw new BadEdit("That change is too old to undo.")
     if (entry.undone === undone) return null
     const ops = this.#history.inverse(entry), { doc, inverse } = applyAll(this.doc, ops)
-    this.#history.turn(entry, inverse)
     entry.undone = undone
+    if (by.id === entry.by.id) delete entry.turnedBy
+    else entry.turnedBy = by.name
+    this.#history.turn(entry, inverse)
     this.#commit(doc, ops, entry, by, mid)
     return entry
   }
   has(id: unknown) { return !!this.#history.find(id as number) }
 
+  /**
+   * Back to an earlier version, exactly as it was. Like any other change, it can be undone.
+   * `still` is asked again after the version was read: whether this person may still draw here.
+   */
+  async restore(by: Person, id: unknown, still: () => boolean): Promise<Entry | null> {
+    this.#mayChange()
+    const shot = this.snapshots.list.find((s) => s.id === id), doc = shot && (await this.snapshots.read([shot.id])).get(shot.id)
+    if (!shot || !doc) throw new BadEdit(shot ? "This version is damaged and cannot be restored." : "This version is not kept any more. Open the list again.")
+    if (!still()) return null
+    this.#mayChange()
+    if (sameDoc(this.doc, doc)) throw new BadEdit("The drawing already looks like this version.")
+    const now = Date.now()
+    this.#restores = this.#restores.filter((t) => now - t < RESTORES_MS && t <= now)
+    if (this.#restores.length >= LIMITS.restores) {
+      const minutes = Math.ceil((this.#restores[0]! + RESTORES_MS - now) / 60_000)
+      throw new BadEdit(`This mini was restored ${LIMITS.restores} times in the last 10 minutes. Try again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`)
+    }
+    const { ops, back } = change(this.doc, doc)
+    const entry = this.#history.add({ by, label: `Restored the version from ${UTC.format(shot.at)} (UTC)`, at: now, undone: false, restored: shot.at }, back)
+    if (!entry) throw new BadEdit("That is too much for one change.") // cannot happen: a whole drawing is far smaller
+    this.#restores.push(now)
+    this.snapshots.beforeChange(this.doc)
+    this.snapshots.beforeRestore(this.doc)
+    this.#commit(doc, ops, entry, by)
+    return entry
+  }
+
   #commit(doc: Doc, ops: Op[], entry: Entry, by: Person, mid?: string) {
     if (mid) {
-      this.#seen.add(mid)
-      if (this.#seen.size > 1000) this.#seen.delete(this.#seen.values().next().value!)
+      const mine = this.#seen.get(by.id) ?? new Set()
+      this.#seen.delete(by.id)
+      this.#seen.set(by.id, mine.add(mid))
+      if (mine.size > SEEN) mine.delete(mine.values().next().value!)
+      if (this.#seen.size > SEEN_PEOPLE) this.#seen.delete(this.#seen.keys().next().value!)
     }
+    if (doc !== this.doc) this.snapshots.beforeChange(this.doc)
+    if (!this.snapshots.stored) void this.#keep()
     this.#dirty = true
     this.#history.trim(this.#house.allowance())
     this.doc = doc
@@ -174,35 +284,66 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
       this.#touched = this.changed
       this.#house.accounts.changed(this.id, this.changed)
     }
-    this.say({ t: "edit", rev: this.rev, ops, entry, by, mid })
+    this.say({ t: "edit", rev: this.rev, ops, entry, by, mid }, { t: "change", rev: this.rev, ops })
     this.tellLife()
     this.#saveLater()
   }
 
-  /** Lets everyone know that an agent is here, if there is a place for it. */
-  letIn(who: string, p: Person) {
+  /** Lets everyone know that an agent is here, if there is a place for it. Returns it with the name it has here. */
+  letIn(who: string, p: Person): Person {
     if (this.gone) throw gone(this.gone)
     if (!this.#agents.has(p.id)) {
       if (this.#agents.size >= LIMITS.roomAgents) throw new BadEdit(`There are already ${LIMITS.roomAgents} agents in this mini. Try again when one has left, which takes ${AGENT_AWAY_MS / 1000} seconds after its last call.`)
       if (!mayUseName(who, p.id)) throw tooManyNames(who)
     }
-    const known = this.#agents.get(p.id)
+    const known = this.#agents.get(p.id), me = this.named(p)
     clearTimeout(known?.timer)
     const timer = setTimeout(() => { this.#agents.delete(p.id); this.announce() }, AGENT_AWAY_MS)
     timer.unref()
-    this.#agents.set(p.id, { person: p, timer })
-    if (!known) this.announce()
+    this.#agents.set(p.id, { person: me, timer })
+    if (known?.person.name !== me.name) this.announce()
+    return me
   }
-  announce() { this.say({ t: "people", people: this.people }) }
+  announce() { this.say({ t: "people", people: this.people }); this.count() }
+  /** How many draw and how many look, for both. Not for every single one who comes or goes. */
+  get counts() { return { drawing: this.people.length, watching: this.viewers } }
+  count() {
+    if (this.#countTimer) return
+    this.#countTimer = setTimeout(() => {
+      this.#countTimer = undefined
+      const counts = this.counts, text = JSON.stringify(counts)
+      if (text === this.#counted.text) return
+      this.#counted = { at: Date.now(), text }
+      this.say({ t: "here", ...counts }, { t: "here", ...counts })
+    }, Math.max(50, Math.min(COUNT_MS, this.#counted.at + COUNT_MS - Date.now())))
+    this.#countTimer.unref()
+  }
 
   /** Only when something changed, so a server that is shutting down never writes over newer work. */
-  async saveIfChanged() { await (this.#dirty ? this.save() : this.#saving) }
+  async saveIfChanged() {
+    if (!this.snapshots.stored) void this.#keep()
+    await (this.#dirty ? this.save() : this.#saving)
+    await this.#keeping
+  }
+  /** Stores the earlier versions. Should that fail, the drawing itself is still saved. */
+  #keep() {
+    clearTimeout(this.#keepTimer)
+    this.#keepTimer = undefined
+    return (this.#keeping = this.#keeping.then(async () => {
+      if (this.gone || this.snapshots.stored) return
+      try { await this.snapshots.store() } catch (e) {
+        complain("snapshots", `Could not store the earlier versions of ${this.id}, will try again:`, e)
+        this.#keepTimer ??= setTimeout(() => void this.#keep(), 30_000).unref()
+      }
+    }))
+  }
   /** Soon, or after a failure later and later. */
   #saveLater() { this.#saveTimer ??= setTimeout(() => void this.save(), this.#failures ? Math.min(60_000, 1000 * 2 ** this.#failures) : SAVE_MS) }
   save(): Promise<void> {
     clearTimeout(this.#saveTimer)
     this.#saveTimer = undefined
     return (this.#saving = this.#saving.then(async () => {
+      await this.#keeping // the version from before a change is there before the change is
       if (this.gone) return // or a removed file would come back
       try {
         await this.write()
@@ -236,14 +377,24 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   /** From here on nothing changes or saves it. Resolves when a save that was already running is through. */
   async end(reason: Reason) {
     this.gone = reason
-    this.say({ t: "removed", reason: goneText(reason) })
+    this.say({ t: "removed", reason: goneText(reason) }, { t: "removed", reason: goneText(reason) })
     await this.#saving
+    await this.#keeping
+  }
+  /** From now on only these links count. Everybody who came through another one has to leave. */
+  relink(links: Links) {
+    const before = this.links
+    this.links = links
+    for (const role of ["edit", "view"] as const) if (before[role] !== links[role]) this.emit("replaced", role)
+    if (before.view !== links.view) this.say({ t: "links", view: links.view })
   }
   /** An agent was here a moment ago. */
   get agents() { return this.#agents.size > 0 }
   /** The room leaves the memory. */
   close() {
     clearTimeout(this.#saveTimer) // everything is saved; later it would write over newer work
+    clearTimeout(this.#keepTimer)
+    clearTimeout(this.#countTimer)
     for (const a of this.#agents.values()) clearTimeout(a.timer)
     this.#house.grown(-this.#history.bytes)
   }
@@ -253,11 +404,19 @@ const restarting = () => new Refusal(503, "The server is restarting. Try again i
 const cleanLabel = (v: unknown) =>
   (typeof v === "string" ? v.slice(0, 1000).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) : "") || "Edited"
 
-const WORDS_A = "brave tiny mossy iron sleepy golden grumpy lucky ember frosty hidden noble rusty swift wobbly cosmic".split(" ")
-const WORDS_B = "owl knight goblin potion wizard slime turnip dragon beacon badger anvil mushroom raven golem lantern axe".split(" ")
-const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
-const pick = <T>(a: ArrayLike<T>) => a[randomInt(a.length)]!
-export const isId = (id: string) => /^[a-z]{3,10}-[a-z]{3,10}-[a-z2-9]{6}$/.test(id)
+const UTC = new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short", hourCycle: "h23", timeZone: "UTC" })
+
+/** From one drawing to another and back, both exactly */
+export function change(from: Doc, to: Doc): { ops: Op[]; back: Op[] } {
+  try {
+    const ops = setTo(from, to), there = applyAll(from, ops), back = tidy(there.inverse)
+    if (sameDoc(there.doc, to) && sameDoc(applyAll(to, back).doc, from)) return { ops, back }
+  } catch (e) { if (!(e instanceof BadEdit)) throw e }
+  // A drawing from a file can have heights that no edit could give it.
+  return { ops: [{ t: "doc", doc: to }], back: [{ t: "doc", doc: from }] }
+}
+
+export { isId }
 
 /** A drawing that everything else can work with, whatever is in the file. */
 function isDoc(d: any): d is Doc {
@@ -283,8 +442,15 @@ export function salvage(text: string): Pick<Stored, "doc" | "rev" | "entries"> |
   return null
 }
 
-/** What is stored for a mini. The drawing goes first: without it the mark says nothing, but never the other way round. */
-const files = (id: string) => [id + ".json", id + ".json.tmp", id + ".owned.tmp", id + ".owned"] as const
+/**
+ * What is stored for a mini. The drawing goes first: without it the mark says nothing, but never the other way round.
+ * The links are named in `.links`, so that goes after them.
+ */
+const files = (id: string, links: Links) => [
+  id + ".json", id + ".json.tmp", ...[".snaps", ".snaps.tmp", ".snaps.damaged"].map((x) => id + x),
+  ...new Set([id, links.edit, ...(links.view ? [links.view] : [])].flatMap((l) => [l + ".link", l + ".link.tmp"])),
+  id + ".links", id + ".links.tmp", id + ".owned.tmp", id + ".owned",
+]
 
 type Open = {
   loading: Promise<Room | null>
@@ -296,6 +462,7 @@ type Open = {
 export class Rooms {
   #storage: Storage
   #house: House
+  #links: LinkBook
   /** Least recently used first */
   #open = new Map<string, Open>()
   /** Files that could not be read, as they were then */
@@ -310,6 +477,7 @@ export class Rooms {
 
   constructor(storage: Storage, accounts = new Accounts(storage.dir, { missing: [] }, isId)) {
     this.#storage = storage
+    this.#links = new LinkBook(storage)
     this.#accounts = accounts
     this.#house = {
       storage, accounts, closing: false,
@@ -322,6 +490,47 @@ export class Rooms {
     setInterval(() => void this.#unload(), UNLOAD_MS).unref()
   }
   get loaded() { return this.#open.size }
+
+  // ---- links ----
+
+  /**
+   * The one place that says what a link opens and what may be done through it. Everything that comes from outside
+   * goes through here or through enter(); all other functions here take the name a mini is stored under.
+   * Null if it opens nothing. Throws if the mini was removed. The mini's file may still be missing.
+   */
+  async access(link: string): Promise<Access | null> {
+    const found = isId(link) || isView(link) ? await this.#links.find(link) : null
+    const reason = found || isView(link) ? this.#accounts.gone(found?.id ?? link) : null
+    if (reason) throw gone(reason)
+    return found
+  }
+  /** The same with the mini itself. Like with get(), use the room at once. */
+  async enter(link: string, who?: string): Promise<{ room: Room; role: Role } | null> {
+    const found = await this.access(link), room = found && (await this.get(found.id, who))
+    // It may have been replaced meanwhile.
+    return room && room.links[found.role] === link ? { room, role: found.role } : null
+  }
+  /** The links of a mini, for its owner */
+  async linksOf(id: string): Promise<Links> {
+    const links = this.#open.get(id)?.room?.links ?? (await this.#links.of(id))
+    await this.#links.heal(id, links).catch((e) => complain("links", "Could not store the links of a mini, will try again:", e))
+    return links
+  }
+  /** Gives a mini another link. The old one stops working at once, for everybody. Whoever calls this has made sure that it is the owner. */
+  replaceLink(id: string, role: Role, mayStill: () => boolean): Promise<Links> {
+    return this.#alone(id, async () => {
+      this.mustBeThere(id)
+      const now = await this.#links.of(id)
+      if (!mayStill()) throw new Refusal(403, "Only the owner of this mini can replace its links.")
+      let links: Links
+      try { links = await this.#links.set(id, { ...now, [role]: role === "edit" ? newEditLink() : newViewLink() }) } catch (e) {
+        complain("replace", "Could not replace a link:", e)
+        throw new Refusal(503, "The new link could not be stored, so the old one still works. Try again in a few minutes.")
+      }
+      this.#open.get(id)?.room?.relink(links)
+      return links
+    })
+  }
 
   /** Throws if there is no space for another mini. */
   async mayCreate() {
@@ -336,20 +545,21 @@ export class Rooms {
     await this.mayCreate()
     this.#makeSpace()
     let id: string
-    do id = `${pick(WORDS_A)}-${pick(WORDS_B)}-${Array.from({ length: 6 }, () => pick(CODE)).join("")}`
-    while (this.#open.has(id) || this.#accounts.gone(id) || (await this.#storage.info(id + ".json")))
+    do id = newEditLink()
+    while (this.#open.has(id) || this.#accounts.gone(id) || (await this.#storage.info(id + ".json")) || (await this.#storage.info(id + ".link")))
     // Known before it is there, so none is left behind that would stay forever.
     const { owned, keep, why } = this.#accounts.record(id, owner)
     try {
       if (owned) await this.#mark(id)
-      const room = new Room(id, { doc, rev: 1, entries: [], changed: Date.now(), marked: owned }, this.#house)
+      const room = new Room(id, { doc, rev: 1, entries: [], changed: Date.now(), marked: owned, links: { edit: id }, snapshots: await Snapshots.open(this.#storage, id) }, this.#house)
       await room.write()
+      room.links = await this.#links.complete(id)
       if (this.#accounts.gone(id)) throw new Error("The account it was for was deleted at the same moment.")
       this.#keep(id, { loading: Promise.resolve(room), room, holds: 0 })
       return { room, keep, why }
     } catch (e) {
       complain("create", "Could not save a new mini:", e)
-      await this.#storage.remove(...files(id)).catch(() => {})
+      await this.#storage.remove(...files(id, await this.#links.of(id).catch(() => ({ edit: id })))).catch(() => {})
       this.#accounts.forget(id)
       throw new Refusal(503, "The server could not save a new mini. Try again in a few minutes.")
     }
@@ -408,7 +618,7 @@ export class Rooms {
       const why = this.#accounts.isDue(id, seen)
       if (!why || this.#house.closing) return
       // While somebody looks at a mini or is just coming in, only its owner's time can run out.
-      if (why === "expired" && (open?.holds || (open && !room) || (room && !room.idle) || (this.#agents.get(id) ?? 0) > now)) return
+      if (why === "expired" && (open?.holds || (open && !room) || room?.inUse || (this.#agents.get(id) ?? 0) > now)) return
       if (this.#accounts.decide(id, seen)) await this.#remove(id)
     })
   }
@@ -420,7 +630,7 @@ export class Rooms {
     // Everyone who has it open goes first, and nothing may be waited for until then.
     const open = this.#open.get(id), room = open?.room, known = this.#accounts.removing(id, { changed: room?.changed ?? 0, marked: !!room?.marked })
     // Decided before a crash or an outage, and now somebody is there after all: later.
-    if (!known || (known === "expired" && room && !room.idle)) return
+    if (!known || (known === "expired" && room?.inUse)) return
     const ending = room?.end(known)
     if (room) this.#drop(id, open!)
     await ending
@@ -428,8 +638,11 @@ export class Rooms {
     const changed = room?.changed ?? (await this.#storage.info(id + ".json"))?.mtimeMs ?? 0
     const reason = this.#accounts.removing(id, { changed, marked: await this.#marked(id) })
     if (!reason) return
-    try { await this.#storage.remove(...files(id)) } catch (e) { return complain("remove", `Could not remove ${id}, will try again:`, e) }
-    this.#accounts.finished(id, reason)
+    try {
+      const links = room?.links ?? (await this.#links.of(id).catch((): Links => ({ edit: id })))
+      await this.#storage.remove(...files(id, links))
+      this.#accounts.finished(id, reason, [links.edit, links.view])
+    } catch (e) { complain("remove", `Could not remove ${id}, will try again:`, e) }
   }
 
   /** Long after its removal. An older server or a restore may have brought its file back, and from now on the link would open it again. */
@@ -437,7 +650,7 @@ export class Rooms {
     return this.#alone(id, async () => {
       const reason = this.#accounts.gone(id), spare = reason === "expired" && (await this.#marked(id))
       if (!reason) return // the database is away again
-      try { if (!spare) await this.#storage.remove(...files(id)) } catch (e) { return complain("remove", `Could not remove ${id}, will try again:`, e) }
+      try { if (!spare) await this.#storage.remove(...files(id, await this.#links.of(id).catch((): Links => ({ edit: id })))) } catch (e) { return complain("remove", `Could not remove ${id}, will try again:`, e) }
       this.#accounts.forgetRemoved(id)
     })
   }
@@ -511,7 +724,7 @@ export class Rooms {
       this.#damaged.set(id, info.mtimeMs)
       throw damaged()
     }
-    const room = new Room(id, { ...stored, changed: info.mtimeMs, marked: await this.#marked(id) }, this.#house)
+    const room = new Room(id, { ...stored, changed: info.mtimeMs, marked: await this.#marked(id), links: await this.#links.complete(id), snapshots: await Snapshots.open(this.#storage, id) }, this.#house)
     if (who) computing.spend(who, performance.now() - start)
     return room
   }

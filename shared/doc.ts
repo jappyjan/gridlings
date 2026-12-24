@@ -40,6 +40,8 @@ export type Op =
   | { t: "size"; w: number; h: number; ox: number; oy: number }
   | { t: "print"; patch: Partial<Print> }
   | { t: "name"; name: string }
+  /** The whole drawing at once. Only the server makes these, see setTo(). */
+  | { t: "doc"; doc: Doc }
 
 export const DEFAULT_PRINT: Print = {
   pixel: 1.6, core: 1.6, layer: 0.2, back: "double", gap: 0.1, stand: "base",
@@ -258,6 +260,7 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       const name = text(op.name, "Name") || "Untitled mini"
       return name === d.name ? { doc: d, inverse: [] } : { doc: { ...d, name }, inverse: [{ t: "name", name: d.name }] }
     }
+    case "doc": return { doc: op.doc, inverse: [{ t: "doc", doc: d }] }
     default:
       return bad("Unknown edit.")
   }
@@ -272,6 +275,27 @@ export function applyAll(d: Doc, ops: Op[]): { doc: Doc; inverse: Op[] } {
     inverse.unshift(...r.inverse)
   }
   return { doc: d, inverse }
+}
+
+/**
+ * Edits that turn one drawing into another, down to the order of its colours. Pages from before an update
+ * know them, too. Colours go from the end and come back in order, so undoing them gives the old order again.
+ */
+export function setTo(from: Doc, to: Doc): Op[] {
+  const ops: Op[] = []
+  let d = from
+  const go = (op: Op) => { d = apply(d, op).doc; ops.push(op) }
+  let same = 0
+  while (same < from.palette.length && from.palette[same]!.key === to.palette[same]?.key) same++
+  for (const s of from.palette.slice(same).reverse()) go({ t: "unswatch", key: s.key })
+  if (d.w !== to.w || d.h !== to.h) go({ t: "size", w: to.w, h: to.h, ox: 0, oy: 0 })
+  const patch = Object.fromEntries(Object.entries(to.print).filter(([k, v]) => d.print[k as keyof Print] !== v))
+  if (Object.keys(patch).length) go({ t: "print", patch })
+  for (const s of to.palette) if (JSON.stringify(swatchOf(d, s.key)) !== JSON.stringify(s)) go({ t: "swatch", swatch: s })
+  if (d.name !== to.name) go({ t: "name", name: to.name })
+  const cells = changedPixels(d, to).map(([x, y]): Px => [x, y, at(to, x, y)])
+  if (cells.length) go({ t: "px", cells })
+  return ops
 }
 
 // ---- drawing helpers, shared by the mouse tools and the agent tools ----
