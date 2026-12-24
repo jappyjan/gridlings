@@ -73,7 +73,7 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
   const nameOf = (v: Version) => { const t = since(v.at).replace(/^on /, ""); return `${t[0]!.toUpperCase()}${t.slice(1)}${v.before ? ", before a restore" : ""}` }
 
   live.on("versions", (all) => {
-    status.textContent = all.length ? "" : "There are no earlier versions yet. The first one is kept as soon as somebody changes the drawing."
+    status.textContent = all.length ? "" : live.life?.state === "locked" ? "There are no earlier versions." : "There are no earlier versions yet. The first one is kept as soon as somebody changes the drawing."
     sight.disconnect()
     tiles.clear()
     list.replaceChildren(...all.map((v) => {

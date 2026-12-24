@@ -247,6 +247,13 @@ try {
   await shot(late, "full-room")
   guests[0]!.close()
   await late.locator(".board").waitFor({ timeout: 15_000 })
+  for (const width of [1440, 900, 390, 320]) {
+    await late.setViewportSize({ width, height: 800 })
+    assert.ok(await late.evaluate(() => {
+      const row = [...document.querySelector(".bar")!.children].map((e) => e.getBoundingClientRect()).filter((b) => b.width), people = document.querySelector(".people")!.getBoundingClientRect(), here = document.querySelector(".here")!.getBoundingClientRect()
+      return row.every((b, i) => !i || b.left >= row[i - 1]!.right) && people.right <= here.right && document.querySelector<HTMLElement>(".bar")!.offsetHeight < 60 && document.documentElement.scrollWidth <= innerWidth
+    }), `many people fit into the header at ${width}`)
+  }
   for (const g of guests) g.close()
   step("the drawing page says when a mini is full or not saved, and goes on by itself")
 
@@ -379,6 +386,7 @@ try {
   await until("the new name", async () => /Cleopatra/.test((await list.textContent())!)); assert.equal(await cleo.locator(".my-name strong").textContent(), "Cleopatra")
   await ben.locator(".here").click(); await ben.getByRole("button", { name: "Change name" }).click(); await ben.locator("#my-name").fill("Benno"); await ben.keyboard.press("Enter")
   await until("everybody sees it", async () => /Benno/.test((await list.textContent())!)); await until("also Ben", async () => (await ben.locator(".my-name strong").textContent()) === "Benno")
+  assert.equal(await ben.evaluate(() => document.activeElement?.className), "here", "the keyboard goes on where it was")
   await call("set_mini", { name: "Ghost again" })
   await until("live", async () => (await cleo.locator("h1").textContent()) === "Ghost again")
   await call("set_mini", { name: "Ghost" })
