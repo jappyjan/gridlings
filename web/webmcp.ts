@@ -26,7 +26,7 @@ function workspace(live: Live, id: string): Workspace {
     async undo() {
       const last = live.entries.findLast((e) => e.by.id === live.agentId && !e.undone)
       if (!last) return null
-      await live.setUndone(last, true)
+      await live.setUndone(last, true, BROWSER_AGENT)
       return last.label
     },
     waitForOthers(since, ms, signal) {

@@ -254,11 +254,11 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     if (!me) return
     const mid = "mid" in m && typeof m.mid === "string" && m.mid.length <= 64 ? m.mid : undefined
     try {
+      const by = (m.t === "edit" || m.t === "undo") && m.agent ? room.letIn(who, pageAgent(key, m.agent)) : me
       if (m.t === "edit") {
-        const by = m.agent ? room.letIn(who, pageAgent(key, m.agent)) : me
         if (!room.edit(by, m.ops, m.label, { stroke: m.stroke, mid: m.mid })) nothing(by, mid)
       } else if (m.t === "undo") {
-        if (!room.setUndone(me, m.entry, !!m.undone, { mid: m.mid })) nothing(me, mid)
+        if (!room.setUndone(by, m.entry, !!m.undone, { mid: m.mid })) nothing(by, mid)
       } else if (m.t === "agent") void room.letIn(who, pageAgent(key, m.name))
       else if (m.t === "cursor") {
         pointer = Array.isArray(m.at) && m.at.length === 2 && m.at.every((v) => Number.isFinite(v)) ? [m.at[0], m.at[1]] : null

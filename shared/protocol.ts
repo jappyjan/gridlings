@@ -35,7 +35,7 @@ export type ToServer =
   /** `secret` proves who somebody is, and is sent nowhere else. Whoever only looks sends neither. */
   | { t: "hello"; secret?: string; name?: string }
   | { t: "edit"; mid: string; ops: Op[]; label: string; stroke?: string; agent?: string }
-  | { t: "undo"; entry: number; undone: boolean; mid?: string }
+  | { t: "undo"; entry: number; undone: boolean; mid?: string; agent?: string }
   | { t: "cursor"; at: [number, number] | null }
   | { t: "agent"; name: string }
   /** Which earlier versions there are */

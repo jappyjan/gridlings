@@ -272,13 +272,13 @@ export class Live {
     })
   }
   /** Undo or redo one change. The list changes at once, so pressing undo twice quickly undoes two changes. */
-  setUndone(entry: Entry, undone: boolean): Promise<void> {
+  setUndone(entry: Entry, undone: boolean, agent?: string): Promise<void> {
     if (!this.online) return Promise.reject(new BadEdit("You are offline. Undo works again once you are reconnected."))
     return new Promise((done, fail) => {
       const mid = mark()
       this.#toggles.set(mid, { entry, done, fail })
       this.entries = this.entries.map((e) => (e.id === entry.id ? { ...e, undone } : e))
-      this.#send({ t: "undo", entry: entry.id, undone, mid })
+      this.#send({ t: "undo", entry: entry.id, undone, mid, agent })
       this.#emit("entries")
     })
   }

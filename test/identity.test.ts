@@ -82,6 +82,11 @@ test("people of the same name are shown apart, and undoing for others names who 
   assert.equal(back.of("edit")[0]!.entry.turnedBy, "anna (3)"); assert.equal(back.of("edit")[0]!.entry.by.name, "Anna (2)")
   back.send({ t: "undo", entry: entry.id, undone: false }); await until("redone by its author", () => back.of("edit").length === 2)
   assert.equal(back.of("edit")[1]!.entry.turnedBy, undefined)
+  // The agent in a page takes back what it drew itself, not its person
+  back.send(px(3, { agent: "Browser agent" })); await until("the agent's edit", () => back.of("edit").length === 3)
+  const line = back.of("edit")[2]!.entry
+  back.send({ t: "undo", entry: line.id, undone: true, agent: "Browser agent" }); await until("undone by the agent", () => back.of("edit").length === 4)
+  assert.equal(back.of("edit")[3]!.by.id, line.by.id); assert.equal(back.of("edit")[3]!.entry.turnedBy, undefined)
   await sleep(50)
   assert.notEqual(me(back).id, me(await hello(s, await s.create(), { secret: secretOf("other") })).id, "different in every mini")
 })
