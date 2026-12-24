@@ -36,7 +36,7 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `MAX_CONNECTIONS` | `1000` | open pages |
 | `MAX_ROOMS` | `500` | minis in memory |
 | `MAX_WAITING` | `200` | agents waiting for a change |
-| `MAX_HISTORY_MB` | `128` | history of all minis in memory |
+| `MAX_HISTORY_MB` | `128` | history of all minis in memory. Above it, the longest ones lose their oldest changes |
 | `MAX_UNSENT_MB` | `128` | data that slow clients have not picked up yet |
 | `BACKUP_DIR` | `/backup` | where `server/backup.ts` puts its snapshot |
 
@@ -73,7 +73,9 @@ Set up once in Coolify, in the application:
    storage and enable it. Under **Retention**, keep 2 backups locally and 14 on S3. Leave **Archive behavior** on
    "Keep containers running": the snapshot does not change meanwhile.
 4. **Notifications:** turn on failed scheduled tasks and failed backups, and send a test. Without this nobody
-   notices when backups stop. Coolify skips the task without a message while the application is not running.
+   notices when backups stop. Coolify skips the task without a message while the application is not
+   running, and [turns a task off](https://coolify.io/docs/core/notifications/events) that failed ten times in a row over more
+   than a day. Turn it on again once the cause is gone.
 
 Snapshots do not count towards `MAX_STORAGE_MB`.
 
@@ -88,10 +90,13 @@ Coolify has no button for it. Try this once before you need it.
    ```sh
    VOLUME=name-of-the-data-volume
    docker run --rm -v "$VOLUME":/data -v "$PWD":/work alpine sh -euc '
-     tar -czf /work/data-before-restore.tar.gz -C /data .
+     test ! -e /work/data-before-restore.tar.gz || { echo "data-before-restore.tar.gz is already here. Move it away first."; exit 1; }
      mkdir /tmp/r && tar -xzf /work/backup.tar.gz -C /tmp/r
-     snapshot=$(dirname "$(find /tmp/r -path "*/latest/snapshot.json")")
+     found=$(find /tmp/r -path "*/latest/snapshot.json")
+     test -n "$found" || { echo "This archive holds no snapshot. Nothing was changed."; exit 1; }
+     snapshot=$(dirname "$found")
      test -d "$snapshot/data"
+     tar -czf /work/data-before-restore.tar.gz -C /data .
      find /data -mindepth 1 -delete
      cp -a "$snapshot/data/." /data/ && chown -R 1000:1000 /data
      cat "$snapshot/snapshot.json"'
@@ -100,7 +105,7 @@ Coolify has no button for it. Try this once before you need it.
    It keeps the present data in `data-before-restore.tar.gz`, puts the snapshot in its place and shows when it was made.
 4. Start the application, open a mini you know and draw a pixel.
 
-The tests do this with an archive of a snapshot. Coolify's own upload and download are not part of them.
+The tests run this script with an archive of a snapshot. Coolify's own upload and download are not part of them.
 
 ## Agents
 

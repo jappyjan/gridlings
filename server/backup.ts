@@ -76,7 +76,8 @@ async function run() {
     const files = await list(), bytes = files.reduce((n, f) => n + f.size, 0)
     if (!files.length && (await readdir(join(latest, "data")).catch(() => [])).length) throw new Failed(`${FROM} is empty, but the last snapshot is not. The last snapshot was kept. Check the volume at ${FROM}.`)
     const disk = await statfs(TO), free = disk.bavail * disk.bsize
-    if (free < bytes * 1.1 + 10e6) throw new Failed(`Not enough space in ${TO}: the snapshot needs ${mb(bytes)}, ${mb(free)} are free.`)
+    const needed = bytes * 1.1 + 10e6 // some room to spare
+    if (free < needed) throw new Failed(`Not enough space in ${TO}: a snapshot needs ${mb(needed)} free, there are ${mb(free)}.`)
     const folder = join(next, "data")
     await mkdir(folder)
     let done = 0
@@ -84,7 +85,8 @@ async function run() {
       const to = join(folder, relative(FROM, f.path))
       await mkdir(dirname(to), { recursive: true })
       try { await (f.sqlite ? copyDatabase(f.path, to) : copyFile(f.path, to)); done++ } catch (e) {
-        if (code(e) !== "ENOENT" || (await there(f.path))) throw e
+        if (code(e) === "ENOENT" && !(await there(f.path))) continue // removed meanwhile
+        throw e instanceof Failed || code(e) === "ENOSPC" ? e : new Failed(`Could not copy ${f.path}: ${(e as Error).message}`)
       }
     }
     await writeFile(join(next, "snapshot.json"), JSON.stringify({ made: new Date().toISOString(), files: done, bytes }, null, 2) + "\n")

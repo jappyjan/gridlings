@@ -15,6 +15,13 @@ const backup = (DATA_DIR: string, BACKUP_DIR?: string) => {
   const env: Record<string, string | undefined> = { ...process.env, DATA_DIR, BACKUP_DIR }
   return run(process.execPath, ["server/backup.ts"], { env }).then(({ stdout }) => ({ code: 0, text: stdout }), (e) => ({ code: e.code as number, text: String(e.stderr) }))
 }
+/** Runs the command from the README as it stands there, only with other folders and without Docker. */
+async function restore(work: string, data: string) {
+  const script = /sh -euc '([^']+)'/.exec(await readFile("README.md", "utf8"))![1]!
+  const here = script.replaceAll("/tmp/r", join(await temp(), "r")).replaceAll("/work/", work + "/").replaceAll(/(?<= )\/data(?=[ \/\n])/g, data).replace(/ && chown .*/, "")
+  assert.ok(here.includes(`find ${data} -mindepth 1 -delete`) && !/ \/(data|work)\b/.test(here))
+  return run("sh", ["-euc", here]).then((r) => r.stdout, (e) => { throw new Error(String(e.stdout)) })
+}
 const exists = (p: string) => stat(p).then(() => true, () => false)
 
 /** Two tables that every transaction keeps equal, written all the time. */
@@ -56,10 +63,18 @@ test("a snapshot under write load is consistent, and a server starts from its ar
     clearInterval(draw)
 
     // As Coolify does it: the whole volume in one archive. Then the steps from the README.
-    const place = await temp(), restored = await temp()
-    await run("tar", ["-czf", join(place, "backup.tar.gz"), "-C", to, "."])
-    await run("tar", ["-xzf", join(place, "backup.tar.gz"), "-C", place])
-    await run("cp", ["-a", join(place, "latest", "data") + "/.", restored])
+    const place = await temp(), restored = await temp(), archive = join(place, "backup.tar.gz")
+    await writeFile(join(restored, "present.json"), "1")
+    // An archive of something else must not cost the data that is there.
+    await run("tar", ["-czf", archive, "-C", s.data, mini + ".json"])
+    await assert.rejects(restore(place, restored), /holds no snapshot/)
+    assert.deepEqual(await readdir(restored), ["present.json"])
+    await run("tar", ["-czf", archive, "-C", to, "."])
+    assert.match(await restore(place, restored), /"files": 3/)
+    assert.deepEqual((await readdir(restored)).sort(), ["DELETE.db", "WAL.db", mini + ".json"].sort())
+    assert.match((await run("tar", ["-tzf", join(place, "data-before-restore.tar.gz")])).stdout, /present\.json/)
+    // Doing it again must not replace the copy of the old data.
+    await assert.rejects(restore(place, restored), /Move it away/)
     const again = await startServer({}, { data: restored })
     try {
       const m = await again.tool("get_mini", { mini })
@@ -85,7 +100,7 @@ test("a failed snapshot says why, exits with an error and keeps the last one", a
   const bad = join(data, "bad.db")
   await writeFile(bad, Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(5000, 7)]))
   await writeFile(join(data, "a.json"), "2")
-  await fails(/./, data, to)
+  await fails(/bad\.db/, data, to)
   assert.equal(await readFile(kept, "utf8"), "1"); assert.deepEqual(await readdir(to), ["latest"])
   await rm(bad)
 
