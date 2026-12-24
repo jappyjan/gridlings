@@ -17,7 +17,7 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
   } }, "Restore this version")
   const large = el("section", { className: "large", hidden: true, "aria-label": "The chosen version" }, frame, title, restore)
   const dialog = el("dialog", { closedby: "any", className: "versions", "aria-labelledby": "versions-title" },
-    el("h2", { id: "versions-title" }, "Earlier versions"),
+    el("h2", { id: "versions-title", tabIndex: -1, autofocus: true }, "Earlier versions"),
     el("p", {}, "Kept by themselves while people draw, at most every 15 minutes. The older they are, the fewer stay. Only you see what you select here."),
     status, el("div", { className: "both" }, list, large),
     el("form", { method: "dialog" }, el("button", { className: "secondary" }, "Close")))
@@ -26,10 +26,14 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
   const docs = new Map<number, Doc | null>(), tiles = new Map<number, HTMLButtonElement>()
   // Pictures are asked for when they come into sight, some at a time.
   let wanted: number[] = [], asking = 0
+  /** Asked for, without an answer so far */
+  const awaited = new Set<number>()
+  const askSoon = () => { asking ||= window.setTimeout(() => { asking = 0; while (wanted.length && live.online) live.askVersion(wanted.splice(0, VERSIONS_AT_ONCE)) }, 50) }
   const need = (id: number) => {
-    if (docs.has(id) || wanted.includes(id)) return
+    if (docs.has(id) || awaited.has(id)) return
+    awaited.add(id)
     wanted.push(id)
-    asking ||= window.setTimeout(() => { asking = 0; while (wanted.length) live.askVersion(wanted.splice(0, VERSIONS_AT_ONCE)) }, 50)
+    askSoon()
   }
   const sight = new IntersectionObserver((all) => { for (const e of all) if (e.isIntersecting) need(Number((e.target as HTMLElement).dataset.id)) }, { root: list, rootMargin: "200px" })
 
@@ -46,7 +50,7 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
     chosen = v
     for (const [id, b] of tiles) b.ariaPressed = String(id === v.id)
     title.textContent = nameOf(v)
-    frame.replaceChildren()
+    frame.replaceChildren(live.online ? "" : "You are offline.")
     restore.disabled = true
     restore.hidden = live.life?.state === "locked"
     large.hidden = false
@@ -69,17 +73,33 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
     }))
     for (const v of all) draw(v.id)
   })
-  live.on("version", ({ id, doc }) => { docs.set(id, doc ?? null); draw(id) })
+  live.on("version", ({ id, doc }) => { awaited.delete(id); docs.set(id, doc ?? null); draw(id) })
+  // What was asked for while the connection dropped is never answered, so it is asked for again.
+  let cut = false
+  const load = () => { status.textContent = "Loading…"; live.askVersions() }
+  const offline = () => { cut = true; status.textContent = `You are offline. ${tiles.size ? "Missing pictures" : "The versions"} appear once you are reconnected.` }
+  live.on("status", () => {
+    if (!dialog.open || live.online !== cut) return
+    if (!live.online) return offline()
+    cut = false
+    if (!tiles.size) return load()
+    status.textContent = ""
+    wanted = [...awaited]
+    askSoon()
+  })
   return {
     dialog,
     open() {
       chosen = null
       large.hidden = true
       list.replaceChildren()
+      tiles.clear()
       docs.clear()
+      awaited.clear()
       wanted = []
-      status.textContent = live.online ? "Loading…" : "You are offline. Open this again once you are reconnected."
-      live.askVersions()
+      cut = false
+      if (live.online) load()
+      else offline()
       dialog.showModal()
     },
   }

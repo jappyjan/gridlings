@@ -296,6 +296,17 @@ try {
   assert.ok(await phone.evaluate(() => [...document.querySelectorAll("dialog[open], dialog[open] *")].every((e) => e.getBoundingClientRect().right <= innerWidth)), "the versions fit")
   await phone.keyboard.press("Escape")
   assert.equal((await call("get_mini")).rev, rev, "looking changes nothing")
+  // The connection drops before the pictures are there: they come once it is back.
+  const cut = await open()
+  let lost = true
+  await cut.routeWebSocket(/\/live\//, (ws) => { const server = ws.connectToServer(); ws.onMessage((m) => { if (!lost || !String(m).includes('"t":"version"')) server.send(m) }) })
+  await cut.goto(link); await cut.locator(".log").click(); await cut.getByRole("button", { name: "Earlier versions" }).click()
+  await cut.locator(".shots button").first().click(); await cut.waitForTimeout(300)
+  await cut.context().setOffline(true); await cut.getByText(/You are offline\. Missing pictures appear/).waitFor()
+  assert.equal(await cut.locator(".shots .small:not(:empty)").count(), 0)
+  lost = false; await cut.context().setOffline(false)
+  await cut.locator(".shots .small:not(:empty)").first().waitFor(); await cut.locator(".large .frame:not(:empty)").waitFor(); assert.ok(await cut.getByRole("button", { name: "Restore this version" }).isEnabled())
+  await cut.context().close()
   await anna.getByRole("button", { name: "Restore this version" }).click()
   await anna.getByRole("dialog", { name: "Restore this version?" }).getByRole("button", { name: "Restore this version" }).click()
   await until("a new line in the history", async () => /restored the version from today at/.test((await ben.locator(".log").textContent())!))
