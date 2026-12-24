@@ -177,12 +177,13 @@ export async function openStudio(app: HTMLElement, id: string) {
   // ---- header ----
   const title = el("input", { type: "text", className: "title", id: "title", "aria-label": "Name of the mini", maxLength: 60, onchange: () => edit([{ t: "name", name: title.value }], "Renamed the mini"),
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") title.blur() } })
+  const rename = el("button", { type: "button", className: "rename", "aria-label": "Rename the mini", title: "Rename", onclick: () => { title.focus(); title.select() } }, icon("pencil"))
   const people = el("ul", { className: "people", "aria-label": "People here" }), watching = el("p", { className: "watching" })
   const save = () => { try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) } }
   const menu = downloadMenu(id, live, toast, save)
   const life = lifeBar(id, live, save, toast), share = shareDialog(id, live, life), versions = versionsDialog(live, toast)
   const head = el("header", { className: "bar" },
-    el("a", { href: "/", className: "wordmark" }, "Gridlings"), title, people, watching,
+    el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("div", { className: "naming" }, title, rename), people, watching,
     el("button", { type: "button", className: "secondary", onclick: () => share.open() }, "Share"),
     downloadButton())
 
@@ -211,7 +212,7 @@ export async function openStudio(app: HTMLElement, id: string) {
       print.view, print.facts, print.checks,
       coloursBox, settingsBox,
       el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks())),
-    menu, historyBox, share.dialog, versions.dialog, say)
+    menu, historyBox, share.dialog, versions.dialog, print.large, say)
   placeMenus([["#download", menu], [".log", historyBox]])
 
   // ---- keep everything in step ----
@@ -251,7 +252,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   /** Read-only: everything that would change the drawing is out of reach. Looking and downloading go on. */
   const showLock = () => {
     const locked = live.life?.state === "locked"
-    title.readOnly = locked
+    title.readOnly = rename.hidden = locked
     for (const part of [bar, coloursBox, settings, history]) part.inert = locked
     document.body.classList.toggle("locked", locked)
     canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD

@@ -2,7 +2,7 @@
 import type { Doc } from "../shared/doc.ts"
 import { build, coreColour, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
-import { el, prefs } from "./dom.ts"
+import { el, icon, prefs } from "./dom.ts"
 import { Live } from "./live.ts"
 import { Preview, type Pose } from "./preview.ts"
 import { legalLinks, saveAsFile } from "./site.ts"
@@ -67,8 +67,14 @@ export function printBox() {
     } }, label))
   if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = "3D preview of the printed mini. Drag to turn it." }
   const facts = el("dl", { className: "facts" }), checks = el("ul", { className: "checks" })
+  const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Everything else still works."), poses)
+  // There is one 3D scene: it moves into the dialog and back, and keeps its angle.
+  const large = el("dialog", { closedby: "any", className: "large", "aria-label": "3D preview", onclose: () => view.prepend(scene) },
+    el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": "Close", title: "Close (Esc)" }, icon("close"))))
+  const view = el("section", { className: "view" }, scene,
+    preview && el("button", { type: "button", className: "corner", "aria-label": "Enlarge the 3D preview", title: "Enlarge", onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
   return {
-    view: el("section", { className: "view" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Everything else still works."), poses), facts, checks,
+    view, large, facts, checks,
     /** Returns the pixels that hang loose. */
     show(doc: Doc) {
       const r = report(doc, build(doc)), [w, h, t] = r.size_mm

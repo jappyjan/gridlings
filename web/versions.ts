@@ -15,7 +15,7 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
     if (!live.online) return toast("You are offline. Restore it once you are reconnected.")
     live.restore(v.id)
   } }, "Restore this version")
-  const large = el("section", { className: "large", hidden: true, "aria-label": "The chosen version" }, frame, title, restore)
+  const large = el("section", { className: "chosen", hidden: true, "aria-label": "The chosen version" }, frame, title, restore)
   const dialog = el("dialog", { closedby: "any", className: "versions", "aria-labelledby": "versions-title" },
     el("h2", { id: "versions-title", tabIndex: -1, autofocus: true }, "Earlier versions"),
     el("p", {}, "Kept by themselves while people draw, at most every 15 minutes. The older they are, the fewer stay. Only you see what you select here."),

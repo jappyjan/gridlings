@@ -80,6 +80,11 @@ try {
   await shot(ben, "agent-draws")
   step("an MCP agent draws a figure and everyone sees it")
 
+  await anna.getByRole("button", { name: "Rename the mini" }).click()
+  assert.equal(await anna.locator("#title").evaluate((t: HTMLInputElement) => document.activeElement === t && t.value.slice(t.selectionStart!, t.selectionEnd!)), "Ghost")
+  await anna.keyboard.press("Enter")
+  step("the pencil next to the name starts renaming")
+
   // The agent in the page
   const tools = await anna.evaluate(async () => (await (document as any).modelContext.getTools()).map((t: any) => t.name))
   assert.equal(tools.length, 8, String(tools))
@@ -119,6 +124,25 @@ try {
   await slider.fill("2")
   await until("height", async () => (await call("get_mini")).colors.find((c: any) => c.key === "e").height_mm === 2)
   step("a height slider changes the model")
+
+  // The 3D preview, enlarged
+  const scene = anna.locator(".scene canvas"), place = (await scene.boundingBox())!
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  const big = (await scene.boundingBox())!
+  assert.ok(big.width > 1300 && big.height > 800, `${big.width} x ${big.height}`)
+  await until("the picture is as sharp as it is large", () => scene.evaluate((c: HTMLCanvasElement) => c.width === c.clientWidth && c.height === c.clientHeight))
+  await anna.getByRole("dialog").getByRole("button", { name: "Taken apart" }).click()
+  await anna.keyboard.press("e") // no tool keys while the drawing is covered
+  assert.equal(await anna.locator(".board").getAttribute("data-tool"), "pencil")
+  await shot(anna, "preview-enlarged")
+  await anna.getByRole("dialog").getByRole("button", { name: "Close" }).click()
+  await until("the preview is back in its place", async () => JSON.stringify(await scene.boundingBox()) === JSON.stringify(place))
+  assert.equal(await anna.evaluate(() => document.activeElement?.ariaLabel), "Enlarge the 3D preview")
+  assert.equal(await anna.locator(".view").getByRole("button", { name: "Taken apart" }).getAttribute("aria-pressed"), "true")
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  await anna.keyboard.press("Escape")
+  await until("Escape closes it too", async () => (await anna.locator(".view .scene").count()) === 1)
+  step("the 3D preview can be enlarged and put back")
 
   // Connection loss: nothing drawn meanwhile is lost
   const known = await call("get_mini"), size = [known.width, known.height], third = known.colors[2].key
@@ -275,6 +299,9 @@ try {
   assert.ok(unzipSync(await readFile(await same.path()))["3D/3dmodel.model"])
   await cleo.waitForTimeout(5000); await shot(cleo, "view"); await shot(small, "view-phone")
   await small.evaluate(() => scrollTo(0, 700)); await small.waitForTimeout(200); await shot(small, "view-phone-below")
+  await cleo.getByRole("button", { name: "Enlarge the 3D preview" }).click(); await cleo.waitForTimeout(300); await shot(cleo, "view-enlarged")
+  assert.ok((await cleo.locator(".scene canvas").boundingBox())!.width > 1300); await cleo.keyboard.press("Escape")
+  await until("the preview is back", async () => (await cleo.locator(".view .scene").count()) === 1)
   await cleo.getByRole("button", { name: "Share" }).click()
   assert.equal(await cleo.locator("dialog[open] input").count(), 1); assert.equal(await cleo.locator("dialog[open] input").inputValue(), view)
   await shot(cleo, "view-share"); await cleo.keyboard.press("Escape")
@@ -291,7 +318,7 @@ try {
     await p.locator(".shots .small:not(:empty)").first().waitFor()
   }
   const rev = (await call("get_mini")).rev, count = await anna.locator(".shots button").count()
-  await anna.locator(".shots button").first().click(); await anna.locator(".large .frame:not(:empty)").waitFor(); await phone.locator(".shots button").first().click(); await phone.locator(".large .frame:not(:empty)").waitFor()
+  await anna.locator(".shots button").first().click(); await anna.locator(".chosen .frame:not(:empty)").waitFor(); await phone.locator(".shots button").first().click(); await phone.locator(".chosen .frame:not(:empty)").waitFor()
   await shot(anna, "versions"); await shot(phone, "versions-phone")
   assert.ok(await phone.evaluate(() => [...document.querySelectorAll("dialog[open], dialog[open] *")].every((e) => e.getBoundingClientRect().right <= innerWidth)), "the versions fit")
   await phone.keyboard.press("Escape")
@@ -305,7 +332,7 @@ try {
   await cut.context().setOffline(true); await cut.getByText(/You are offline\. Missing pictures appear/).waitFor()
   assert.equal(await cut.locator(".shots .small:not(:empty)").count(), 0)
   lost = false; await cut.context().setOffline(false)
-  await cut.locator(".shots .small:not(:empty)").first().waitFor(); await cut.locator(".large .frame:not(:empty)").waitFor(); assert.ok(await cut.getByRole("button", { name: "Restore this version" }).isEnabled())
+  await cut.locator(".shots .small:not(:empty)").first().waitFor(); await cut.locator(".chosen .frame:not(:empty)").waitFor(); assert.ok(await cut.getByRole("button", { name: "Restore this version" }).isEnabled())
   await cut.context().close()
   await anna.getByRole("button", { name: "Restore this version" }).click()
   await anna.getByRole("dialog", { name: "Restore this version?" }).getByRole("button", { name: "Restore this version" }).click()

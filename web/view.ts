@@ -32,7 +32,7 @@ export async function openView(app: HTMLElement, id: string) {
       el("section", {}, el("h2", {}, "Colours and heights"), colours),
       el("section", {}, el("h2", {}, "Size and print settings"), settings),
       el("footer", { className: "links" }, el("a", { href: "/" }, "Start a mini of your own"), ...legalLinks())),
-    menu, share, say)
+    menu, share, print.large, say)
   placeMenus([["#download", menu]])
 
   let wait = 0
