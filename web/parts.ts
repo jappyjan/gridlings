@@ -1,6 +1,6 @@
 // What the drawing page and the page for looking only have in common.
 import { swatchOf, type Doc, type Print, type Pt } from "../shared/doc.ts"
-import { build, coreColour, report } from "../shared/solid.ts"
+import { build, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { el, icon, prefs } from "./dom.ts"
 import { Live } from "./live.ts"
@@ -97,7 +97,7 @@ export function printBox() {
       if (preview) preview.pose = p
     } }, label))
   if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = "3D preview of the printed mini. Drag to turn it." }
-  const facts = el("dl", { className: "facts" }), checks = el("ul", { className: "checks" })
+  const facts = el("dl", { className: "stats" }), problems = el("ul", { className: "checks" }), notes = el("ul", { className: "checks" })
   const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Everything else still works."), poses)
   // There is one 3D scene: it moves into the dialog and back, and keeps its angle.
   const large = el("dialog", { closedby: "any", className: "large", "aria-label": "3D preview", onclose: () => view.prepend(scene) },
@@ -105,18 +105,17 @@ export function printBox() {
   const view = el("section", { className: "view" }, scene,
     preview && el("button", { type: "button", className: "corner", "aria-label": "Enlarge the 3D preview", title: "Enlarge", onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
   return {
-    view, large, facts, checks,
-    /** Returns the pixels that hang loose. */
+    view, large, facts, problems, notes,
     show(doc: Doc) {
       const r = report(doc, build(doc)), [w, h, t] = r.size_mm
       preview?.show(doc)
       facts.replaceChildren(...([
         ["Size", w ? `${w} × ${h} × ${t} mm` : "–"], ["Weight", w ? `${r.grams} g` : "–"],
-        ["Filaments", String(r.filaments.length)], ["Filament changes", w ? `about ${r.filament_changes}` : "–"],
-      ] as const).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))
-      facts.title = `Plate colour: ${coreColour(doc)}`
-      checks.replaceChildren(...r.problems.map((p) => el("li", { className: "problem" }, p)), ...r.notes.map((p) => el("li", {}, p)))
-      return r.loose
+        ["Needs", `${r.filaments.length} ${r.filaments.length === 1 ? "filament" : "filaments"}`],
+      ] as const).map(([k, v]) => el("div", {}, el("dt", { className: "sr" }, k), el("dd", {}, v))))
+      problems.replaceChildren(...r.problems.map((p) => el("li", { className: "problem" }, p)))
+      notes.replaceChildren(...r.notes.map((p) => el("li", {}, p)))
+      return r
     },
   }
 }
@@ -148,7 +147,7 @@ export function downloadMenu(id: string, live: Live, toast: (t: string) => void,
     save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, "Save as file"), el("span", {}, "The drawing itself, not for printing. Open it again on the start page to go on.")))
   return menu
 }
-export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download 3MF")
+export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download", el("span", { className: "wide" }, " 3MF"))
 
 /** Popovers sit next to the button that opens them; done by hand where anchor positioning is missing. */
 export function placeMenus(list: [string, HTMLElement][]) {

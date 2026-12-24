@@ -1,5 +1,6 @@
 import { EMPTY, heightText, MAX_COLOURS, MAX_SIDE, MIN_SIDE, swatchOf, type Op, type Print, type Swatch } from "../shared/doc.ts"
 import type { Entry } from "../shared/protocol.ts"
+import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColours, report, usedColours } from "../shared/solid.ts"
 import { resize } from "../shared/tools.ts"
 import { el, icon, recent } from "./dom.ts"
 import { newStroke, type Live } from "./live.ts"
@@ -54,58 +55,62 @@ export async function openStudio(app: HTMLElement, id: string) {
   const undo = el("button", { type: "button", "aria-label": "Undo my last change", title: "Undo (Ctrl+Z)", onclick: () => step("undoable") }, icon("undo"))
   const redo = el("button", { type: "button", "aria-label": "Redo", title: "Redo (Ctrl+Shift+Z)", onclick: () => step("redoable") }, icon("redo"))
   const step = (which: "undoable" | "redoable") => void live.step(which).catch((x: Error) => toast(x.message))
+  const steps = el("div", { className: "steps" }, undo, redo)
   const rule = () => el("span", { role: "separator" })
   const bar = el("div", { role: "toolbar", focusgroup: "toolbar wrap block", "aria-orientation": "vertical", "aria-label": "Drawing tools", className: "tools" },
-    ...TOOLS.map(tool), rule(), mirror, rule(), undo, redo)
+    ...TOOLS.map(tool), rule(), mirror, el("span", { role: "separator", className: "last-rule" }), steps)
   roving(bar)
   setTool("pencil")
 
   // ---- 3D, facts, colours, settings ----
   const print = printBox()
   const colours = el("ul", { className: "colours" })
-  const add = el("button", { type: "button", className: "quiet", onclick: () => {
+  // What to draw with lies next to the tools. What a colour is printed like is set in the list beside the preview.
+  const chips = el("div", { role: "radiogroup", "aria-label": "Colour to draw with", className: "chips" })
+  const add = el("button", { type: "button", "aria-label": "Add a colour", title: "Add a colour", onclick: () => {
     const used = new Set(live.doc.palette.map((s) => s.key)), hexes = new Set(live.doc.palette.map((s) => s.hex))
     const key = [..."abcdefghijklmnopqrstuvwxyz"].find((k) => !used.has(k))
     if (!key || used.size >= MAX_COLOURS) return toast(`A mini can have at most ${MAX_COLOURS} colours.`)
     edit([{ t: "swatch", swatch: { key, name: `Colour ${used.size + 1}`, hex: NEW_COLOURS.find((h) => !hexes.has(h)) ?? "#888888", height: 0.8 } }], "Added a colour")
     choose(key)
-  } }, "Add a colour")
+    toast("Colour added. Its filament and height are in the list of colours.")
+  } }, icon("plus"))
+  const paint = el("div", { className: "paint" }, chips, add)
   const choose = (key: string) => {
     stage.key = key
     if (stage.tool === "eraser" || stage.tool === "pick") setTool("pencil")
     showColours()
+    rowsByKey.get(key)?.chip.scrollIntoView({ block: "nearest", inline: "nearest" })
   }
   stage.onPick = choose
 
-  type Row = { li: HTMLLIElement; update(s: Swatch): void }
+  type Row = { li: HTMLLIElement; chip: HTMLLabelElement; update(s: Swatch, place: number): void }
   const rowsByKey = new Map<string, Row>()
   function colourRow(key: string): Row {
     const now = () => swatchOf(live.doc, key)
     const change = (patch: Partial<Swatch>, label: string, stroke?: string) => { const s = now(); if (s) edit([{ t: "swatch", swatch: { ...s, ...patch } }], label, stroke) }
     let drag = ""
-    const radio = el("input", { type: "radio", name: "colour", id: `c-${key}`, onchange: () => choose(key) })
-    const chip = el("label", { htmlFor: `c-${key}`, className: "chip" }, el("span", { className: "sr" }, "Draw with this colour"))
-    const name = el("input", { type: "text", id: `n-${key}`, className: "name", maxLength: 40, "aria-label": "Colour name", onfocus: () => choose(key), onchange: () => change({ name: name.value }, `Renamed a colour to ${name.value}`) })
+    // On click, not on change: after the eraser, the colour in use can be taken up again.
+    const radio = el("input", { type: "radio", name: "colour", id: `c-${key}`, onclick: () => choose(key) })
+    const chip = el("label", { className: "pot" }, radio, el("span", { className: "chip" }))
+    const name = el("input", { type: "text", id: `n-${key}`, className: "name", maxLength: 40, "aria-label": "Colour name", onchange: () => change({ name: name.value }, `Renamed a colour to ${name.value}`) })
     const slide = el("input", { type: "range", id: `h-${key}`, onpointerdown: () => (drag = newStroke()), onkeydown: () => (drag ||= newStroke()), onblur: () => (drag = ""),
       oninput: () => change({ height: slide.valueAsNumber }, `Set the height of ${now()?.name}`, drag) })
     const out = el("output", { htmlFor: `h-${key}` })
     let pickStroke = ""
     const hex = el("input", { type: "color", id: `x-${key}`, onfocus: () => (pickStroke = newStroke()), oninput: () => change({ hex: hex.value }, `Recoloured ${now()?.name}`, pickStroke ||= newStroke()) })
-    const li = el("li", {},
-      radio, chip, name,
-      el("span", { className: "height" }, slide, out),
-      el("div", { className: "more" }, el("label", { htmlFor: `x-${key}` }, "Filament colour", hex),
-        el("button", { type: "button", className: "quiet", onclick: () => {
-          edit([{ t: "unswatch", key }], `Removed ${now()?.name}`)
-          stage.key = live.doc.palette[0]?.key ?? EMPTY
-          showColours()
-          toast("Colour removed. Undo brings it back.")
-        } }, "Remove")))
-    return { li, update(s) {
-      const on = stage.key === key
-      radio.checked = on
-      li.classList.toggle("on", on)
-      li.style.setProperty("--c", s.hex)
+    const remove = el("button", { type: "button", className: "remove", title: "Remove this colour", onclick: () => {
+      edit([{ t: "unswatch", key }], `Removed ${now()?.name}`)
+      toast("Colour removed. Undo brings it back.")
+    } }, icon("cross"))
+    const li = el("li", {}, el("span", { className: "dye", title: "Change the filament colour" }, hex, icon("pencil")), name, el("span", { className: "height" }, slide, out), remove)
+    return { li, chip, update(s, place) {
+      radio.checked = stage.key === key
+      radio.ariaLabel = s.name
+      chip.title = place < 9 ? `${s.name} (${place + 1})` : s.name
+      for (const e of [chip, li]) e.style.setProperty("--c", s.hex)
+      hex.ariaLabel = `Filament colour of ${s.name}`
+      remove.ariaLabel = `Remove ${s.name}`
       if (document.activeElement !== name) name.value = s.name
       const l = live.doc.print.layer
       Object.assign(slide, { min: "0", max: String(Math.max(3, s.height)), step: String(l) })
@@ -121,12 +126,13 @@ export async function openStudio(app: HTMLElement, id: string) {
   function showColours() {
     const { palette } = live.doc
     if (!swatchOf(live.doc, stage.key) && palette[0]) stage.key = palette[0].key
-    for (const [k, r] of rowsByKey) if (!swatchOf(live.doc, k)) { r.li.remove(); rowsByKey.delete(k) }
+    for (const [k, r] of rowsByKey) if (!swatchOf(live.doc, k)) { r.li.remove(); r.chip.remove(); rowsByKey.delete(k) }
     palette.forEach((s, i) => {
       let r = rowsByKey.get(s.key)
       if (!r) rowsByKey.set(s.key, (r = colourRow(s.key)))
       if (colours.children[i] !== r.li) colours.insertBefore(r.li, colours.children[i] ?? null)
-      r.update(s)
+      if (chips.children[i] !== r.chip) chips.insertBefore(r.chip, chips.children[i] ?? null)
+      r.update(s, i)
     })
   }
 
@@ -147,29 +153,73 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
   const setPrint = (patch: Partial<Print>, label: string) => edit([{ t: "print", patch }], label)
   const whole = (n: number) => Math.round(n)
+  const plateField = field("Plate colour", colourChoice("coreHex", () => "Darkest in use"))
+  fields.push(() => { plateField.hidden = bestLook(live.doc) })
   const settings = el("div", { className: "settings" },
     field("Canvas width", number("w", MIN_SIDE, MAX_SIDE, 1, () => live.doc.w, (v) => edit([resize(live.doc, whole(v), live.doc.h)], "Resized the canvas")), "px"),
     field("Canvas height", number("h", MIN_SIDE, MAX_SIDE, 1, () => live.doc.h, (v) => edit([resize(live.doc, live.doc.w, whole(v))], "Resized the canvas")), "px"),
     field("Pixel size", number("pixel", 0.4, 5, 0.1, () => live.doc.print.pixel, (v) => setPrint({ pixel: v }, "Changed the pixel size")), "mm"),
-    field("Plate thickness", number("core", 0.4, 6, 0.2, () => live.doc.print.core, (v) => setPrint({ core: v }, "Changed the plate")), "mm"),
+    field("Body thickness", number("core", 0.4, 6, 0.2, () => live.doc.print.core, (v) => setPrint({ core: v }, "Changed the thickness")), "mm"),
     field("Layer height", number("layer", 0.08, 0.32, 0.04, () => live.doc.print.layer, (v) => setPrint({ layer: v }, "Changed the layer height")), "mm"),
     field("Fit gap", number("gap", 0, 0.5, 0.05, () => live.doc.print.gap, (v) => setPrint({ gap: v }, "Changed the fit")), "mm"),
     field("Back side", choice("back", BACKS, () => live.doc.print.back, (v) => setPrint({ back: v as Print["back"] }, "Changed the back"))),
     field("Base", choice("stand", [["none", "No base"], ...BASES],
       () => { const p = live.doc.print; return p.stand === "none" ? "none" : BASES.some(([k]) => k === String(p.baseDiameter)) ? String(p.baseDiameter) : "25.6" },
       (v) => setPrint(v === "none" ? { stand: "none" } : { stand: "base", baseDiameter: Number(v) }, "Changed the base"))),
-    field("Plate colour", colourChoice("coreHex", "Darkest in use")),
-    field("Base colour", colourChoice("baseHex", "Same as plate")),
+    plateField,
+    field("Base colour", colourChoice("baseHex", () => (bestLook(live.doc) ? "Same as outline" : "Same as plate"))),
   )
-  function colourChoice(which: "coreHex" | "baseHex", auto: string) {
+  function colourChoice(which: "coreHex" | "baseHex", auto: () => string) {
     const s = el("select", { id: which, onchange: () => setPrint({ [which]: s.value }, which === "coreHex" ? "Changed the plate colour" : "Changed the base colour") })
     fields.push(() => {
-      const v = live.doc.print[which], options: [string, string][] = [["auto", auto], ...live.doc.palette.map((p): [string, string] => [p.hex, p.name])]
+      const none = which === "coreHex" ? "darkest" : "auto", now = live.doc.print[which], v = now === "auto" ? none : now, options: [string, string][] = [[none, auto()], ...live.doc.palette.map((p): [string, string] => [p.hex, p.name])]
       if (!options.some(([h]) => h === v)) options.push([v, v])
       if (document.activeElement !== s) s.replaceChildren(...options.map(([h, t]) => el("option", { value: h }, t)))
       s.value = v
     })
     return s
+  }
+
+  // ---- best look, or fewer filament changes ----
+  let plate = "darkest"
+  const way = (id: string, title: string, coreHex: () => string, label: string) => {
+    const radio = el("input", { type: "radio", name: "way", id, "aria-describedby": "why", onchange: () => setPrint({ coreHex: coreHex() }, label) })
+    const cost = el("span", { className: "cost" })
+    const edge = el("span", { className: "edge", "aria-hidden": "true" })
+    return { radio, cost, edge, box: el("label", { className: "way" }, radio, el("span", { className: "face" }, edge, el("span", {}, el("strong", {}, title), " ", cost))) }
+  }
+  const best = way("best-look", "Best look", () => "auto", "Chose the best look"), saving = way("save-filament", "Save filament", () => plate, "Chose to save filament")
+  const why = el("p", { id: "why" }), waysBox = el("fieldset", { className: "ways" }, el("legend", { className: "sr" }, "Best look, or save filament"), best.box, saving.box, why)
+  fields.push(() => {
+    const d = live.doc, through = bestLook(d), edge = outlineColours(d), outline = edge.length === 1 ? edge[0] : null, plain = d.print.back === "plain", hexes = usedColours(d).filter((s) => s.hex !== coreColour(d)).map((s) => s.hex)
+    if (d.print.coreHex !== "auto") plate = d.print.coreHex
+    best.radio.checked = through
+    saving.radio.checked = !through
+    best.radio.disabled = plain
+    why.textContent = plain ? "Best look needs a back side other than “One colour”, see Size and print settings."
+      : outline && (through || outline === coreColour(d)) ? `The outline is all ${d.palette.find((s) => s.hex === outline)!.name}, so the hidden inside is too. Best look with few filament changes.`
+      : through ? "Colours at the edge go right through. A one-colour outline would save more changes." : `Plate visible from the side. ${outline ? "Best look costs no extra changes here." : "Fewer filament changes."}`
+    waysBox.style.setProperty("--a", hexes[0] ?? coreColour(d))
+    waysBox.style.setProperty("--b", hexes[1] ?? hexes[0] ?? coreColour(d))
+    // What is inside each way; nothing where the colours go through
+    const inside = (coreHex: string) => { const o = { ...d, print: { ...d.print, coreHex } }; return goesThrough(o) ? "transparent" : coreColour(o) }
+    best.edge.style.setProperty("--inside", inside("auto"))
+    // Only the colours of the outline can be seen from the side.
+    best.edge.style.setProperty("--a", edge.length > 1 ? edge[1]! : "")
+    best.edge.style.setProperty("--b", edge.length > 1 ? edge[0]! : "")
+    saving.edge.style.setProperty("--inside", inside(plate))
+  })
+  /** Working out the way that is not chosen takes a second model, so it waits for a pause in drawing. */
+  let compare = 0
+  const showCosts = (now: number | null) => {
+    const d = live.doc, through = bestLook(d), tell = (w: typeof best, n: number | null) => (w.cost.textContent = n == null ? "" : `${n} ${n === 1 ? "change" : "changes"}`)
+    tell(through ? best : saving, now)
+    clearTimeout(compare)
+    if (now == null || d.print.back === "plain") return void tell(through ? saving : best, null)
+    compare = window.setTimeout(() => {
+      const other = { ...d, print: { ...d.print, coreHex: through ? plate : "auto" } }, m = build(other)
+      tell(through ? saving : best, m && filamentChanges(other, m))
+    }, 250)
   }
 
   // ---- header ----
@@ -206,14 +256,35 @@ export async function openStudio(app: HTMLElement, id: string) {
     redo.ariaDisabled = String(!live.redoable)
   }
 
-  const settingsBox = el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings), coloursBox = el("section", {}, el("h2", {}, "Colours and heights"), colours, add)
+  const settingsBox = el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings), coloursBox = el("section", { className: "colours-box" }, el("h2", {}, "Filaments and heights"), colours)
+  // ---- small screens show one view at a time ----
+  const tabs = el("div", { role: "group", "aria-label": "View", className: "tabs" })
+  const warning = el("span", { className: "sr" })
+  const views = ([["draw", "Draw", "pencil"], ["colours", "Colours", "list"], ["print", "Print", "figure"]] as const).map(([name, label, sign]) =>
+    ({ name, button: el("button", { type: "button", onclick: () => showView(name) }, icon(sign), el("span", {}, label), name === "print" && warning) }))
+  tabs.append(...views.map((v) => v.button))
+  const showView = (name: (typeof views)[number]["name"]) => {
+    app.dataset.view = name
+    for (const v of views) v.button.ariaPressed = String(v.name === name)
+    side.scrollTop = 0
+  }
+  /** Undo and redo do not fit beside the tools there. Below the drawing they are next to the last change. */
+  const small = matchMedia("(max-width: 860px)")
+  const placeSteps = () => {
+    if (small.matches) foot.prepend(steps)
+    else bar.append(steps)
+    if (!("focusGroup" in HTMLElement.prototype)) undo.tabIndex = redo.tabIndex = small.matches ? 0 : -1
+  }
+  small.addEventListener("change", placeSteps)
+  placeSteps()
+
+  const side = el("aside", { className: "side", "aria-label": "Print" },
+    print.view, print.facts, waysBox, print.problems, coloursBox, print.notes, settingsBox,
+    el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))
   app.replaceChildren(head, life.bar,
-    el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, showAll(stage), foot),
-    el("aside", { className: "side", "aria-label": "Print" },
-      print.view, print.facts, print.checks,
-      coloursBox, settingsBox,
-      el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks())),
-    menu, peopleBox, historyBox, share.dialog, versions.dialog, print.large, say)
+    el("section", { className: "mat", "aria-label": "Drawing" }, el("div", { className: "dock" }, bar, paint), canvas, showAll(stage), foot),
+    side, tabs, menu, peopleBox, historyBox, share.dialog, versions.dialog, print.large, say)
+  showView("draw")
   placeMenus([["#download", menu], [".here", peopleBox], [".log", historyBox]])
 
   // ---- keep everything in step ----
@@ -227,8 +298,12 @@ export async function openStudio(app: HTMLElement, id: string) {
     for (const f of fields) f()
     if (!wait) wait = requestAnimationFrame(() => {
       wait = 0
-      stage.loose = print.show(live.doc)
+      const r = print.show(live.doc), w = r.size_mm[0]
+      stage.loose = r.loose
       stage.draw()
+      tabs.classList.toggle("warn", r.problems.length > 0 && w > 0)
+      warning.textContent = r.problems.length && w ? ", needs attention" : ""
+      showCosts(w ? r.filament_changes : null)
     })
   }
   /** One letter, and the number that tells people of the same name apart */
@@ -264,7 +339,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   const showLock = () => {
     const locked = live.life?.state === "locked"
     title.readOnly = rename.hidden = locked
-    for (const part of [bar, coloursBox, settings, history]) part.inert = locked
+    for (const part of [bar, steps, paint, waysBox, coloursBox, settings, history]) part.inert = locked
     document.body.classList.toggle("locked", locked)
     canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD
   }

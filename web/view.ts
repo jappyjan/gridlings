@@ -20,14 +20,14 @@ export async function openView(app: HTMLElement, id: string) {
   stage.onHover = (p) => { at = p; showWhere() }
 
   const print = printBox(), title = el("h1", { className: "title" }), counts = el("p", { className: "counts" }), offline = el("p", { className: "offline", role: "status" })
-  const colours = el("ul", { className: "colours" }), settings = el("dl", { className: "facts" })
+  const colours = el("ul", { className: "colours" }), settings = el("dl", { className: "facts" }), changes = el("span", {})
   const menu = downloadMenu(id, live, toast), share = shareView(id)
   app.replaceChildren(
     el("header", { className: "bar" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title,
       counts, el("p", { className: "badge" }, icon("eye"), "View only"),
       el("button", { type: "button", className: "secondary", onclick: () => share.showModal() }, "Share"), downloadButton()),
     el("section", { className: "mat", "aria-label": "Drawing" }, canvas, showAll(stage), el("div", { className: "foot" }, where, offline)),
-    el("aside", { className: "side", "aria-label": "Print" }, print.view, print.facts, print.checks,
+    el("aside", { className: "side", "aria-label": "Print" }, print.view, print.facts, print.problems, print.notes,
       el("section", {}, el("h2", {}, "Colours and heights"), colours),
       el("section", {}, el("h2", {}, "Size and print settings"), settings),
       nameLine(live),
@@ -43,10 +43,10 @@ export async function openView(app: HTMLElement, id: string) {
     showWhere()
     colours.replaceChildren(...d.palette.map((s) => el("li", { style: `--c:${s.hex}` }, el("span", { className: "chip" }), el("span", { className: "name" }, s.name), el("span", { className: "height" }, heightText(s.height, p.layer)))))
     settings.replaceChildren(...([
-      ["Canvas", `${d.w} × ${d.h} px`], ["Pixel size", `${p.pixel} mm`], ["Plate thickness", `${p.core} mm`], ["Layer height", `${p.layer} mm`],
+      ["Canvas", `${d.w} × ${d.h} px`], ["Pixel size", `${p.pixel} mm`], ["Filament changes", changes], ["Body thickness", `${p.core} mm`], ["Layer height", `${p.layer} mm`],
       ["Back side", BACKS.find(([k]) => k === p.back)?.[1] ?? p.back], ["Base", p.stand === "none" ? "No base" : BASES.find(([k]) => k === String(p.baseDiameter))?.[1] ?? `${p.baseDiameter} mm round`],
     ] as const).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))
-    wait ||= requestAnimationFrame(() => { wait = 0; stage.loose = print.show(live.doc); stage.draw() })
+    wait ||= requestAnimationFrame(() => { wait = 0; const r = print.show(live.doc); stage.loose = r.loose; changes.textContent = r.size_mm[0] ? `about ${r.filament_changes}` : "–"; stage.draw() })
   }
   const showCounts = () => { const { drawing, watching } = live.counts; counts.textContent = `${drawing} drawing, ${watching} looking` }
   const showStatus = () => tellOnce(offline, live.online ? "" : live.refusal || "Offline. This page connects again by itself.")

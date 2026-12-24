@@ -4,7 +4,7 @@ import {
   at, changedPixels, colourKey, ellipse, EMPTY, flood, hexColour, line, MAX_COLOURS, MAX_SIDE, MIN_SIDE,
   rect, rows, swatchOf, BadEdit, type Doc, type Op, type Print, type Pt, type Px,
 } from "./doc.ts"
-import { report, coreColour, type Report } from "./solid.ts"
+import { report, bestLook, coreColour, type Report } from "./solid.ts"
 import { ORCA_PRINTERS } from "./threemf.ts"
 import { lockedText, type Entry, type Life, type Person } from "./protocol.ts"
 
@@ -155,7 +155,7 @@ export async function state(w: Workspace): Promise<Record<string, unknown>> {
     colors: d.palette.map((s) => ({ key: s.key, name: s.name, hex: s.hex, height_mm: s.height, pixels: d.cells.split(s.key).length - 1 })),
     print: {
       pixel_mm: d.print.pixel, plate_mm: d.print.core, layer_mm: d.print.layer, back: d.print.back, fit_gap_mm: d.print.gap, stand: d.print.stand,
-      base_diameter_mm: d.print.baseDiameter, plate_color: coreColour(d),
+      base_diameter_mm: d.print.baseDiameter, plate_color: bestLook(d) ? "auto" : coreColour(d),
     },
     check: r && {
       finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, grams: r.grams,
@@ -284,14 +284,14 @@ export const TOOLS: Tool[] = [
         width: I("Canvas width in pixels", { minimum: MIN_SIDE, maximum: MAX_SIDE }),
         height: I("Canvas height in pixels", { minimum: MIN_SIDE, maximum: MAX_SIDE }),
         pixel_mm: N("Size of one pixel. 0.8 mm or more for a 0.4 mm nozzle.", { minimum: 0.4, maximum: 5 }),
-        plate_mm: N("Thickness of the solid plate behind the colours", { minimum: 0.4, maximum: 6 }),
+        plate_mm: N("Thickness behind the relief", { minimum: 0.4, maximum: 6 }),
         layer_mm: N("Layer height. Heights are rounded to whole layers.", { minimum: 0.08, maximum: 0.32 }),
         back: S("double: two halves with full relief on both sides, that snap together with printed spring clips. picture: one piece with the drawing printed flat into its back. plain: one piece, the back is one colour.", { enum: ["double", "picture", "plain"] }),
         fit_gap_mm: N("Air on each side of the base tab, where spring fingers grip it. Larger if it does not fit, smaller if it is loose. Also eases (larger) or stiffens (smaller) the spring clips; the halves stay the same, so only clips and base need printing again.", { minimum: 0, maximum: 0.5 }),
         stand: S("base: a round base with a slot. none: just the flat figure, for magnets, badges or tools.", { enum: ["base", "none"] }),
         base_diameter_mm: N("Base diameter. 25.6 fits one square of a 1-inch grid.", { minimum: 15, maximum: 110 }),
-        base_color: S("Hex colour of the base, or auto to match the plate", { maxLength: 20 }),
-        plate_color: S("Hex colour of the plate, or auto for the darkest colour in use", { maxLength: 20 }),
+        base_color: S("Hex colour of the base, or auto to match the plate (without a plate: the main colour of the outline)", { maxLength: 20 }),
+        plate_color: S("Best look or saving filament. auto: every colour at the edge of the figure goes all the way through, from one side to the other. Colours that never reach the edge have the main outline colour behind them, unseen, so an outline in one colour saves most filament changes (not with back plain, which always has a plate). darkest, or a hex colour: a solid plate of that colour behind the drawing, visible from the side, but with far fewer filament changes.", { maxLength: 20 }),
       },
     },
     async run(w, i) {

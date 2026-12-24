@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { unzipSync, strFromU8 } from "fflate"
 import { CAVITY, clip, findSpots, LIP, lipHeights, type Size } from "../shared/clip.ts"
-import { apply, applyAll, BadEdit, blank, changedPixels, shorten, type Doc, type Op } from "../shared/doc.ts"
-import { bodies, build, extrude, layout, report, type Mesh } from "../shared/solid.ts"
+import { apply, applyAll, BadEdit, blank, changedPixels, cleanDoc, cleanOps, shorten, type Doc, type Op } from "../shared/doc.ts"
+import { bodies, build, extrude, goesThrough, layout, outlineColours, report, type Mesh, type Model, type Part } from "../shared/solid.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { to3mf } from "../shared/threemf.ts"
 
@@ -26,18 +26,27 @@ function noise(seed: number): Doc {
   const cells = Array.from({ length: w * h }, () => (r() < 0.45 ? "." : "kwry"[Math.floor(r() * 4)])).join("")
   return { ...d, cells, print: { ...d.print, back: (["plain", "picture", "double"] as const)[seed % 3]!, stand: r() < 0.7 ? "base" : "none", pixel: +(0.8 + r()).toFixed(2) } }
 }
+/** Nearly full of colours, so that sockets reach edges of several colours */
+function dense(seed: number): Doc {
+  const d = noise(seed), n = 2 + (seed % 3), r = random(seed + 999)
+  const cells = d.cells.replace(/./g, () => (r() < 0.06 ? "." : "kwry"[Math.floor(r() * n)]!))
+  return { ...d, name: `Dense ${seed}`, cells, print: { ...d.print, back: seed % 4 ? "double" : "picture", pixel: +(0.8 + r() * 1.6).toFixed(2) } }
+}
 
 test("every part of every drawing is a watertight solid with the right volume", () => {
-  const docs = [...Object.values(STARTERS), ...Array.from({ length: 150 }, (_, i) => noise(i + 1))]
+  let walls = 0
+  const docs = [...Object.values(STARTERS), ...Array.from({ length: 150 }, (_, i) => noise(i + 1)), ...Array.from({ length: 60 }, (_, i) => dense(i + 1))]
   for (const d of docs) {
     const m = build(d)
     if (!m) continue
+    if (m.front.parts.some((p) => p.name.endsWith("socket walls"))) walls++
     for (const p of bodies(m).flatMap((b) => b.parts)) {
       const v = solid(p, `${d.name}/${p.name}`)
       if (p.name.startsWith("Clip")) continue // tapered, so no simple volume
       assert.ok(v > 0 && Math.abs(v - p.area * (p.z1 - p.z0)) < 1e-3 * v, `${d.name}/${p.name}: ${v}`)
     }
   }
+  assert.ok(walls > 10, `sockets at edges of several colours: ${walls}`)
 })
 
 test("pixels that touch only at a corner are joined in the plate", () => {
@@ -47,12 +56,97 @@ test("pixels that touch only at a corner are joined in the plate", () => {
   assert.ok(joined.area > apart.area)
 })
 
+test("colours go all the way through, fill the whole figure, and leave no plate behind", () => {
+  const docs = [...Object.values(STARTERS), ...Array.from({ length: 150 }, (_, i) => noise(i + 1)), ...Array.from({ length: 60 }, (_, i) => dense(i + 1))]
+  for (const d of docs) {
+    if (!goesThrough(d)) continue
+    const through = build(d), plated = build({ ...d, print: { ...d.print, coreHex: "#123456" } })
+    if (!through || !plated) continue
+    assert.deepEqual(through.front.size.map((v) => v.toFixed(3)), plated.front.size.map((v) => v.toFixed(3)))
+    // Behind the relief, all colours together are exactly the plate, without gaps or overlaps.
+    const top = plated.thick / (d.print.back === "double" ? 2 : 1), area = (m: Model, z: number) => m.front.parts.filter((p) => p.z0 < z && p.z1 > z).reduce((a, p) => a + p.area, 0)
+    for (let z = (d.print.back === "picture" ? 2.5 : 0.5) * d.print.layer; z < top; z += d.print.layer) {
+      assert.ok(Math.abs(area(through, z) - area(plated, z)) < 1e-6 * area(plated, z), `${d.name} at ${z}`)
+    }
+    for (const p of through.front.parts) assert.ok(d.palette.some((s) => s.hex === p.hex))
+    if (!through.clips && outlineColours(d).length === new Set(d.cells.replaceAll(".", "")).size) assert.equal(through.front.parts.length, new Set(d.cells.replaceAll(".", "")).size, "one solid per colour")
+  }
+})
+
+test("an outline of one colour is the colour of the hidden inside", () => {
+  const d = STARTERS.mushroom!, black = "#1d1f24"
+  assert.deepEqual(outlineColours(d), [black])
+  for (const back of ["double", "picture"] as const) {
+    const doc = { ...d, print: { ...d.print, back } }, m = build(doc)!, skin = back === "picture" ? 2 * d.print.layer : 0
+    const inside = m.front.parts.filter((p) => p.z0 < skin + d.print.core - 0.1 && p.z1 > skin + 0.1)
+    assert.deepEqual([...new Set(inside.map((p) => p.hex))], [black], back)
+    assert.equal(report(doc).filament_changes, report({ ...doc, print: { ...doc.print, coreHex: black } }).filament_changes)
+  }
+  // The outline counts, not the darkest colour.
+  const swap: Record<string, string> = { k: "r", r: "k" }, red = { ...d, cells: d.cells.replace(/[kr]/g, (k) => swap[k]!) }, hex = d.palette.find((s) => s.key === "r")!.hex
+  assert.deepEqual(outlineColours(red), [hex])
+  assert.equal(build(red)!.core, hex)
+  assert.equal(build({ ...red, print: { ...red.print, back: "plain" } })!.core, black)
+  // One pixel of another colour at the edge, or a hole that opens the inside, and the colours go through again.
+  const edge = [...d.cells].findIndex((k, i) => k === "k" && d.cells[i - d.w] === "."), open = [...d.cells].findIndex((k) => k === "r")
+  const put = (i: number, k: string) => ({ ...d, cells: d.cells.slice(0, i) + k + d.cells.slice(i + 1) })
+  for (const other of [put(edge, "r"), put(open, ".")]) assert.ok(goesThrough(other) && report(other).filament_changes > report(d).filament_changes + 9)
+  assert.deepEqual(outlineColours(blank()), [])
+})
+
+test("only colours that can be seen from the side go through, and every free side and the back keep their colour", () => {
+  /** The colours of all parts that contain this point, found from their lower faces */
+  const colours = (parts: Part[], x: number, y: number, z: number) => parts.filter((p) => p.z0 < z && p.z1 > z && Array.from({ length: p.triangles.length / 3 }, (_, i) => p.triangles.slice(i * 3, i * 3 + 3).map((n) => p.positions.slice(n * 3, n * 3 + 3))).some((t) => {
+    if (t.some((c) => Math.abs(c[2]! - p.z0) > 1e-3)) return false
+    const s = t.map((a, i) => { const b = t[(i + 1) % 3]!; return (b[0]! - a[0]!) * (y - a[1]!) - (b[1]! - a[1]!) * (x - a[0]!) })
+    return s.every((v) => v > 0) || s.every((v) => v < 0)
+  })).map((p) => p.hex)
+  let hidden = 0
+  for (const back of ["double", "picture"] as const) for (const doc of [...Object.values(STARTERS), ...Array.from({ length: 12 }, (_, i) => noise(i + 1)), ...Array.from({ length: 12 }, (_, i) => dense(i + 1))]) {
+    const d = { ...doc, print: { ...doc.print, back } }, m = build(d), px = d.print.pixel, seen = outlineColours(d)
+    if (!m || !goesThrough(d)) continue
+    const top = m.thick / (back === "double" ? 2 : 1), hex = (x: number, y: number) => d.palette.find((s) => s.key === d.cells[y * d.w + x])!.hex
+    if (new Set(d.palette.filter((s) => d.cells.includes(s.key)).map((s) => s.hex)).size > seen.length) hidden++
+    const body = m.front.parts.filter((p) => p.z0 < top - 0.1 && p.z1 > (back === "picture" ? 2 * d.print.layer : 0) + 0.1)
+    assert.deepEqual([...new Set(body.map((p) => p.hex))].sort(), [...seen].sort(), d.name)
+    for (let y = 0; y < d.h; y++) for (let x = 0; x < d.w; x++) {
+      if (d.cells[y * d.w + x] === ".") continue
+      const cx = (x + 0.5317) * px, cy = (d.h - y - 0.4659) * px
+      if (back === "picture") assert.deepEqual(colours(m.front.parts, cx, cy, 0.05), [hex(x, y)], `${d.name}: back at ${x}, ${y}`)
+      assert.deepEqual(colours(m.front.parts, cx, cy, top + 0.05), [hex(x, y)], `${d.name}: front at ${x}, ${y}`)
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const u = x + dx, v = y + dy
+        if (u >= 0 && v >= 0 && u < d.w && v < d.h && d.cells[v * d.w + u] !== ".") continue
+        for (const z of [0.05, 0.5, 1.1, top - 0.05]) assert.deepEqual(colours(m.front.parts, cx + dx * px * 0.4137, cy - dy * px * 0.4137, z), [hex(x, y)], `${d.name}: side of ${x}, ${y} at ${z}`)
+      }
+    }
+  }
+  assert.ok(hidden > 5, "some of them hide a colour")
+})
+
+test("saving filament puts a plate in the darkest colour behind the drawing", () => {
+  const d = STARTERS.knight!, plated = apply(d, { t: "print", patch: { coreHex: "darkest" } }).doc
+  assert.deepEqual(cleanOps([{ t: "print", patch: { coreHex: "darkest" } }]), [{ t: "print", patch: { coreHex: "darkest" } }])
+  assert.throws(() => cleanOps([{ t: "print", patch: { baseHex: "darkest" } }]), BadEdit)
+  assert.deepEqual(cleanDoc(plated), plated)
+  assert.deepEqual([...new Set(build(plated)!.front.parts.filter((p) => p.z0 === 0).map((p) => p.hex))], ["#1d1f24"])
+  assert.ok(report(plated).filament_changes < report(d).filament_changes / 2)
+})
+
+test("a colour that is part of a figure gets a bridge only where the figure touches at a corner", () => {
+  const g = [0, 1, 2], art = (rows: string[]) => (key: string) => (i: number, j: number) => rows[1 - j]![i] === key
+  const lone = art([".b", "a."]), full = art(["ba", "ab"]), all = (f: typeof lone) => (i: number, j: number) => f("a")(i, j) || f("b")(i, j)
+  const area = (f: typeof lone, key: string) => { const m = extrude(g, g, f(key), 0, 1, 0.45, [], all(f)); solid(m, key); return m.area }
+  assert.deepEqual([area(lone, "a").toFixed(4), area(lone, "b")], [(1 + 0.45 ** 2).toFixed(4), 1])
+  assert.deepEqual([area(full, "a"), area(full, "b")], [2, 2])
+})
+
 const points = (m: Mesh) => Array.from({ length: m.positions.length / 3 }, (_, i) => m.positions.slice(i * 3, i * 3 + 3) as [number, number, number])
 
 test("the tab fits the slot of its base with room to spare", () => {
   for (const back of ["double", "plain"] as const) {
     const d = { ...STARTERS.knight!, print: { ...STARTERS.knight!.print, back } }, m = build(d)!
-    const xs = points(m.front.parts[0]!).filter((p) => p[1] < m.foot.y - 0.1).map((p) => p[0])
+    const xs = m.front.parts.flatMap(points).filter((p) => p[1] < m.foot.y - 0.1).map((p) => p[0])
     const tab = Math.max(...xs) - Math.min(...xs), room = d.print.gap + 0.05
     const slot = points(m.base!.parts[0]!).filter((p) => Math.abs(Math.abs(p[1]) - (m.thick / 2 + room)) < 1e-6).map((p) => Math.abs(p[0]))
     assert.ok(slot.some((x) => Math.abs(2 * x - (tab + 2 * room)) < 1e-6))
@@ -93,15 +187,16 @@ test("the halves line up: same outline, sockets face each other, a clip in each"
     const m = build(d)!, W = d.w * d.print.pixel, at = (n: number) => n.toFixed(3)
     assert.ok(m.back && m.clips, d.name)
     // Turned round, every point of the back's lips meets a point of the front's.
-    for (const slab of [0, 1, 2]) {
-      const face = (parts: Mesh[], flip: boolean) => new Set(points(parts[slab]!).map((p) => `${at(flip ? W - p[0] : p[0])},${at(p[1])},${p[2]}`))
+    const depth = m.thick / 2 - 2 * d.print.layer, near = (parts: Part[]) => parts.filter((p) => p.z1 < depth + 1e-6)
+    for (const z of [0, lipHeights(d.print.layer).mouth, lipHeights(d.print.layer).lip]) {
+      const face = (parts: Part[], flip: boolean) => new Set(near(parts).filter((p) => Math.abs(p.z0 - z) < 1e-6).flatMap((q) => points(q).map((p) => `${q.hex},${at(flip ? W - p[0] : p[0])},${at(p[1])},${p[2]}`)))
       assert.deepEqual([...face(m.back.parts, true)].sort(), [...face(m.front.parts, false)].sort(), d.name)
     }
-    const { size } = findSpots(d)!
+    const { size } = findSpots(d)!, lips = near(m.front.parts).filter((p) => p.z0 > 0 && p.z0 < 0.5).flatMap(points)
     for (const { x, y, turned } of m.clips.at) {
       const [rx, ry] = turned ? [LIP, size.length / 2] : [size.length / 2, LIP]
       for (const sx of [-1, 1]) for (const sy of [-1, 1])
-        assert.ok(points(m.front.parts[1]!).some((p) => Math.hypot(p[0] - x - sx * rx, p[1] - y - sy * ry) < 1e-6), `${d.name}: a lip around every clip`)
+        assert.ok(lips.some((p) => Math.hypot(p[0] - x - sx * rx, p[1] - y - sy * ry) < 1e-6), `${d.name}: a lip around every clip`)
     }
     assert.ok(m.clips.at.length >= 2, `${d.name}: one clip alone would let the halves turn`)
     assert.ok(Math.max(...layout(m).size) < 150, "fits an A1 mini")
