@@ -12,8 +12,14 @@ export type ToServer =
   | { t: "agent"; name: string }
 
 export type ToClient =
-  | { t: "welcome"; doc: Doc; rev: number; entries: Entry[]; people: Person[]; you: Person }
+  | { t: "welcome"; doc: Doc; rev: number; entries: Entry[]; people: Person[]; you: Person; unsaved?: boolean }
   | { t: "edit"; rev: number; ops: Op[]; entry: Entry; by: Person; mid?: string }
-  | { t: "refused"; mid?: string; reason: string }
+  /** `gone`: this line of the history and all older ones can no longer be undone. */
+  | { t: "refused"; mid?: string; reason: string; gone?: number }
+  /** Whether the server can store the drawing at the moment. */
+  | { t: "saving"; ok: boolean }
   | { t: "people"; people: Person[] }
   | { t: "cursor"; id: string; at: [number, number] | null }
+
+/** Why the server closes a connection right after accepting it. The reason sent along is meant for people. */
+export const CLOSED = { roomFull: 4001, visitorFull: 4002, serverFull: 4003, damaged: 4004 } as const

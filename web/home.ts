@@ -4,14 +4,17 @@ import { portraits } from "./preview.ts"
 
 async function start(which: string, button: HTMLButtonElement, status: HTMLElement) {
   button.ariaDisabled = "true"
-  try {
-    const r = await fetch("/api/minis", { method: "POST", body: JSON.stringify({ start: which }) })
-    if (!r.ok) throw new Error(String(r.status))
-    location.href = `/m/${(await r.json()).id}`
-  } catch {
-    button.ariaDisabled = null
-    status.textContent = "The mini could not be created. Check your connection and try again."
-  }
+  status.textContent = ""
+  const r = await fetch("/api/minis", { method: "POST", body: JSON.stringify({ start: which }) }).catch(() => null)
+  const answer = await r?.json().catch(() => null)
+  if (r?.ok && answer?.id) return void (location.href = `/m/${answer.id}`)
+  button.ariaDisabled = null
+  // The server says what is wrong and what to do. Without an answer from it, it may be something in between.
+  status.textContent = !r ? "The mini could not be created. Check your connection and try again."
+    : !r.ok && typeof answer?.error === "string" ? answer.error
+    : "The server has a problem. Try again in a few minutes."
+  // On a phone the button may be far below it.
+  status.scrollIntoView({ block: "nearest" })
 }
 
 export function openHome(app: HTMLElement) {

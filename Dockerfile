@@ -6,7 +6,7 @@ FROM base AS build
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm typecheck && pnpm test && pnpm build
+RUN pnpm typecheck && pnpm build && pnpm test
 
 FROM base AS packages
 COPY package.json pnpm-lock.yaml ./
@@ -20,7 +20,8 @@ COPY --from=packages /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY shared ./shared
-RUN mkdir /data && chown node:node /data
+# No VOLUME for /backup: Docker would then make one that nobody looks after, and server/backup.ts could not tell.
+RUN mkdir /data /backup && chown node:node /data /backup
 USER node
 VOLUME /data
 EXPOSE 3000
