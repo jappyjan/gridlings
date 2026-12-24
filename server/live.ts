@@ -196,7 +196,8 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
       room.announce()
       traffic.spend(who, room.sent - sent)
     }
-    // Edits that arrived before the page was closed still count.
+    // Edits that arrived before the page was closed still count, but not for minutes.
+    setTimeout(() => { queue.length = 0; leave() }, 30_000).unref()
     pump()
   })
   let left = false

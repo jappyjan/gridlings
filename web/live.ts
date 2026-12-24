@@ -60,10 +60,10 @@ export class Live {
     ws.onopen = () => this.#send({ t: "hello", id: me.id, name: me.name })
     ws.onmessage = (e) => this.#hear(JSON.parse(e.data) as ToClient)
     ws.onclose = (e) => {
-      const was = this.online, refusal = this.refusal
       this.online = false
-      if (e.code >= 4000) { this.refusal = e.reason; this.#retry = Math.max(this.#retry, 3000) }
-      if (was || refusal !== this.refusal) this.#emit("status")
+      if (e.code >= 4000) this.#retry = Math.max(this.#retry, 3000)
+      this.refusal = e.code >= 4000 ? e.reason : ""
+      this.#emit("status")
       for (const mid of this.#toggles.keys()) this.#untoggle(mid, "The connection dropped.")
       setTimeout(() => this.#open(), (this.#retry = Math.min(this.#retry * 1.7, 8000)))
     }

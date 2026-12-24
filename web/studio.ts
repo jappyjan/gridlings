@@ -19,7 +19,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
   app.replaceChildren(opening)
   const live = new Live(id)
-  const stop = live.on("status", () => { if (!live.online) opening.textContent = live.refusal })
+  const stop = live.on("status", () => { if (!live.online) tellOnce(opening, live.refusal || "The mini could not be opened yet. This page keeps trying.") })
   await live.connect()
   stop()
 
@@ -262,10 +262,9 @@ export async function openStudio(app: HTMLElement, id: string) {
   live.on("entries", showHistory)
   live.on("people", showPeople)
   live.on("refused", toast)
-  const showStatus = () => {
-    offline.textContent = !live.online ? live.refusal || "Offline. Keep drawing, your changes are sent when you are back."
-      : live.unsaved ? "Not saved: the server has a problem. Keep this page open, it tries again." : ""
-  }
+  const showStatus = () => tellOnce(offline,
+    !live.online ? live.refusal || "Offline. Keep drawing, your changes are sent when you are back."
+    : live.unsaved ? "Not saved: the server has a problem. Keep this page open, it tries again." : "")
   live.on("status", showStatus)
   show(); showHistory(); showPeople(); showStatus()
   recent.add(id, live.doc.name)
@@ -285,6 +284,9 @@ export async function openStudio(app: HTMLElement, id: string) {
 
   invite.agent(await offerTools(live, id))
 }
+
+/** Screen readers read a status again whenever it is set, so set it only when it changes. */
+const tellOnce = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text }
 
 function inviteDialog(id: string, live: Live, toast: (t: string) => void) {
   const link = `${location.origin}/m/${id}`, command = `claude mcp add --transport http gridlings ${location.origin}/mcp`

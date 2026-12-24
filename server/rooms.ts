@@ -287,8 +287,8 @@ export class Rooms {
         const s = JSON.parse(text) as Stored
         if (isDoc(s?.doc)) stored = { ...s, rev: Number.isSafeInteger(s.rev) ? s.rev : 1 }
       } catch { /* the drawing may still be whole */ }
-      stored ??= salvage(text)
-    } else stored = salvage(await this.#storage.start(name, 256 * 1024))
+      if (!stored && (stored = salvage(text))) complain(name, `${name} is damaged. The drawing was recovered, its history was not.`)
+    } else if ((stored = salvage(await this.#storage.start(name, 256 * 1024)))) complain(name, `${name} is too large. The drawing was kept, its history was not.`)
     if (!stored) {
       console.error(`${name} is damaged. It is left as it is.`)
       if (this.#damaged.size >= 1000) this.#damaged.clear()

@@ -111,7 +111,6 @@ export class Slots {
       else this.#held.delete(who)
     }
   }
-  get all() { return this.#all }
 }
 
 /** Requests that cost computing time. How much each takes is in mcp.ts and main.ts. */
@@ -142,30 +141,34 @@ export function mayUseName(who: string, name: string): boolean {
 /** One limit on wrong links for every way in, so nobody can try them out one after the other. */
 export class Lookups {
   #wrong = new Budget(30, 1 / 10)
-  #running = new Map<string, Set<Promise<unknown>>>()
+  #busy = new Map<string, { running: number; queue: { go: () => void; fail: (e: Error) => void }[] }>()
 
   tooMany = (who: string) => `Too many wrong links from your address (${who}). Wait a minute and try again.`
-  blocked(who: string) { return this.#wrong.left(who) < 1 && !this.#running.has(who) }
+  blocked(who: string) { return this.#wrong.left(who) < 1 && !this.#busy.has(who) }
 
   /** `look` returns null if there is no such mini. Throws without looking once there were too many. */
   async find<T>(who: string, look: () => Promise<T | null>): Promise<T | null> {
+    let b = this.#busy.get(who)
+    if (!b) this.#busy.set(who, (b = { running: 0, queue: [] }))
+    const mine = b
     // Lookups still running count as wrong until they turn out right, so many at once cannot slip through.
-    let running: Set<Promise<unknown>> | undefined
-    while (this.#wrong.left(who) - ((running = this.#running.get(who))?.size ?? 0) < 1) {
-      if (!running) throw new Refusal(429, this.tooMany(who))
-      await Promise.race(running)
-    }
-    if (!running) this.#running.set(who, (running = new Set()))
-    const looking = look(), settled = looking.then(() => {}, () => {})
-    running.add(settled)
+    await new Promise<void>((go, fail) => { mine.queue.push({ go, fail }); this.#next(who, mine) })
     try {
-      const found = await looking
+      const found = await look()
       if (found === null) this.#wrong.spend(who, 1)
       return found
     } finally {
-      running.delete(settled)
-      if (!running.size) this.#running.delete(who)
+      mine.running--
+      this.#next(who, mine)
     }
+  }
+  #next(who: string, b: { running: number; queue: { go: () => void; fail: (e: Error) => void }[] }) {
+    while (b.queue.length) {
+      if (this.#wrong.left(who) - b.running >= 1) { b.running++; b.queue.shift()!.go() }
+      else if (!b.running) b.queue.shift()!.fail(new Refusal(429, this.tooMany(who)))
+      else return
+    }
+    if (!b.running) this.#busy.delete(who)
   }
 }
 export const lookups = new Lookups()
