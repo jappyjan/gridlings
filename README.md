@@ -17,8 +17,8 @@ The `Dockerfile` builds everything. Keep `/data` on a volume, set `PUBLIC_URL`, 
 copy at a time: open drawings live in memory, and two copies would overwrite each other's work. In
 Coolify that means **leaving "Consistent container names" on**. `/healthz` answers when the server is up.
 
-Whoever has the link of a mini can draw on it. Nobody needs an account. Accounts exist only to keep
-minis for longer than a day, and only if you [set them up](#accounts-and-how-long-minis-stay).
+Every mini has [two links](#two-links): one for looking and one for drawing. Nobody needs an account. Accounts exist only
+to keep minis for longer than a day and to replace a link, and only if you [set them up](#accounts-and-how-long-minis-stay).
 
 Give it 1 GB of memory. At worst it needs six times `MAX_STORAGE_MB` on disk: the data, two snapshots
 while one replaces the other, and up to three archives (which are compressed, so usually far smaller).
@@ -66,6 +66,32 @@ It limits what one visitor can use up. Large floods of traffic from many address
 before they arrive: see [Cloudflare's free plan in front of it](docs/cloudflare.md). The host has to
 provide disk space and updates.
 
+## Two links
+
+*Share* on the drawing page shows both:
+
+| | | |
+|---|---|---|
+| **Can only look** | `/v/view-…` | For public posts. People see the drawing live, in 3D and how many are there, and download the file. They get no names, no history and no earlier versions, and nothing leads from this link to the other one |
+| **Can draw** | `/m/…` | For people you trust. **Whoever has it can change everything**, also undo what others did and restore earlier versions |
+
+- **Replace a link** that got into the wrong hands: only the signed-in owner of a mini can do it, in *Share*. The old link
+  stops working at once, and everybody who came through it has to leave. The drawing, its history, its earlier versions
+  and the other link stay. A mini nobody owns has to be put into a gallery first.
+- Links of new minis end in 16 random characters. Those from before, with 6, keep working. Replace them if they were posted.
+- Of the 50 pages that can have a mini open, at most 40 may be ones that only look, so those who draw always get in.
+- Somebody only looking does not keep a mini that nobody owns.
+
+## Earlier versions
+
+The server keeps the drawing as it was right before a change, at most every 15 minutes. Of the last 24 hours all of them stay
+(up to 96), then one per day for 30 days, then one per 30 days (12). So nobody can push a good version out by making
+many changes. *Changes > Earlier versions* shows them. Everybody who can draw can restore one, up to 6 times in
+10 minutes per mini. The drawing from before is kept as well (the last 10 of these), and restoring can be undone like any change.
+
+They take at most 1 MB per mini, count towards `MAX_STORAGE_MB`, are in the backups, and go when the mini goes. While the
+storage is full, those that exist stay, and new ones are kept only if the mini needs no more space for them.
+
 ## Accounts, and how long minis stay
 
 **Off until you set all of these:** `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `PUBLIC_URL` (with https), `OPERATOR_NAME`,
@@ -87,10 +113,10 @@ and the log says at the start which one it is.
 
 ### Rules
 
-- **Nobody keeps it:** removed 24 hours after the last change. Looking at it does not count, but while it is open
-  it stays. Only the browser that started it can put it into a gallery. An agent gets a separate
+- **Nobody keeps it:** removed 24 hours after the last change. Looking at it does not count, but while somebody who can
+  draw has it open, it stays. Only the browser that started it can put it into a gallery. An agent gets a separate
   `keep_link` for this from `create_mini`, to hand to its person and nobody else.
-- **In a gallery:** everybody with the link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
+- **In a gallery:** everybody with the edit link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
   An account holds 20 minis. The owner can rename, save and delete them there, and delete the account.
 - **After any start, and after the database was away, nothing is removed for one hour.**
 - A mini made while the database does not work gets its 24 hours once it works again. If the server is restarted before that, nothing is known about the mini, and it stays.
@@ -123,6 +149,16 @@ In `DATA_DIR`, next to the drawings:
 | `gridlings.db.expected` | says that there must be a database. Delete it only to start over without any accounts |
 | `gridlings.db.before-upgrade` | a copy made before an update changed the database |
 | `<mini>.owned` | this mini belongs to somebody. It is never removed as one nobody keeps |
+
+And for each mini. `<mini>` is the code of its first edit link, for good, also after that link was replaced:
+
+| | |
+|---|---|
+| `<mini>.json` | the drawing and its history |
+| `<mini>.links` | which links count. If it is damaged, the mini does not open until you restore this file, because an old link could work again otherwise |
+| `<code>.link` | leads from a link to its mini. The server makes a missing one again when the mini is opened with its other link or shown in the gallery |
+| `<mini>.snaps` | the earlier versions. If it cannot be read, the mini opens without them, and the log says so |
+| `<mini>.snaps.damaged` | an unreadable one that was put aside. Move it away once you have looked at it |
 
 If the database is missing, damaged or from a newer version, the server does not replace it. Drawing goes on, but nobody can
 sign in, and nothing is removed or locked. The log gives the reason. Restore a backup, or start the newer version again.
@@ -177,6 +213,7 @@ Coolify has no button for it. Try this once before you need it.
 
 What was deleted since the backup is back, too:
 
+- **An edit or view-only link that was replaced since then works again**, and the new one does not. The owners have to replace theirs again.
 - **Delete again the accounts that people deleted since then.** Keep a note of requests to delete that reach you.
 - Minis nobody keeps have mostly run out by now. They are removed one hour after the start. To
   save one, change it or put it into a gallery within that hour.
@@ -190,7 +227,12 @@ The tests run this script with an archive of a snapshot. Coolify's own upload an
   Chrome: turn on `chrome://flags/#enable-webmcp-testing`.
 - **Anywhere else (MCP):** `claude mcp add --transport http gridlings <address>/mcp`
 
-Both use the same tools from `shared/tools.ts`.
+Both use the same tools from `shared/tools.ts`. With an edit link an agent can draw. With a view-only link it can look, wait
+for changes and get the file, and nobody sees it. `create_mini` and `get_mini` give `link` and `view_link`: the second one is for public posts.
+
+**An MCP agent is known only by the name it gives.** Two that both call themselves "Claude" count as one: they are shown as one,
+and `undo` of one can take back what the other did. Give them different names. People, and agents in a browser, are told apart
+by a secret in their browser. Those with the same name are shown as "Anna" and "Anna (2)".
 
 ## Printing
 
@@ -208,13 +250,16 @@ Both use the same tools from `shared/tools.ts`.
 | `shared/threemf.ts` | the 3MF file |
 | `shared/tools.ts` | what agents can do |
 | `server/` | rooms, WebSocket sync, MCP endpoint, backup |
+| `server/links.ts` | which link opens which mini, and what it allows |
+| `server/snapshots.ts` | earlier versions, and which of them stay |
 | `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
 | `server/accounts.ts`, `server/database.ts` | who owns what and how long it stays, and the file it is in |
 | `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
 | `web/legal.ts` | drafts of the privacy notice and the imprint |
-| `web/` | the page |
+| `web/studio.ts`, `web/view.ts` | the page for drawing and the one for looking |
+| `web/` | everything else in the browser |
 
     pnpm test             # drawing, geometry, limits and backup; run `pnpm build` first
     pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
