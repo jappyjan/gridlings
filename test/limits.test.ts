@@ -391,7 +391,7 @@ test("when the thread for heavy work dies, only the job at hand fails", async ()
 test("a change whose check fails is still reported as made", async () => {
   let doc = blank()
   const w: Workspace = {
-    doc: () => doc, rev: () => 1, people: () => [], entries: () => [], link: () => "", fileLink: () => "", report: async () => { throw new Refusal(503, "busy") },
+    doc: () => doc, rev: () => 1, people: () => [], entries: () => [], links: () => ({ edit: "" }), fileLink: () => "", report: async () => { throw new Refusal(503, "busy") },
     async edit(ops) { doc = applyAll(doc, ops).doc }, async undo() { return null }, async waitForOthers() { return false },
   }
   const r: any = await runTool(TOOLS.find((t) => t.name === "draw_rows")!, w, { rows: ["kk"], colors: [{ key: "k", hex: "#000000" }] })

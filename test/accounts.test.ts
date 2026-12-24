@@ -4,58 +4,16 @@ import assert from "node:assert/strict"
 import { readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { after, before, test } from "node:test"
-import { CLOSED, type Kept, type Life } from "../shared/protocol.ts"
+import { test } from "node:test"
+import { CLOSED } from "../shared/protocol.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { toFile } from "../shared/doc.ts"
-import { APP, PRIVATE, settings, startGitHub, type GitHub } from "./github.ts"
-import { startServer, tempDir, until, visitor, type TestServer } from "./harness.ts"
+import { APP, PRIVATE } from "./github.ts"
+import { Browser, github, withServer } from "./visit.ts"
+import { filesOf, startServer, tempDir, until, type TestServer } from "./harness.ts"
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
-let github: GitHub
-before(async () => { github = await startGitHub() })
-after(() => github.close())
-
-/** A browser: cookies, its own address, and the Origin that browsers send. */
-class Browser {
-  jar = new Map<string, string>()
-  s: TestServer
-  address = visitor()
-  constructor(s: TestServer) { this.s = s }
-  get cookie() { return [...this.jar].map(([k, v]) => `${k}=${v}`).join("; ") }
-  async go(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-    const r = await fetch(path.startsWith("http") ? path : this.s.url + path, {
-      method, redirect: "manual", body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
-      headers: { ...this.address, ...(this.jar.size && { cookie: this.cookie }), ...(method !== "GET" && { origin: this.s.url }), ...headers },
-    })
-    for (const c of r.headers.getSetCookie()) {
-      const [, k, v] = /^([^=]+)=([^;]*)/.exec(c)!
-      if (v) this.jar.set(k!, v)
-      else this.jar.delete(k!)
-    }
-    const text = await r.text()
-    return { status: r.status, headers: r.headers, to: r.headers.get("location"), body: (() => { try { return JSON.parse(text) } catch { return text } })() }
-  }
-  async leave(back = "/") { return new URL((await this.go("GET", `/auth/github?back=${encodeURIComponent(back)}`)).to!) }
-  async signIn(user: number, back = "/") {
-    const r = await this.go("GET", github.approve(await this.leave(back), user))
-    assert.equal(r.to, `${back}?signin=ok`)
-    return this
-  }
-  async create(start = "empty"): Promise<{ id: string; keep?: string; why?: string }> {
-    const r = await this.go("POST", "/api/minis", { start })
-    assert.equal(r.status, 201, JSON.stringify(r.body))
-    return r.body
-  }
-  claim(id: string, secret?: string) { return this.go("POST", `/api/minis/${id}/claim`, { secret }) }
-  async gallery(): Promise<Kept[]> { return (await this.go("GET", "/api/gallery")).body.minis }
-  async life(id: string): Promise<{ life: Life; mine: boolean }> { return (await this.go("GET", `/api/minis/${id}`)).body }
-}
-const withServer = async (f: (s: TestServer) => Promise<void>, more: Record<string, string> = {}, data = "") => {
-  const s = await startServer((url) => ({ TRUST_PROXY: "1", ...settings(github, url), ...more }), { clock: true, data })
-  try { await f(s) } finally { await s.stop() }
-}
-const files = async (s: TestServer, id: string) => (await readdir(s.data)).filter((f) => f.startsWith(id)).sort()
+const files = (s: TestServer, id: string) => filesOf(s.data, id)
 const row = (s: TestServer, sql: string, ...args: string[]) => { const db = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }); try { return db.prepare(sql).all(...args) as any[] } finally { db.close() } }
 const draw = (n = 0) => ({ t: "edit", mid: `d${n}-${Math.random()}`, ops: [{ t: "px", cells: [[n % 16, n >> 4, "r"]] }], label: "Draw" })
 const cells = (d?: { cells: string }) => d?.cells
@@ -341,10 +299,12 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   await s.advance(200 * DAY)
   assert.equal((await files(s, id)).length, 2)
   // Back to free: read-only at once, but there is time left to export
-  assert.match(await plan(account, "free"), /free/)
-  assert.ok(Math.abs(row(s, "SELECT free_since FROM accounts")[0].free_since - Date.now()) < 60_000, "the script says since when")
+  // (the script knows only the real time, for which this mini is long overdue, so somebody without minis tries it)
+  const ben = (await (await new Browser(s).signIn(102)).go("GET", "/api/site")).body.account.id
+  await plan(ben, "unlimited"); assert.match(await plan(ben, "free"), /free/)
+  assert.ok(Math.abs(row(s, "SELECT free_since FROM accounts WHERE id = ?", ben)[0].free_since - Date.now()) < 60_000, "the script says since when")
   const back = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }) // the same in the test's time
-  back.prepare("UPDATE accounts SET plan = 'free', free_since = ?").run(Date.now() + 291 * DAY); back.close()
+  back.prepare("UPDATE accounts SET plan = 'free', free_since = ? WHERE id = ?").run(Date.now() + 291 * DAY, account); back.close()
   await until("locked again", () => c.of("life").at(-1)?.life?.state === "locked")
   await s.advance(29 * DAY)
   assert.equal((await files(s, id)).length, 2)

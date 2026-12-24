@@ -40,10 +40,14 @@ test("8: wrong links share one limit on every way in, right ones do not count", 
 })
 
 test("agents: names are limited per mini and per visitor, and the agent is told", async () => {
-  const mini = await s.create(), me = visitor(), c = await s.join(mini, "Anna", visitor())
-  for (let i = 0; i < 40; i++) c.send({ t: "agent", name: `Agent ${i}` })
-  await until("a refusal", () => c.of("refused").length === 20)
-  assert.match(c.of("refused")[0]!.reason, /already 20 agents/)
+  const mini = await s.create(), me = visitor(), c = await s.join(mini, "Anna", visitor()), other = visitor()
+  // However often a page names its agent, it is one: that of the person there
+  for (let i = 0; i < 40; i++) c.send({ t: "agent", name: `Helper ${i}` })
+  await until("its latest name", () => c.of("people").at(-1)!.people.some((p) => p.name === "Helper 39"))
+  assert.equal(c.of("people").at(-1)!.people.filter((p) => p.kind === "agent").length, 1)
+  const named = []
+  for (let i = 0; i < 25; i++) named.push(await s.tool("get_mini", { mini, agent_name: `Agent ${i}` }, other))
+  assert.equal(named.filter((a) => /already 20 agents/.test(a.error)).length, 6)
   assert.equal(c.of("people").at(-1)!.people.filter((p) => p.kind === "agent").length, 20)
   assert.match((await s.tool("get_mini", { mini, agent_name: "One more" }, me)).error, /already 20 agents/)
   assert.ok((await s.tool("get_mini", { mini, agent_name: "agent 3" }, me)).rows, "a known one may go on")

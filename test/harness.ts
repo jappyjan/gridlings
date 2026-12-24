@@ -18,7 +18,18 @@ export async function until(what: string, f: () => unknown, ms = 10_000) {
 const freePort = () => new Promise<number>((ok) => {
   const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)) })
 })
+/**
+ * What is stored of a mini: its drawing and the mark of an owned one. Everything else that is named after it
+ * (links, earlier versions) counts only once these two are gone, because then nothing may be left.
+ */
+export async function filesOf(dir: string, id: string) {
+  const all = (await readdir(dir)).filter((f) => f.startsWith(id)).sort(), main = all.filter((f) => !/\.(links?|snaps)$/.test(f))
+  return main.length ? main : all
+}
 export const tempDir = () => mkdtemp(join(tmpdir(), "gridlings-test-"))
+
+/** What the browser of this person keeps to itself */
+export const secretOf = (name: string) => `${name.toLowerCase().replace(/\W/g, "")}-secret-`.padEnd(32, "0")
 
 /** A page in a browser, without the browser. */
 export class Client {
@@ -100,7 +111,7 @@ async function launch(env: Env, { heap = 160, data = "", clock = false, port = 0
     async join(mini: string, name = "Anna", headers: Record<string, string> = {}) {
       const c = s.open(mini, headers)
       await until("the connection opens", () => c.ws.readyState === WebSocket.OPEN)
-      c.send({ t: "hello", id: name.toLowerCase(), name })
+      c.send({ t: "hello", secret: secretOf(name), name })
       await until("the welcome", () => c.of("welcome").length)
       return c
     },

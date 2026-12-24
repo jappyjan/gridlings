@@ -6,7 +6,9 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { after, test } from "node:test"
 import { promisify } from "node:util"
-import { startServer, tempDir, until } from "./harness.ts"
+import { startServer, tempDir, until, type Client } from "./harness.ts"
+
+const stored = (mini: string, c: Client) => ["DELETE.db", "WAL.db", mini + ".json", mini + ".links", mini + ".snaps", c.of("welcome")[0]!.view + ".link"].sort()
 
 const run = promisify(execFile), dirs: string[] = []
 const temp = async () => { const d = await tempDir(); dirs.push(d); return d }
@@ -50,9 +52,9 @@ test("a snapshot under write load is consistent, and a server starts from its ar
     for (let round = 0; round < 2; round++) {
       const r = await backup(s.data, to)
       assert.equal(r.code, 0, r.text)
-      assert.match(r.text, /Snapshot complete: 3 files/)
+      assert.match(r.text, /Snapshot complete: 6 files/)
       assert.deepEqual(await readdir(to), ["latest"])
-      assert.deepEqual((await readdir(join(to, "latest", "data"))).sort(), ["DELETE.db", "WAL.db", mini + ".json"].sort())
+      assert.deepEqual((await readdir(join(to, "latest", "data"))).sort(), stored(mini, c))
       for (const mode of ["WAL", "DELETE"]) {
         const db = new DatabaseSync(join(to, "latest", "data", mode + ".db"), { readOnly: true })
         assert.equal(Object.values(db.prepare("PRAGMA integrity_check").get()!)[0], "ok")
@@ -72,8 +74,8 @@ test("a snapshot under write load is consistent, and a server starts from its ar
     await assert.rejects(restore(place, restored), /holds no snapshot/)
     assert.deepEqual(await readdir(restored), ["present.json"])
     await run("tar", ["-czf", archive, "-C", to, "."])
-    assert.match(await restore(place, restored), /"files": 3/)
-    assert.deepEqual((await readdir(restored)).sort(), ["DELETE.db", "WAL.db", mini + ".json"].sort())
+    assert.match(await restore(place, restored), /"files": 6/)
+    assert.deepEqual((await readdir(restored)).sort(), stored(mini, c))
     assert.match((await run("tar", ["-tzf", join(place, "data-before-restore.tar.gz")])).stdout, /present\.json/)
     // Doing it again must not replace the copy of the old data.
     await assert.rejects(restore(place, restored), /Move it away/)
