@@ -29,7 +29,9 @@ async function readFile(file: File): Promise<string> {
 /** What becomes of a mini, in a few words */
 function fate(s: { life: Life | null } | { gone: string } | null | undefined): { text: string; gone?: boolean } {
   if (s === undefined) return { text: "" }
-  if (s === null || "gone" in s) return { text: "removed", gone: true }
+  // It may still exist: whoever owns it can have replaced this link.
+  if (s === null) return { text: "link no longer works", gone: true }
+  if ("gone" in s) return { text: "removed", gone: true }
   if (s.life?.state === "kept") return { text: "kept" }
   if (s.life?.state === "locked") return { text: `read-only, will be deleted ${when(s.life.until)}` }
   if (!s.life?.until) return { text: "" }
@@ -43,7 +45,7 @@ export function openHome(app: HTMLElement) {
   document.body.className = "home"
   const names = Object.keys(STARTERS).filter((k) => k !== "empty")
   const status = el("p", { role: "status", className: "status" })
-  if (location.search === "?missing") status.textContent = "That mini does not exist. Check the link, or start a new one here."
+  if (location.search === "?missing") status.textContent = "This link opens no mini. Check it, ask for a new link, or start a new mini here."
   sayNow(status, cameBack())
   const create = (b: HTMLButtonElement, k: string) => start(b, status, "/api/minis", async () => ({ start: k }))
   const cards = names.map((k) => {

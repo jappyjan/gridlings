@@ -50,7 +50,8 @@ export function shareDialog(id: string, live: Live, life: LifeBar) {
   } }, "Replace view-only link")
   const replaceEdit = el("button", { type: "button", className: "quiet", onclick: async () => {
     if (!(await confirm("Replace the edit link?", "Replace edit link", el("p", {}, "The present edit link stops working at once. Everybody who is drawing with it now has to leave, and agents lose it, too. Send the new link to the people you trust."), el("p", {}, "The drawing, its history, its earlier versions and the view-only link stay as they are.")))) return
-    if (!live.online || !live.settled) return say("Your latest changes are not on the server yet. Try again in a moment.")
+    if (!live.online) return say("You are offline. Replace the link once you are reconnected.")
+    if (!live.settled) return say("Your latest changes are not on the server yet. Try again in a moment.")
     live.moving = true
     try {
       const { edit } = await ask<{ edit: string }>("POST", `/api/minis/${id}/links`, { replace: "edit" })

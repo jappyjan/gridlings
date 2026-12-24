@@ -225,6 +225,7 @@ try {
   await viewer.getByRole("heading", { name: "This link no longer works" }).waitFor(); assert.equal(await viewer.getByRole("button", { name: "Save as file" }).count(), 0)
   await anna.keyboard.press("Escape"); await anna.goto(site); assert.equal(await anna.locator(`.past a[href="${new URL(url1).pathname}"]`).count(), 0); await anna.goto(site + "/gallery")
   await until("the gallery has the new link", async () => (await anna.locator(`.kept a[href="${new URL(url2).pathname}"]`).count()) > 0)
+  for (const p of [dora, viewer]) { await p.goto(site); await until("the mini is not called removed", async () => /\(link no longer works\)/.test((await p.locator(".past li").first().textContent())!)) }
   await dora.close(); await viewer.close()
   step("the owner replaces either link, and whoever had the old one is told")
 
