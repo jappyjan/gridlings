@@ -5,7 +5,7 @@ import { BASE_THICKNESS, build, layout, type Body } from "../shared/solid.ts"
 
 export type Pose = "standing" | "apart" | "plate"
 
-const mesh = (part: Body["parts"][number]) => {
+export const mesh = (part: Body["parts"][number]) => {
   const g = new THREE.BufferGeometry()
   g.setAttribute("position", new THREE.Float32BufferAttribute(part.positions, 3))
   g.setIndex(part.triangles)
@@ -52,7 +52,7 @@ function pose(d: Doc, how: Pose): THREE.Group {
   return all
 }
 
-function stage(size: number) {
+export function stage(size: number) {
   const scene = new THREE.Scene()
   scene.add(new THREE.HemisphereLight("#ffffff", "#7fae9f", 2.4))
   const key = new THREE.DirectionalLight("#fff6e6", 3.1)
