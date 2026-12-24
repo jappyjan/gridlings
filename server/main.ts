@@ -18,7 +18,7 @@ const rooms = new Rooms(process.env.DATA_DIR ?? join(import.meta.dirname, "../da
 
 /** Building a file or answering an agent takes real computing time; new minis take disk space. */
 const work = new Budget(150, 2), creations = new Budget(30, 1 / 120)
-const SLOW_DOWN = "Too many requests from your address. Wait a minute and try again."
+const tooMany = (who: string) => `Too many requests from your address (${who}). Wait a minute and try again.`
 const MAX_CONNECTIONS = 60 // per visitor
 const connections = new Map<string, number>()
 
@@ -64,11 +64,11 @@ async function sendFile(res: ServerResponse, path: string, priv = false): Promis
 async function route(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://x"), path = decodeURIComponent(url.pathname)
   if (path === "/healthz") return send(res, 200, { ok: true })
-  const who = visitor(req), slowDown = () => { res.setHeader("retry-after", "60"); send(res, 429, { error: SLOW_DOWN }) }
+  const who = visitor(req), slowDown = () => { res.setHeader("retry-after", "60"); send(res, 429, { error: tooMany(who) }) }
   if (path === "/mcp") {
     if (!work.take(who)) return slowDown()
     const body = req.method === "POST" ? await readJson(req) : undefined
-    return handleMcp(rooms, originOf(req), req, res, body, () => { if (!creations.take(who)) throw new BadEdit(SLOW_DOWN) })
+    return handleMcp(rooms, originOf(req), req, res, body, () => { if (!creations.take(who)) throw new BadEdit(tooMany(who)) })
   }
   if (path === "/api/minis" && req.method === "POST") {
     if (!creations.take(who)) return slowDown()
