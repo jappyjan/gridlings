@@ -16,9 +16,12 @@ const NEW_COLOURS = ["#2f5fb3", "#5f9e3a", "#7a4a2b", "#9aa5b1", "#f08a3c", "#8a
 
 export async function openStudio(app: HTMLElement, id: string) {
   document.body.className = "studio"
-  app.replaceChildren(el("p", { className: "opening", role: "status" }, "Opening the mini…"))
+  const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
+  app.replaceChildren(opening)
   const live = new Live(id)
+  const stop = live.on("status", () => { if (!live.online) opening.textContent = live.refusal })
   await live.connect()
+  stop()
 
   const say = el("p", { role: "status", className: "toast" })
   let quiet = 0
@@ -259,8 +262,12 @@ export async function openStudio(app: HTMLElement, id: string) {
   live.on("entries", showHistory)
   live.on("people", showPeople)
   live.on("refused", toast)
-  live.on("online", (on) => { offline.textContent = on ? "" : "Offline. Keep drawing, your changes are sent when you are back." })
-  show(); showHistory(); showPeople()
+  const showStatus = () => {
+    offline.textContent = !live.online ? live.refusal || "Offline. Keep drawing, your changes are sent when you are back."
+      : live.unsaved ? "Not saved: the server has a problem. Keep this page open, it tries again." : ""
+  }
+  live.on("status", showStatus)
+  show(); showHistory(); showPeople(); showStatus()
   recent.add(id, live.doc.name)
   addEventListener("pagehide", () => recent.add(id, live.doc.name))
 

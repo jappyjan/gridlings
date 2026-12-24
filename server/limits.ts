@@ -1,5 +1,62 @@
-// Keeps one visitor from using up the server. There are no accounts, so visitors are told apart by address.
-import type { IncomingMessage } from "node:http"
+// Every limit in one place. There are no accounts, so visitors are told apart by address.
+import { BadEdit } from "../shared/doc.ts"
+
+const MB = 1024 * 1024
+const setting = (name: string, or: number) => {
+  const v = process.env[name]
+  if (!v) return or
+  if (Number.isFinite(Number(v)) && Number(v) > 0) return Number(v)
+  console.error(`${name}=${v} is not a positive number. Using ${or}.`)
+  return or
+}
+
+export const LIMITS = {
+  // ---- the whole server; together these fit a container with 1 GB of memory ----
+  /** Everything in DATA_DIR. Above it nobody can start a new mini. */
+  storage: setting("MAX_STORAGE_MB", 2048) * MB,
+  connections: setting("MAX_CONNECTIONS", 1000),
+  rooms: setting("MAX_ROOMS", 500),
+  /** History of all minis in memory */
+  history: setting("MAX_HISTORY_MB", 128) * MB,
+  /** Data sent to all clients that they have not picked up yet */
+  unsent: setting("MAX_UNSENT_MB", 128) * MB,
+  /** Agents waiting for a change */
+  waiting: setting("MAX_WAITING", 200),
+  /** Reports, pictures and files waiting for their turn */
+  jobs: 300,
+
+  // ---- one mini ----
+  roomConnections: 50,
+  roomAgents: 20,
+  historyLines: 200,
+  historyBytes: MB,
+  entryBytes: 256 * 1024,
+  /** Instead of historyBytes while the storage is full, so existing minis hardly grow */
+  historyBytesWhenFull: 64 * 1024,
+  /** A larger file is not parsed whole: only the drawing is taken from it. */
+  parseBytes: 4 * MB,
+
+  // ---- one visitor or connection ----
+  visitorConnections: 60,
+  visitorWaiting: 5,
+  clientUnsent: 4 * MB,
+  /** Largest message or request */
+  message: 256 * 1024,
+  messagesPerSecond: 300,
+  batch: 10,
+}
+
+/** A refusal with its own HTTP status. The text is meant for people and agents. */
+export class Refusal extends BadEdit {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** So many visitors at most are remembered. The one seen longest ago is forgotten first. */
+const REMEMBERED = 20_000
 
 /** `burst` at once, then `perSecond`. */
 export class Budget {
@@ -9,24 +66,115 @@ export class Budget {
   constructor(burst: number, perSecond: number) {
     this.#burst = burst
     this.#perSecond = perSecond
-    setInterval(() => { for (const k of this.#spent.keys()) if (this.#left(k) >= burst) this.#spent.delete(k) }, 60_000).unref()
+    setInterval(() => { for (const k of this.#spent.keys()) if (this.left(k) >= burst) this.#spent.delete(k) }, 60_000).unref()
   }
-  #left(who: string) {
+  left(who: string) {
     const s = this.#spent.get(who)
     return s ? Math.min(this.#burst, s.left + ((Date.now() - s.at) / 1000) * this.#perSecond) : this.#burst
   }
   take(who: string, cost = 1): boolean {
-    const left = this.#left(who)
-    if (left < cost) return false
-    this.#spent.set(who, { left: left - cost, at: Date.now() })
+    if (this.left(who) < cost) return false
+    this.spend(who, cost)
     return true
   }
+  /** For costs known only afterwards. May go below zero; the visitor then waits until it is made up for. */
+  spend(who: string, cost: number) {
+    const left = Math.max(-this.#burst, Math.min(this.#burst, this.left(who) - cost))
+    this.#spent.delete(who)
+    this.#spent.set(who, { left, at: Date.now() })
+    if (this.#spent.size > REMEMBERED) this.#spent.delete(this.#spent.keys().next().value!)
+  }
+  get size() { return this.#spent.size }
 }
 
-/** The visitor's address. Behind a proxy (TRUST_PROXY=1) that is the last one the proxy wrote down. */
-export function visitor(req: IncomingMessage): string {
-  const via = process.env.TRUST_PROXY ? String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)!.trim() : ""
-  const ip = via || req.socket.remoteAddress || "?"
-  // One IPv6 household owns a whole /64.
-  return ip.includes(":") && !ip.startsWith("::") ? ip.split(":").slice(0, 4).join(":") : ip
+/** Things held for a while, such as connections: so many per visitor and in total. */
+export class Slots {
+  #each: number
+  #total: number
+  #held = new Map<string, number>()
+  #all = 0
+  constructor(each: number, total: number) { this.#each = each; this.#total = total }
+  /** Returns how to give the slot back, or which limit is in the way. */
+  take(who: string): (() => void) | "visitor" | "total" {
+    const n = this.#held.get(who) ?? 0
+    if (n >= this.#each) return "visitor"
+    if (this.#all >= this.#total) return "total"
+    this.#held.set(who, n + 1)
+    this.#all++
+    let held = true
+    return () => {
+      if (!held) return
+      held = false
+      this.#all--
+      const left = this.#held.get(who)! - 1
+      if (left) this.#held.set(who, left)
+      else this.#held.delete(who)
+    }
+  }
+  get all() { return this.#all }
+}
+
+/** Requests that cost computing time. How much each takes is in mcp.ts and main.ts. */
+export const work = new Budget(200, 4)
+export const creations = new Budget(30, 1 / 120)
+/** Agent names a visitor has not used lately */
+const names = new Budget(30, 1 / 20)
+/** Bytes sent to everyone because of what a visitor does */
+export const traffic = new Budget(16 * MB, 8 * MB)
+/** Milliseconds of computing for a visitor's live edits */
+export const computing = new Budget(1500, 400)
+export const connections = new Slots(LIMITS.visitorConnections, LIMITS.connections)
+export const waiting = new Slots(LIMITS.visitorWaiting, LIMITS.waiting)
+
+export const tooMany = (who: string) => `Too many requests from your address (${who}). Wait a minute and try again.`
+
+const familiar = new Map<string, number>()
+/** An agent coming back under a name it used within the hour is free. */
+export function mayUseName(who: string, name: string): boolean {
+  const key = `${who} ${name}`, known = (familiar.get(key) ?? 0) > Date.now() - 3_600_000
+  if (!known && !names.take(who)) return false
+  familiar.delete(key)
+  familiar.set(key, Date.now())
+  if (familiar.size > REMEMBERED) familiar.delete(familiar.keys().next().value!)
+  return true
+}
+
+/** One limit on wrong links for every way in, so nobody can try them out one after the other. */
+export class Lookups {
+  #wrong = new Budget(30, 1 / 10)
+  #running = new Map<string, Set<Promise<unknown>>>()
+
+  tooMany = (who: string) => `Too many wrong links from your address (${who}). Wait a minute and try again.`
+  blocked(who: string) { return this.#wrong.left(who) < 1 && !this.#running.has(who) }
+
+  /** `look` returns null if there is no such mini. Throws without looking once there were too many. */
+  async find<T>(who: string, look: () => Promise<T | null>): Promise<T | null> {
+    // Lookups still running count as wrong until they turn out right, so many at once cannot slip through.
+    let running: Set<Promise<unknown>> | undefined
+    while (this.#wrong.left(who) - ((running = this.#running.get(who))?.size ?? 0) < 1) {
+      if (!running) throw new Refusal(429, this.tooMany(who))
+      await Promise.race(running)
+    }
+    if (!running) this.#running.set(who, (running = new Set()))
+    const looking = look(), settled = looking.then(() => {}, () => {})
+    running.add(settled)
+    try {
+      const found = await looking
+      if (found === null) this.#wrong.spend(who, 1)
+      return found
+    } finally {
+      running.delete(settled)
+      if (!running.size) this.#running.delete(who)
+    }
+  }
+}
+export const lookups = new Lookups()
+
+const logged = new Map<string, number>()
+/** At most once a minute for the same `about`, so nobody can flood the log. */
+export function complain(about: string, ...what: unknown[]) {
+  if ((logged.get(about) ?? 0) > Date.now() - 60_000) return
+  if (logged.size > 1000) logged.clear()
+  logged.set(about, Date.now())
+  console.error(...what)
 }

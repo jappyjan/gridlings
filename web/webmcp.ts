@@ -3,7 +3,7 @@
 // The API is still moving. Chrome's origin trial has document.modelContext (earlier builds:
 // navigator.modelContext); the W3C draft of December 2026 has window.toolManager.
 import { BadEdit } from "../shared/doc.ts"
-import { inputSchema, TOOLS, type Tool, type Workspace } from "../shared/tools.ts"
+import { inputSchema, runTool, TOOLS, type Tool, type Workspace } from "../shared/tools.ts"
 import type { Live } from "./live.ts"
 
 export const BROWSER_AGENT = "Browser agent"
@@ -16,6 +16,7 @@ function workspace(live: Live, id: string): Workspace {
     link: () => `${origin}/m/${id}`,
     fileLink: (orca) => `${origin}/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`,
     edit: (ops, label) => live.edit(ops, label, { agent: BROWSER_AGENT }),
+    warning: () => (live.unsaved ? "The server cannot store the drawing right now. Your work is kept in memory and stored as soon as possible. Tell the person you work with to keep the page open." : undefined),
     async undo() {
       const last = live.entries.findLast((e) => e.by.id === agentId && !e.undone)
       if (!last) return null
@@ -48,7 +49,7 @@ export async function offerTools(live: Live, id: string): Promise<number> {
     // Some builds still hand the arguments over as a JSON string.
     const args = typeof input === "string" ? JSON.parse(input || "{}") : (input ?? {})
     try {
-      return await t.run(w, args, options?.signal)
+      return await runTool(t, w, args, options?.signal)
     } catch (e) {
       if (e instanceof BadEdit) return { error: e.message }
       throw e

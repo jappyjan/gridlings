@@ -8,7 +8,8 @@ type Events = {
   doc: void
   people: void
   entries: void
-  online: boolean
+  /** Connection or saving works again, or no longer */
+  status: void
   cursor: void
   /** Someone else changed these pixels */
   touched: { by: Person; pixels: Pt[] }
@@ -26,9 +27,13 @@ export class Live {
   you!: Person
   cursors = new Map<string, [number, number]>()
   online = false
+  /** Why the server turned this page away, in words for the person */
+  refusal = ""
+  /** The server cannot store the drawing at the moment. */
+  unsaved = false
   #server!: Doc
   #pending: Pending[] = []
-  #toggles = new Map<string, { done: () => void; fail: (e: Error) => void }>()
+  #toggles = new Map<string, { entry: Entry; done: () => void; fail: (e: Error) => void }>()
   #ws?: WebSocket
   #retry = 500
   #sent: Promise<void> = Promise.resolve()
@@ -54,12 +59,23 @@ export class Live {
     const ws = (this.#ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live/${this.#id}`))
     ws.onopen = () => this.#send({ t: "hello", id: me.id, name: me.name })
     ws.onmessage = (e) => this.#hear(JSON.parse(e.data) as ToClient)
-    ws.onclose = () => {
-      if (this.online) { this.online = false; this.#emit("online", false) }
-      for (const t of this.#toggles.values()) t.fail(new Error("The connection dropped."))
-      this.#toggles.clear()
+    ws.onclose = (e) => {
+      const was = this.online, refusal = this.refusal
+      this.online = false
+      if (e.code >= 4000) { this.refusal = e.reason; this.#retry = Math.max(this.#retry, 3000) }
+      if (was || refusal !== this.refusal) this.#emit("status")
+      for (const mid of this.#toggles.keys()) this.#untoggle(mid, "The connection dropped.")
       setTimeout(() => this.#open(), (this.#retry = Math.min(this.#retry * 1.7, 8000)))
     }
+  }
+  /** An undo that did not happen: the list shows it as before. */
+  #untoggle(mid: string, reason: string) {
+    const t = this.#toggles.get(mid)
+    if (!t) return
+    this.#toggles.delete(mid)
+    this.entries = this.entries.map((e) => (e.id === t.entry.id ? t.entry : e))
+    this.#emit("entries")
+    t.fail(new Error(reason))
   }
   #send(m: ToServer) { if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(m)) }
 
@@ -72,11 +88,13 @@ export class Live {
       this.you = m.you
       this.cursors.clear()
       this.online = true
+      this.refusal = ""
+      this.unsaved = !!m.unsaved
       this.#retry = 500
       // Anything drawn while offline goes out now. The server ignores what it already has.
       for (const p of this.#pending) this.#push(p)
       this.#rebuild()
-      this.#emit("people"); this.#emit("entries"); this.#emit("online", true)
+      this.#emit("people"); this.#emit("entries"); this.#emit("status")
       this.#ready?.()
     } else if (m.t === "edit") {
       const before = this.doc
@@ -100,8 +118,13 @@ export class Live {
     } else if (m.t === "refused") {
       const i = this.#pending.findIndex((p) => p.mid === m.mid)
       if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(new Error(m.reason)); this.#rebuild() }
-      if (m.mid) { this.#toggles.get(m.mid)?.fail(new Error(m.reason)); this.#toggles.delete(m.mid) }
-      this.#emit("refused", m.reason)
+      const undoing = !!m.mid && this.#toggles.has(m.mid)
+      if (m.mid) this.#untoggle(m.mid, m.reason)
+      if (m.gone != null) { this.entries = this.entries.filter((e) => e.id > m.gone!); this.#emit("entries") }
+      if (!undoing) this.#emit("refused", m.reason) // whoever asked for the undo says so already
+    } else if (m.t === "saving") {
+      this.unsaved = !m.ok
+      this.#emit("status")
     } else if (m.t === "people") {
       this.people = m.people
       this.#emit("people")
@@ -152,7 +175,7 @@ export class Live {
     if (!this.online) return Promise.reject(new Error("You are offline. Undo works again once you are reconnected."))
     return new Promise((done, fail) => {
       const mid = uid()
-      this.#toggles.set(mid, { done, fail })
+      this.#toggles.set(mid, { entry, done, fail })
       this.entries = this.entries.map((e) => (e.id === entry.id ? { ...e, undone } : e))
       this.#send({ t: "undo", entry: entry.id, undone, mid })
       this.#emit("entries")
