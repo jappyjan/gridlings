@@ -112,8 +112,13 @@ test("6: clients that never read are dropped, the others go on", async () => {
   for (const l of lazy) l.ws.pause()
   const { entry } = c.of("edit")[0]!, had = await s.megabytes()
   let most = 0
-  for (let i = 0; i < 140; i++) c.send({ t: "undo", entry: entry.id, undone: i % 2 === 0, mid: `u${i}` })
-  await until("everything is done", async () => { most = Math.max(most, await s.megabytes()); return good.of("edit").some((m) => m.mid === "u139") }, 20_000)
+  // The system's own network buffers, tens of MB on some hosts, fill up first. So go on until the server has dropped them.
+  const dropped = () => !good.of("people").at(-1)?.people.some((p) => /^L\d$/.test(p.name))
+  for (let round = 0, i = 0; round < 8 && (!round || !dropped()); round++) {
+    for (const end = i + 140; i < end; i++) c.send({ t: "undo", entry: entry.id, undone: i % 2 === 0, mid: `u${i}` })
+    await until("everything is done", async () => { most = Math.max(most, await s.megabytes()); return good.of("edit").some((m) => m.mid === `u${i - 1}`) }, 20_000)
+  }
+  await until("the server drops the lazy ones", dropped, 5000)
   assert.ok(most - had < 150, `${had} MB, then ${most} MB`)
   for (const l of lazy) l.ws.resume()
   await until("the lazy ones are gone", () => lazy.every((l) => l.closed), 5000)
