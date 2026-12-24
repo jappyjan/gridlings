@@ -14,8 +14,7 @@ RUN pnpm install --frozen-lockfile --prod
 
 FROM node:26-alpine
 WORKDIR /app
-# An empty HOST listens on IPv4 and IPv6: health checks ask "localhost", which is ::1 here.
-ENV NODE_ENV=production HOST= PORT=3000 DATA_DIR=/data
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data
 COPY package.json ./
 COPY --from=packages /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

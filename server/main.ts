@@ -165,5 +165,6 @@ function joinRoom(ws: WebSocket, room: Room) {
   })
 }
 
-http.listen(PORT, HOST, () => console.log(`Gridlings: http://${HOST}:${PORT}`))
+// "0.0.0.0" means everywhere, so include IPv6: Coolify sets it, then asks "localhost", which can be ::1.
+http.listen(PORT, HOST === "0.0.0.0" ? undefined : HOST, () => console.log(`Gridlings: http://${HOST}:${PORT}`))
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void rooms.saveAll().finally(() => process.exit(0)))
