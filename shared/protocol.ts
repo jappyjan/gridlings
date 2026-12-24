@@ -32,8 +32,11 @@ export type Site = {
 export type Kept = { id: string; doc?: Doc; changed: number; life: Life | null }
 
 export type ToServer =
-  /** `secret` proves who somebody is, and is sent nowhere else. Whoever only looks sends neither. */
-  | { t: "hello"; secret?: string; name?: string }
+  /**
+   * `secret` proves who somebody is, and is sent nowhere else. Whoever only looks does not send it. `started`: secrets that may show
+   * that this browser started the mini. Everybody but its author needs a `name`.
+   */
+  | { t: "hello"; secret?: string; name?: string; started?: string[] }
   | { t: "edit"; mid: string; ops: Op[]; label: string; stroke?: string; agent?: string }
   | { t: "undo"; entry: number; undone: boolean; mid?: string; agent?: string }
   | { t: "cursor"; at: [number, number] | null }
@@ -48,7 +51,7 @@ export const VERSIONS_AT_ONCE = 12
 
 /** To those who may draw. `agent` is the id of the agent in this page; `view` the link for looking only. */
 export type ToClient =
-  | { t: "welcome"; doc: Doc; rev: number; entries: Entry[]; people: Person[]; you: Person; agent: string; view?: string; counts: Counts; unsaved?: boolean; life?: Life | null }
+  | { t: "welcome"; doc: Doc; rev: number; entries: Entry[]; people: Person[]; you: Person; agent: string; view?: string; counts: Counts; unsaved?: boolean; life?: Life | null; watchers?: string[] }
   | { t: "edit"; rev: number; ops: Op[]; entry: Entry; by: Person; mid?: string }
   /** `gone`: this line of the history and all older ones can no longer be undone. */
   | { t: "refused"; mid?: string; reason: string; gone?: number }
@@ -61,6 +64,8 @@ export type ToClient =
   | { t: "people"; people: Person[] }
   | { t: "cursor"; id: string; at: [number, number] | null }
   | ({ t: "here" } & Counts)
+  /** The names of those who only look, one for each page. Only the author is told, and knows by it that they are the author. */
+  | { t: "watchers"; names: string[] }
   /** The link for looking only has changed. */
   | { t: "links"; view?: string }
   | { t: "versions"; list: Version[] }
@@ -76,7 +81,7 @@ export type ToViewer =
   | { t: "removed"; reason: string }
 
 /** Why the server closes a connection right after accepting it. The reason sent along is meant for people. */
-export const CLOSED = { roomFull: 4001, visitorFull: 4002, serverFull: 4003, damaged: 4004, removed: 4005, replaced: 4006 } as const
+export const CLOSED = { roomFull: 4001, visitorFull: 4002, serverFull: 4003, damaged: 4004, removed: 4005, replaced: 4006, nameless: 4007 } as const
 
 // A page uses the time of its reader, like for every other date there. The server does not know it and says which one it uses.
 const PAGE = "document" in globalThis, DATE = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric", ...(!PAGE && { timeZone: "UTC" }) })

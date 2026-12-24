@@ -2,6 +2,7 @@
 import { heightText } from "../shared/doc.ts"
 import { el, icon, recent } from "./dom.ts"
 import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
+import { nameLine } from "./name.ts"
 import { shareView } from "./share.ts"
 import { legalLinks } from "./site.ts"
 import { Stage } from "./stage.ts"
@@ -29,6 +30,7 @@ export async function openView(app: HTMLElement, id: string) {
     el("aside", { className: "side", "aria-label": "Print" }, print.view, print.facts, print.checks,
       el("section", {}, el("h2", {}, "Colours and heights"), colours),
       el("section", {}, el("h2", {}, "Size and print settings"), settings),
+      nameLine(live),
       el("footer", { className: "links" }, el("a", { href: "/" }, "Start a mini of your own"), ...legalLinks())),
     menu, share, print.large, say)
   placeMenus([["#download", menu]])

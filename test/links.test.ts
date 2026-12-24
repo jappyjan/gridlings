@@ -19,10 +19,10 @@ const px = (x: number, key = "r", more: object = {}) => ({ t: "edit", mid: `p${x
 const viewOf = (c: Client) => c.of("welcome")[0]!.view!
 /** What a page hears that may only look */
 const heard = (c: Client, t: string): any[] => c.heard.filter((m) => (m.t as string) === t)
-async function look(s: TestServer, view: string, who = visitor()) {
+async function look(s: TestServer, view: string, who = visitor(), name = "Vera") {
   const c = s.open(view, who)
   await until("the connection opens", () => c.ws.readyState === 1)
-  c.send({ t: "hello" })
+  c.send({ t: "hello", name })
   await until("the drawing", () => heard(c, "show").length)
   return c
 }
@@ -131,7 +131,7 @@ test("a viewer finds out nothing about people, history or the edit link", () => 
 }))
 
 test("a viewer sees changes live, gets the same file, and is only a number to the others", () => withServer(async (s) => {
-  const mini = await s.create("knight"), c = await s.join(mini), view = viewOf(c), v = await look(s, view), second = await look(s, view)
+  const mini = await s.create("knight"), c = await s.join(mini), view = viewOf(c), v = await look(s, view), second = await look(s, view, visitor(), "Xanthippe")
   assert.deepEqual(heard(v, "show")[0].doc, c.of("welcome")[0]!.doc)
   await until("both are told", () => [c, v].every((x) => heard(x, "here").at(-1)?.watching === 2 && heard(x, "here").at(-1).drawing === 1))
   c.send(px(3)); await until("the change", () => heard(v, "change").length === 1)
@@ -152,6 +152,7 @@ test("a viewer sees changes live, gets the same file, and is only a number to th
   const waiting = s.tool("wait_for_changes", { mini: view, since_rev: m.rev, seconds: 10 }); await sleep(100 * SLOW)
   c.send(px(4)); assert.equal((await waiting).changed, true)
   assert.deepEqual(c.of("people").at(-1)!.people.map((p) => p.name), ["Anna"])
+  assert.ok(![c, v].some((x) => JSON.stringify(x.heard).includes("Xanthippe")), "her name reaches nobody but the author")
   second.ws.close(); await until("one less", () => c.of("here").at(-1)?.watching === 1)
 
   // With the edit link both are given, and what each is for
@@ -186,6 +187,7 @@ test("viewers cannot keep people out who draw", () => withServer(async (s) => {
   const many = Array.from({ length: 45 }, () => s.open(view, visitor()))
   await until("everyone has an answer", () => many.every((v) => v.closed || v.ws.readyState === 1))
   await until("five are refused", () => many.filter((v) => v.closed).length === 5)
+  for (const v of many) if (!v.closed) v.send({ t: "hello", name: "Vera" })
   const full = many.find((v) => v.closed)!.closed!
   assert.equal(full.code, CLOSED.roomFull); assert.ok(!full.reason.includes(mini))
   for (let i = 0; i < 5; i++) await s.join(mini, `Ben ${i}`, visitor())

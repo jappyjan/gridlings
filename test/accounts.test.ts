@@ -347,7 +347,7 @@ test("minis from before get 24 hours once, and anyone with the link can keep the
     assert.match(old.log.join(""), /Accounts are off, and no mini is ever removed\. Not set: GITHUB_CLIENT_ID, .*OPERATOR_CONTACT, PUBLIC_URL/)
     assert.deepEqual((await (await fetch(`${old.url}/api/site`)).json() as any).accounts, "off")
     const plain = await old.tool("get_mini", { mini: ids[0]! }), made: any = await (await fetch(`${old.url}/api/minis`, { method: "POST" })).json()
-    assert.equal(plain.staying, undefined); assert.deepEqual(Object.keys(made), ["id"]); assert.equal((await old.tool("create_mini")).keep_link, undefined)
+    assert.equal(plain.staying, undefined); assert.deepEqual(Object.keys(made), ["id", "starter"], "nothing to keep it with"); assert.equal((await old.tool("create_mini")).keep_link, undefined)
     assert.equal((await fetch(`${old.url}/auth/github`)).status, 404)
     await old.stop()
     const named = await startServer({ OPERATOR_NAME: "A", OPERATOR_ADDRESS: "B", OPERATOR_CONTACT: "C" }, { data })

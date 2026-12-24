@@ -23,13 +23,24 @@ const step = (s: string) => console.log("✔", s)
 const shot = async (p: Page, name: string) => { if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, name + ".png") }) }
 try {
   const errors: string[] = []
-  const open = async (size = { width: 1440, height: 900 }) => {
+  /** `name`: chosen on an earlier visit. "" for somebody who has to enter one. */
+  const open = async (size = { width: 1440, height: 900 }, name = "Someone") => {
     const p = await (await browser.newContext({ viewport: size, acceptDownloads: true })).newPage()
+    if (name) await p.addInitScript((n) => { if (!localStorage.getItem("gridlings.name")) localStorage.setItem("gridlings.name", JSON.stringify(n)) }, name)
     p.on("pageerror", (e) => errors.push(e.message))
     p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource/.test(m.text())) errors.push(m.text()) })
     return p
   }
-  const anna = await open(), ben = await open()
+  /** The page that asks for a name, before there is anything of the mini */
+  const enter = async (p: Page, name: string, shots = "") => {
+    await p.getByRole("heading", { name: "What is your name?" }).waitFor(); assert.equal(await p.locator(".board").count(), 0)
+    await p.waitForTimeout(200); if (shots) await shot(p, shots)
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling")
+    for (const wrong of ["", "   ", "Author"]) { await p.locator("#my-name").fill(wrong); await p.keyboard.press("Enter"); await p.locator(".wrong:not(:empty)").waitFor() }
+    if (shots) await shot(p, shots + "-wrong")
+    await p.locator("#my-name").fill(name); await p.locator(".naming-form .primary").click(); await p.locator(".board").waitFor()
+  }
+  const anna = await open(undefined, ""), ben = await open(undefined, "")
   // What Anna's page sends, and what Ben's hears. The number from before there were secrets was shown to everyone.
   const sent: string[] = [], shown: string[] = [], got: string[] = []
   await anna.addInitScript(() => localStorage.setItem("gridlings.id", '"0123456789abcdef"'))
@@ -38,8 +49,10 @@ try {
   await anna.getByRole("button", { name: "Start with an empty canvas" }).click()
   await anna.waitForURL("**/m/**")
   const link = anna.url(), mini = link.split("/").at(-1)!
+  await anna.locator(".board").waitFor(); assert.equal(await anna.getByRole("heading", { name: "What is your name?" }).count(), 0, "its author is not asked")
   await ben.goto(link)
-  await ben.locator(".board").waitFor()
+  await enter(ben, "Ben", "name-edit")
+  await ben.reload(); await ben.locator(".board").waitFor(); assert.equal(await ben.locator(".my-name strong").textContent(), "Ben", "asked once")
 
   const mcp = new Client({ name: "test", version: "1" })
   await mcp.connect(new StreamableHTTPClientTransport(new URL(URL_ + "/mcp")))
@@ -258,9 +271,10 @@ try {
   const share = anna.getByRole("dialog", { name: "Share this mini" })
   await anna.getByRole("button", { name: "Share" }).click()
   assert.deepEqual(await share.locator("h3").allTextContents(), ["Can only look", "Can draw", "Bring an agent"])
-  await share.getByText("For public posts. People see the drawing live and can download the file, but cannot change it.").waitFor()
+  await share.getByText("For public posts. After entering a name, people see the drawing live and can download the file, but cannot change it.").waitFor()
   await share.getByText("Only for people you trust. Anyone with this link can change everything.").waitFor()
   assert.equal(await share.locator("#share").inputValue(), link)
+  assert.equal(await share.getByText(/your name/i).count(), 0, "the author is not asked for a name")
   const view = await share.locator("#share-view").inputValue()
   assert.match(view, /\/v\/view-[a-z]+-[a-z2-9]{16}$/)
   assert.equal(await share.getByRole("button", { name: /^Replace/ }).count(), 0, "nobody owns this one")
@@ -278,8 +292,8 @@ try {
   step("sharing tells the two links apart, and each button copies its own")
 
   // The page behind the view-only link
-  const cleo = await open(), small = await open({ width: 390, height: 844 })
-  for (const p of [cleo, small]) { await p.goto(view); await p.locator(".board").waitFor(); await p.waitForTimeout(500) }
+  const cleo = await open(undefined, ""), small = await open({ width: 390, height: 844 }, "")
+  for (const [p, name] of [[cleo, "Cleo"], [small, "Sam"]] as const) { await p.goto(view); await enter(p, name, p === small ? "name-view-phone" : "name-view"); await p.waitForTimeout(500) }
   assert.equal(await cleo.locator("h1").textContent(), "Ghost"); await cleo.getByText("View only", { exact: true }).waitFor()
   assert.equal(await cleo.locator(".tools, .history, .log, .people, #my-name, .title:is(input), input[type=range], input[type=color], input[type=radio], :disabled, [aria-disabled=true], [inert]").count(), 0)
   assert.ok(await small.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling")
@@ -295,6 +309,22 @@ try {
   assert.equal((await call("get_mini")).rev, steady, "nothing was drawn")
   await until("the numbers", async () => /\d drawing, 2 looking/.test((await cleo.locator(".counts").textContent())!))
   await until("those who draw see how many look", async () => (await anna.locator(".watching").textContent())!.startsWith("2"))
+  // Only the author sees who they are
+  await anna.locator(".here").click(); const list = anna.locator("#people-here")
+  await until("the names", async () => /Cleo.*Sam/.test((await list.textContent())!)); assert.match((await list.textContent())!, /You are here as Author/)
+  await anna.waitForTimeout(200); await shot(anna, "people-author"); await anna.keyboard.press("Escape")
+  for (const [p, name] of [[ben, "people-editor"], [phone, "people-editor-phone"]] as const) {
+    await p.locator(".here").click(); await p.locator("#people-here").getByText(/^2 people\. Only the author of this mini sees their names\.$/).waitFor()
+    assert.doesNotMatch(await p.content(), /Cleo|\bSam\b/); await p.waitForTimeout(200); await shot(p, name); await p.keyboard.press("Escape")
+  }
+  await anna.setViewportSize({ width: 390, height: 844 }); await anna.locator(".here").click(); await anna.waitForTimeout(300); await shot(anna, "people-author-phone")
+  assert.ok(await anna.evaluate(() => { const b = document.querySelector("#people-here")!.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth }), "the list fits")
+  await anna.keyboard.press("Escape"); await anna.setViewportSize({ width: 1440, height: 900 })
+  // A name can be changed on both pages
+  await cleo.getByRole("button", { name: "Change name" }).click(); await cleo.waitForTimeout(200); await shot(cleo, "name-change"); await cleo.locator("#my-name").fill("Cleopatra"); await cleo.keyboard.press("Enter")
+  await until("the new name", async () => /Cleopatra/.test((await list.textContent())!)); assert.equal(await cleo.locator(".my-name strong").textContent(), "Cleopatra")
+  await ben.locator(".here").click(); await ben.getByRole("button", { name: "Change name" }).click(); await ben.locator("#my-name").fill("Benno"); await ben.keyboard.press("Enter")
+  await until("everybody sees it", async () => /Benno/.test((await list.textContent())!)); await until("also Ben", async () => (await ben.locator(".my-name strong").textContent()) === "Benno")
   await call("set_mini", { name: "Ghost again" })
   await until("live", async () => (await cleo.locator("h1").textContent()) === "Ghost again")
   await call("set_mini", { name: "Ghost" })
@@ -347,7 +377,7 @@ try {
   // Ben takes it back, and everyone sees that it was Ben
   await ben.locator(".log").click(); await ben.locator(".history li").first().getByRole("button", { name: "Undo" }).click()
   await until("undone", async () => (await call("get_mini")).rows.join("").replace(/\./g, "") === "k")
-  await anna.locator(".log").click(); await until("who undid it", async () => /Undone by Guest \(2\)|Undone by Guest/.test((await anna.locator(".history li").first().textContent())!))
+  await anna.locator(".log").click(); await until("who undid it", async () => /Undone by Benno/.test((await anna.locator(".history li").first().textContent())!))
   await shot(anna, "history-undone"); await anna.keyboard.press("Escape")
   assert.ok(count >= 1)
   step("an earlier version can be looked at, restored and taken back")
@@ -360,6 +390,7 @@ try {
   // Fingers draw and press, they do not zoom or select
   const finger = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
   finger.on("pageerror", (e) => errors.push(e.message))
+  await finger.addInitScript(() => localStorage.setItem("gridlings.name", '"Finn"'))
   await finger.goto(link)
   await finger.locator(".board").waitFor()
   const touch = await finger.evaluate(() => {

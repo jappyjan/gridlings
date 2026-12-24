@@ -2,6 +2,7 @@
 import { applyAll, BadEdit, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
 import { CLOSED, lockedText, type Counts, type Entry, type Life, type Person, type ToClient, type ToServer, type ToViewer, type Version } from "../shared/protocol.ts"
 import { mark, me } from "./dom.ts"
+import { proofs, started } from "./site.ts"
 
 type Pending = { mid: string; ops: Op[]; label: string; stroke?: string; agent?: string; done: () => void; fail: (e: Error) => void }
 type Events = {
@@ -20,6 +21,10 @@ type Events = {
   removed: void
   /** How many draw and how many look has changed */
   counts: void
+  /** The author is told who looks */
+  watchers: void
+  /** The server lets this page in only with a name. Then call introduce(). */
+  nameless: void
   /** The link for looking only has changed */
   links: void
   versions: Version[]
@@ -35,6 +40,11 @@ export class Live {
   /** The id of the agent in this page */
   agentId = ""
   counts: Counts = { drawing: 0, watching: 0 }
+  /** The names of those who only look. Only the author is told. */
+  watchers: string[] | null = null
+  /** Turned away until there is a name */
+  nameless = false
+  get isAuthor() { return !!this.watchers || (this.looks && !me.name) }
   /** The link for looking only. Empty if there is none at the moment. */
   viewLink = ""
   cursors = new Map<string, [number, number]>()
@@ -81,17 +91,20 @@ export class Live {
   connect(): Promise<void> {
     // A connection without a network stays silent for minutes before the browser gives it up.
     addEventListener("offline", () => { if (this.#ws && !this.removed) this.#lost(this.#ws) })
-    addEventListener("online", () => { if (!this.online && !this.removed) { this.#retry = 500; this.#failures = 1; this.#open() } }) // ask at once why, should it not work
+    addEventListener("online", () => { if (!this.online && !this.removed && !this.nameless) { this.#retry = 500; this.#failures = 1; this.#open() } }) // ask at once why, should it not work
+    me.onRenamed(() => { this.rename(); this.#emit("people") })
     return new Promise((ready) => { this.#ready = ready; this.#open() })
   }
   #open() {
     clearTimeout(this.#timer)
     this.#leave()
     const ws = (this.#ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live/${this.#id}`))
-    ws.onopen = () => this.#send(this.looks ? { t: "hello" } : { t: "hello", secret: me.secret, name: me.name })
+    ws.onopen = () => this.rename()
     ws.onmessage = (e) => this.#hear(JSON.parse(e.data) as ToClient | ToViewer)
     ws.onclose = (e) => this.#lost(ws, e.code, e.reason)
   }
+  /** There is a name now. */
+  introduce() { this.nameless = false; this.#retry = 500; this.#open() }
   /** Nothing the old connection still says counts any more. */
   #leave() {
     const ws = this.#ws
@@ -107,6 +120,14 @@ export class Live {
     if (code === CLOSED.replaced && this.moving) { this.#left = reason; return }
     if (code === CLOSED.replaced) this.replaced = true
     if (code === CLOSED.removed || code === CLOSED.replaced) return this.#end(reason)
+    if (code === CLOSED.nameless) {
+      this.nameless = true
+      this.watchers = null
+      this.refusal = "Enter your name to go on."
+      this.#emit("status")
+      for (const mid of [...this.#toggles.keys()]) this.#untoggle(mid, "The connection dropped.")
+      return this.#emit("nameless")
+    }
     // Browsers do not say why there was no connection. It may be that nobody knows this mini.
     if (++this.#failures % 8 === 2) void this.#ask()
     if (code >= 4000) this.#retry = Math.max(this.#retry, 3000)
@@ -172,6 +193,8 @@ export class Live {
       this.agentId = m.agent
       this.viewLink = m.view ?? ""
       this.counts = m.counts
+      this.watchers = m.watchers ?? null
+      this.#remember()
       this.cursors.clear()
       this.#arrived()
       this.unsaved = !!m.unsaved
@@ -179,7 +202,7 @@ export class Live {
       // Anything drawn while offline goes out now. The server ignores what it already has.
       for (const p of this.#pending) this.#push(p)
       this.#rebuild()
-      this.#emit("people"); this.#emit("entries"); this.#emit("status"); this.#emit("life"); this.#emit("counts"); this.#emit("links")
+      this.#emit("people"); this.#emit("entries"); this.#emit("status"); this.#emit("life"); this.#emit("counts"); this.#emit("links"); this.#emit("watchers")
       this.#ready?.()
     } else if (m.t === "edit") {
       const before = this.doc
@@ -203,8 +226,13 @@ export class Live {
     } else if (m.t === "here") {
       this.counts = m
       this.#emit("counts")
+    } else if (m.t === "watchers") {
+      this.watchers = m.names
+      this.#remember()
+      this.#emit("watchers")
     } else if (m.t === "links") {
       this.viewLink = m.view ?? ""
+      this.#remember()
       this.#emit("links")
     } else if (m.t === "versions") {
       this.#emit("versions", m.list)
@@ -227,6 +255,7 @@ export class Live {
       this.#end(m.reason)
     } else if (m.t === "people") {
       this.people = m.people
+      this.you = m.people.find((p) => p.id === this.you.id) ?? this.you // maybe under a new name
       this.#emit("people")
     } else if (m.t === "cursor") {
       if (m.id === this.you?.id) return
@@ -295,7 +324,10 @@ export class Live {
   askVersion(ids: number[]) { this.#send({ t: "version", ids }) }
   restore(id: number) { this.#send({ t: "restore", id }) }
   agentHere(name: string) { this.#send({ t: "agent", name }) }
-  rename() { this.#send({ t: "hello", secret: me.secret, name: me.name }) }
+  /** Says who this is: on arrival, and after a change */
+  rename() { this.#send({ t: "hello", name: me.name, started: proofs(this.#id), ...(!this.looks && { secret: me.secret }) }) }
+  /** The author is known behind the view-only link as well. */
+  #remember() { if (this.watchers && this.viewLink) for (const p of proofs(this.#id)) started.add(this.viewLink, p) }
   get settled() { return this.#pending.length === 0 }
 }
 export const newStroke = mark

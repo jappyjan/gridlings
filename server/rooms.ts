@@ -1,8 +1,9 @@
 import { createHmac, randomBytes } from "node:crypto"
 import { EventEmitter } from "node:events"
 import { applyAll, at, BadEdit, changedPixels, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, swatchOf, type Doc, type Op, type Print, type Px } from "../shared/doc.ts"
+import { agentName, AUTHOR, chosenName, looksLike, plain } from "../shared/names.ts"
 import type { Entry, Life, Person, ToClient, ToViewer } from "../shared/protocol.ts"
-import { Accounts, gone, goneText, type Account, type Reason, type Seen } from "./accounts.ts"
+import { Accounts, gone, goneText, hash, proves, random, type Account, type Reason, type Seen } from "./accounts.ts"
 import { History, tidy } from "./history.ts"
 import { complain, computing, LIMITS, mayUseName, Refusal, Slots } from "./limits.ts"
 import { isId, isView, LinkBook, newEditLink, newViewLink, replaced, type Access, type Links, type Role } from "./links.ts"
@@ -27,25 +28,13 @@ const SEEN = 1000, SEEN_PEOPLE = 100, SEEN_ALL = 4000
 
 type Stored = { doc: Doc; rev: number; entries: unknown; restores?: unknown; changed: number; marked: boolean; links: Links; snapshots: Snapshots }
 
-const cleanName = (v: unknown, fallback: string) =>
-{
-  const name = typeof v === "string" ? shorten(v, 24) : ""
-  return looksLike(name) ? name : fallback
-}
 const colourFor = (id: string) => COLOURS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLOURS.length]!
 export const person = (id: string, name: string, kind: Person["kind"]): Person => ({ id, name, kind, colour: colourFor(id) })
 /** An agent without a page is known only by the name it gives. */
 export const agentPerson = (name: unknown) => {
-  const n = plain(name, "Agent")
+  const n = agentName(name)
   return person("agent:" + n.toLowerCase(), n, "agent")
 }
-/** Without a number at the end: that is for telling people of the same name apart. */
-/** Also in wide letters, and with characters in between that nobody can see */
-const NUMBER = /([\s\p{Default_Ignorable_Code_Point}\p{Cf}]*[(\uff08][\s\p{Nd}\p{Default_Ignorable_Code_Point}\p{Cf}]*[)\uff09]?)+[\s\p{Default_Ignorable_Code_Point}\p{Cf}]*$/u
-/** What a name looks like. Characters that nobody can see do not make it another one. */
-const looksLike = (name: string) => name.normalize("NFKC").replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().toLowerCase()
-const plain = (name: unknown, fallback: string) => cleanName(name, "").replace(NUMBER, "") || fallback
-
 /**
  * Who somebody is in one mini. Everybody there sees this, but only the browser with the secret can be this person:
  * nobody can work the secret out from it, and in another mini it looks different. The secret itself is never kept.
@@ -57,9 +46,10 @@ export function whoIs(hello: { secret?: unknown; id?: unknown }, mini: string): 
       : "nobody " + randomBytes(16).toString("hex")
   return createHmac("sha256", from).update(mini).digest("base64url").slice(0, 22)
 }
-export const humanPerson = (key: string, name: unknown) => person("human:" + key, plain(name, "Guest"), "human")
+/** Everybody else has to have chosen a name before this. */
+export const humanPerson = (key: string, name: unknown) => person("human:" + key, chosenName(name) || AUTHOR, "human")
 /** The agent in somebody's browser. It belongs to that person, whatever it is called. */
-export const pageAgent = (key: string, name: unknown) => person("page:" + key, plain(name, "Agent"), "agent")
+export const pageAgent = (key: string, name: unknown) => person("page:" + key, agentName(name), "agent")
 /** Marks sent by a page: which stroke, which message. */
 const mark = (v: unknown, what: string): string | undefined => {
   if (v == null) return undefined
@@ -82,9 +72,9 @@ export type House = {
 /**
  * One drawing, its history and the people in it. `data` is the message as text.
  * "message" is for those who draw. Whoever only looks gets "view", which knows nothing of links, people or history.
- * "replaced" tells that the links of this role no longer count.
+ * "replaced" tells that the links of this role no longer count. "watchers": somebody who only looks came, left or has another name.
  */
-export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view: [ToViewer, data: Buffer]; replaced: [Role] }> {
+export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view: [ToViewer, data: Buffer]; replaced: [Role]; watchers: [] }> {
   /** The name it is stored under. Links come from `links`; this must never be sent to anybody. */
   readonly id: string
   links: Links
@@ -96,6 +86,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   connections = 0
   /** Of these, the ones that may only look */
   viewers = 0
+  /** The names of those who look, by connection. For the author alone. */
+  readonly watchers = new Map<object, string>()
   readonly seats = new Slots(LIMITS.visitorViewers, LIMITS.roomViewers)
   /** Bytes sent to people so far */
   sent = 0
@@ -124,7 +116,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   #storing = false
   #keepTimer?: NodeJS.Timeout
   #restores: number[] = []
-  #counted = { at: 0, text: "" }
+  #counted = { at: 0, text: "", names: "[]" }
   #countTimer?: NodeJS.Timeout
 
   constructor(id: string, s: Stored, house: House) {
@@ -202,8 +194,14 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
 
   // ---- who is who ----
 
+  /** Whether one of these secrets was given to whoever started this mini. Once somebody owns it, only their account counts. */
+  startedWith(secrets: unknown): boolean {
+    return !this.marked && Array.isArray(secrets) && secrets.slice(0, 10).some((s) => proves(s, this.links.starter) || this.#house.accounts.startedWith(this.id, s))
+  }
+
   /** The name under which somebody is shown here: a number tells people of the same name apart. Whoever was first has none. */
   #apart(p: Person, others: Iterable<Person>): string {
+    if (p.name === AUTHOR) return AUTHOR // in every browser of theirs
     const taken = new Set<string>()
     for (const o of others) if (o.id !== p.id) taken.add(looksLike(o.name))
     const free = (name: string) => !taken.has(looksLike(name))
@@ -212,7 +210,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   /** Somebody comes in or changes their name. */
   named(p: Person): Person {
     const all = [...this.people, ...this.entries.map((e) => e.by)]
-    const before = all.find((o) => o.id === p.id && plain(o.name, "") === p.name)
+    const before = all.find((o) => o.id === p.id && plain(o.name) === p.name)
     return before ? { ...p, name: before.name } : { ...p, name: this.#apart(p, all) }
   }
 
@@ -332,7 +330,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   }
   announce() { this.say({ t: "people", people: this.people }); this.count() }
   /** How many draw and how many look, for both. Not for every single one who comes or goes. */
-  get counts() { return { drawing: this.people.length, watching: this.viewers } }
+  get counts() { return { drawing: this.people.length, watching: this.watchers.size } }
   /** For somebody who just came in. If the others were told something else, all are told again even if that is still right for them. */
   countsNow() {
     const now = this.counts
@@ -343,10 +341,11 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     if (this.#countTimer) return
     this.#countTimer = setTimeout(() => {
       this.#countTimer = undefined
-      const counts = this.counts, text = JSON.stringify(counts)
-      if (text === this.#counted.text) return
-      this.#counted = { at: Date.now(), text }
-      this.say({ t: "here", ...counts }, { t: "here", ...counts })
+      const counts = this.counts, text = JSON.stringify(counts), names = JSON.stringify([...this.watchers.values()]), last = this.#counted
+      if (text === last.text && names === last.names) return
+      this.#counted = { at: Date.now(), text, names }
+      if (text !== last.text) this.say({ t: "here", ...counts }, { t: "here", ...counts })
+      if (names !== last.names) this.emit("watchers")
     }, Math.max(50, Math.min(COUNT_MS, this.#counted.at + COUNT_MS - Date.now())))
     this.#countTimer.unref()
   }
@@ -588,23 +587,26 @@ export class Rooms {
   }
   /** One that nobody owns yet */
   async create(doc: Doc): Promise<Room> { return (await this.createFor(doc)).room }
-  /** `keep`: the secret with which it can be kept later. `why`: it should have gone to `owner`, but did not. */
-  async createFor(doc: Doc, owner?: Account): Promise<{ room: Room; keep?: string; why?: string }> {
+  /**
+   * `keep`: the secret with which it can be kept later. It also shows who started it; `starter` does only that, where nobody can keep
+   * anything. `why`: it should have gone to `owner`, but did not.
+   */
+  async createFor(doc: Doc, owner?: Account): Promise<{ room: Room; keep?: string; starter?: string; why?: string }> {
     await this.mayCreate()
     this.#makeSpace()
     let id: string
     do id = newEditLink()
     while (this.#open.has(id) || this.#accounts.gone(id) || (await this.#storage.info(id + ".json")) || (await this.#storage.info(id + ".link")))
     // Known before it is there, so none is left behind that would stay forever.
-    const { owned, keep, why } = this.#accounts.record(id, owner)
+    const { owned, keep, why } = this.#accounts.record(id, owner), starter = owned ? undefined : keep ?? random()
     try {
       if (owned) await this.#mark(id)
       const room = new Room(id, { doc, rev: 1, entries: [], changed: Date.now(), marked: owned, links: { edit: id }, snapshots: await Snapshots.open(this.#storage, id) }, this.#house)
       await room.write()
-      room.links = await this.#links.complete(id)
+      room.links = await this.#links.complete(id, starter && hash(starter))
       if (this.#accounts.gone(id)) throw new Error("The account it was for was deleted at the same moment.")
       this.#keep(id, { loading: Promise.resolve(room), room, holds: 0 })
-      return { room, keep, why }
+      return { room, keep, starter: keep ? undefined : starter, why }
     } catch (e) {
       complain("create", "Could not save a new mini:", e)
       await this.#storage.remove(...files(id, await this.#links.of(id).catch(() => ({ edit: id })))).catch(() => {})
@@ -815,7 +817,7 @@ export class Rooms {
   async #unload() {
     for (const [id, open] of this.#open) {
       // Its link for looking only could not be stored when it was opened.
-      if (open.room && !open.room.links.view) await this.#alone(id, async () => { if (!open.room!.gone) open.room!.relink(await this.#links.complete(id)) }).catch((e) => complain("links", "Could not store the links of a mini, will try again:", e))
+      if (open.room && !open.room.links.view) await this.#alone(id, async () => { if (!open.room!.gone) open.room!.relink(await this.#links.complete(id, open.room!.links.starter)) }).catch((e) => complain("links", "Could not store the links of a mini, will try again:", e))
       if (!open.room?.idle) continue
       await open.room.saveIfChanged()
       if (open.room.idle && open.room.saved && !open.holds && this.#open.get(id) === open) this.#drop(id, open)

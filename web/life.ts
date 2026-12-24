@@ -142,7 +142,7 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     show()
   })
   // The keep link of an agent, opened in the tab that already shows the mini
-  addEventListener("hashchange", () => { takeSecret(id); show() })
+  addEventListener("hashchange", () => { takeSecret(id); live.rename(); show() })
   setInterval(show, 30_000)
   // What was not sent yet has arrived meanwhile.
   for (const e of ["status", "entries"] as const) live.on(e, () => { if ((said.textContent === UNSENT || said.textContent === OFFLINE) && live.online && live.settled) say("") })

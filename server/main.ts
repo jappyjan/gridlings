@@ -149,7 +149,7 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
 // Connections that do nothing. An agent may wait up to 50 seconds for its answer.
 http.setTimeout(120_000)
 http.maxConnections = LIMITS.connections + LIMITS.spareConnections
-serveLive(http, rooms, addresses)
+serveLive(http, rooms, accounts, addresses)
 removeInTime(rooms, accounts)
 
 // "0.0.0.0" means everywhere, so include IPv6: Coolify sets it, then asks "localhost", which can be ::1.

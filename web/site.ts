@@ -23,13 +23,19 @@ export const site = () => ask<Site>("GET", "/api/site").catch(() => null)
 // ---- secrets with which a mini can be kept, and where somebody was going when they left to sign in ----
 
 type Secret = { id: string; secret: string }
-export const secrets = {
-  list: () => read<Secret[]>("gridlings.keep", []),
-  /** Usually one. A link with a wrong one must not cost the right one, and nobody here can tell which is which. */
-  of: (id: string) => secrets.list().filter((s) => s.id === id).map((s) => s.secret),
-  add: (id: string, secret: string) => write("gridlings.keep", [{ id, secret }, ...secrets.list().filter((s) => s.id !== id || s.secret !== secret)].slice(0, 200)),
-  drop: (id: string) => write("gridlings.keep", secrets.list().filter((s) => s.id !== id)),
+const box = (key: string) => {
+  const list = () => read<Secret[]>(key, [])
+  return {
+    /** Usually one. A link with a wrong one must not cost the right one, and nobody here can tell which is which. */
+    of: (id: string) => list().filter((s) => s.id === id).map((s) => s.secret),
+    add: (id: string, secret: string) => write(key, [{ id, secret }, ...list().filter((s) => s.id !== id || s.secret !== secret)].slice(0, 200)),
+    drop: (id: string) => write(key, list().filter((s) => s.id !== id)),
+  }
 }
+export const secrets = box("gridlings.keep")
+/** These only show that this browser started a mini, also to the page behind its view-only link. */
+export const started = box("gridlings.started")
+export const proofs = (id: string) => [...new Set([...secrets.of(id), ...started.of(id)])].slice(0, 10)
 /** From a keep link into this browser, and out of the address bar before anyone copies it. */
 export function takeSecret(id: string) {
   const secret = /^#keep=([\w-]{20,100})$/.exec(location.hash)?.[1]
@@ -62,8 +68,9 @@ export function cameBack(): string | null {
 
 // ---- new minis and files ----
 
-export type Started = { id: string; keep?: string; why?: string }
-export function goTo({ id, keep, why }: Started) {
+export type Started = { id: string; keep?: string; starter?: string; why?: string }
+export function goTo({ id, keep, starter, why }: Started) {
+  if (starter) started.add(id, starter)
   if (keep) secrets.add(id, keep)
   if (why) note.leave(why)
   location.href = `/m/${id}`

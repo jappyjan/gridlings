@@ -10,8 +10,8 @@ import type { Storage } from "./storage.ts"
 
 /** edit: may change everything. view: may only look. */
 export type Role = "edit" | "view"
-/** No `view`: it could not be stored so far. */
-export type Links = { edit: string; view?: string }
+/** No `view`: it could not be stored so far. `starter`: hash of the secret given to whoever started the mini, if nobody owned it then. */
+export type Links = { edit: string; view?: string; starter?: string }
 /** `id` is the name the mini is stored under. It may be an edit link, so it is never sent to anybody. */
 export type Access = { id: string; role: Role }
 
@@ -50,8 +50,8 @@ export class LinkBook {
     const text = await this.#storage.read(id + ".links").catch(absent)
     if (text === null && !(await this.#storage.info(id + ".link"))) return { edit: id }
     if (text !== null) try {
-      const { edit, view } = JSON.parse(text)
-      if (isId(edit) && (view === undefined || isView(view))) return { edit, view }
+      const { edit, view, starter } = JSON.parse(text)
+      if (isId(edit) && (view === undefined || isView(view))) return { edit, view, ...(typeof starter === "string" && { starter }) }
     } catch { /* the same as nonsense */ }
     // Guessing could bring a replaced link back.
     complain(id + ".links", `${id}.links is damaged or missing. The mini cannot be opened until it is restored from a backup.`)
@@ -68,8 +68,8 @@ export class LinkBook {
   }
 
   /** The links of a mini, with everything that is still missing. If that cannot be stored now, it is tried again next time. */
-  async complete(id: string): Promise<Links> {
-    const links = await this.of(id)
+  async complete(id: string, starter?: string): Promise<Links> {
+    const links = { ...(await this.of(id)), ...(starter && { starter }) }
     try {
       if (!links.view) return await this.set(id, { ...links, view: newViewLink() })
       await this.heal(id, links)

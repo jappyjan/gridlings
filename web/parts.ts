@@ -4,6 +4,7 @@ import { build, coreColour, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { el, icon, prefs } from "./dom.ts"
 import { Live } from "./live.ts"
+import { askName, nameDialog } from "./name.ts"
 import { Preview, type Pose } from "./preview.ts"
 import { legalLinks, saveAsFile, site } from "./site.ts"
 import type { Stage } from "./stage.ts"
@@ -17,8 +18,19 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
   const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
   app.replaceChildren(opening)
   const live = new Live(id, looks)
+  // The first time there is nothing to see yet, so the question has the page to itself.
+  live.on("nameless", async () => {
+    if (live.doc) await nameDialog(live, true)
+    else {
+      await askName(app, id, looks)
+      document.body.className = "studio"
+      app.replaceChildren(opening)
+      tellOnce(opening, "Opening the mini…")
+    }
+    live.introduce()
+  })
   const stop = live.on("status", () => {
-    if (live.online) return
+    if (live.online || live.nameless) return
     if (!opening.previousSibling) {
       document.body.className = "home page"
       app.replaceChildren(el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", {}, "This mini cannot be opened")), opening, el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))

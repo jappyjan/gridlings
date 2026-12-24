@@ -189,7 +189,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
 export async function start(ask: Ask, doc: Doc) {
   const me = signedIn(ask)
   if (!creations.take(ask.who)) throw tooManyMinis(ask.who)
-  const { room, keep, why } = await ask.rooms.createFor(doc, me ?? undefined)
+  const { room, keep, starter, why } = await ask.rooms.createFor(doc, me ?? undefined)
   const unsure = !me && ask.accounts.status === "down" && !!sessionOf(ask.accounts, ask.req)
-  ask.send(201, { id: room.links.edit, keep, why: why ?? (unsure ? NOT_NOW : undefined) })
+  ask.send(201, { id: room.links.edit, keep, starter, why: why ?? (unsure ? NOT_NOW : undefined) })
 }

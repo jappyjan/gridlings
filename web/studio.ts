@@ -4,6 +4,7 @@ import { resize } from "../shared/tools.ts"
 import { el, icon, recent } from "./dom.ts"
 import { newStroke, type Live } from "./live.ts"
 import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
+import { nameLine } from "./name.ts"
 import { shareDialog } from "./share.ts"
 import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
@@ -175,12 +176,15 @@ export async function openStudio(app: HTMLElement, id: string) {
   const title = el("input", { type: "text", className: "title", id: "title", "aria-label": "Name of the mini", maxLength: 60, onchange: () => edit([{ t: "name", name: title.value }], "Renamed the mini"),
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") title.blur() } })
   const rename = el("button", { type: "button", className: "rename", "aria-label": "Rename the mini", title: "Rename", onclick: () => { title.focus(); title.select() } }, icon("pencil"))
-  const people = el("ul", { className: "people", "aria-label": "People here" }), watching = el("p", { className: "watching" })
+  const people = el("span", { className: "people" }), watching = el("span", { className: "watching" })
+  const here = el("button", { type: "button", className: "here", popovertarget: "people-here" }, people, watching)
+  const drawingList = el("ul", {}), lookingList = el("ul", {}), lookingText = el("p", {}), peopleBox = el("section", { id: "people-here", popover: "auto", className: "people-box", "aria-label": "People here" },
+    el("h2", {}, icon("pencil"), "Drawing"), drawingList, nameLine(live), el("h2", {}, icon("eye"), "Only looking"), lookingList, lookingText)
   const save = () => { try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) } }
   const menu = downloadMenu(id, live, toast, save)
   const life = lifeBar(id, live, save, toast), share = shareDialog(id, live, life), versions = versionsDialog(live, toast)
   const head = el("header", { className: "bar" },
-    el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("div", { className: "naming" }, title, rename), people, watching,
+    el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("div", { className: "naming" }, title, rename), here,
     el("button", { type: "button", className: "secondary", onclick: () => share.open() }, "Share"),
     downloadButton())
 
@@ -209,8 +213,8 @@ export async function openStudio(app: HTMLElement, id: string) {
       print.view, print.facts, print.checks,
       coloursBox, settingsBox,
       el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks())),
-    menu, historyBox, share.dialog, versions.dialog, print.large, say)
-  placeMenus([["#download", menu], [".log", historyBox]])
+    menu, peopleBox, historyBox, share.dialog, versions.dialog, print.large, say)
+  placeMenus([["#download", menu], [".here", peopleBox], [".log", historyBox]])
 
   // ---- keep everything in step ----
   let wait = 0
@@ -229,18 +233,28 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
   /** One letter, and the number that tells people of the same name apart */
   const short = (name: string) => [...name][0]!.toUpperCase() + (/\((\d+)\)$/.exec(name)?.[1] ?? "")
-  const showPeople = () => people.replaceChildren(...live.people.map((p) => el("li", { title: p.id === live.you.id ? `${p.name} (you)` : p.name, className: p.kind, style: `--who:${p.colour}` },
-    p.kind === "agent" ? p.name : short(p.name), el("span", { className: "sr" }, p.kind === "agent" ? " (agent)" : ` ${p.name}`))))
+  const showPeople = () => {
+    people.replaceChildren(...live.people.map((p) => el("span", { title: p.id === live.you.id ? `${p.name} (you)` : p.name, className: p.kind, style: `--who:${p.colour}` }, p.kind === "agent" ? p.name : short(p.name))))
+    drawingList.replaceChildren(...live.people.map((p) => el("li", {}, el("span", { className: "dot", style: `background:${p.colour}` }), p.name, p.id === live.you.id ? " (you)" : p.kind === "agent" ? " (agent)" : "")))
+    showWatching()
+  }
   const showWatching = () => {
-    const n = live.counts.watching
+    const n = live.counts.watching, names = live.watchers
     watching.hidden = !n
-    watching.title = n === 1 ? "One person is only looking" : `${n} people are only looking`
-    watching.replaceChildren(icon("eye"), String(n), el("span", { className: "sr" }, ` ${watching.title}`))
+    watching.replaceChildren(icon("eye"), String(n))
+    here.ariaLabel = `People here: ${live.people.length} drawing, ${n} only looking`
+    here.title = "Who is here"
+    const times = new Map<string, number>()
+    for (const name of names ?? []) times.set(name, (times.get(name) ?? 0) + 1)
+    lookingList.replaceChildren(...[...times].map(([name, k]) => el("li", {}, k > 1 ? `${name} (${k} pages)` : name)))
+    lookingText.textContent = names ? (names.length ? "They chose these names themselves. Only you see them." : "Nobody at the moment. Whoever opens the view-only link shows up here by name.")
+      : `${n ? `${n} ${n === 1 ? "person" : "people"}. ` : "Nobody at the moment. "}Only the author of this mini sees their names.`
   }
   live.on("doc", show)
   live.on("entries", showHistory)
   live.on("people", showPeople)
   live.on("counts", showWatching)
+  live.on("watchers", showWatching)
   live.on("refused", toast)
   const showStatus = () => tellOnce(offline,
     !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : live.life?.state === "locked" ? "Offline. This page connects again by itself." : "Offline. Keep drawing, your changes are sent when you are back.")
@@ -255,7 +269,7 @@ export async function openStudio(app: HTMLElement, id: string) {
     canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD
   }
   live.on("life", showLock)
-  show(); showHistory(); showPeople(); showWatching(); showStatus(); showLock()
+  show(); showHistory(); showPeople(); showStatus(); showLock()
   recent.add(id, live.doc.name)
   addEventListener("pagehide", () => { if (!live.moving && !live.removed) recent.add(id, live.doc.name) })
 

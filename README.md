@@ -72,9 +72,17 @@ provide disk space and updates.
 
 | | | |
 |---|---|---|
-| **Can only look** | `/v/view-…` | For public posts. People see the drawing live, in 3D and how many are there, and download the file. They get no names, no history and no earlier versions, and nothing leads from this link to the other one |
+| **Can only look** | `/v/view-…` | For public posts. People enter a name, then see the drawing live, in 3D and how many are there, and download the file. They get no names of others, no history and no earlier versions, and nothing leads from this link to the other one |
 | **Can draw** | `/m/…` | For people you trust. **Whoever has it can change everything**, also undo what others did and restore earlier versions |
 
+- **Names:** everybody who opens a shared link enters a name first, once per browser. The server turns pages without one away.
+  Whoever only looks is shown by name to the **author** alone, under the people at the top of the drawing page. Everybody else
+  sees how many there are. The names are self-chosen and not checked, so they prove nothing.
+- **The author** is the signed-in owner, or for a mini nobody owns the browser that started it (or has the keep link of an agent).
+  The author is never asked for a name, and is called "Author" without one. Nobody else can choose that name. The server
+  decides who it is, with a secret given out when the mini is started. If an agent starts a mini on a server without accounts,
+  or the mini is from before there were such secrets, it has no author until somebody owns it.
+- MCP agents are not asked. They go by `agent_name`.
 - **Replace a link** that got into the wrong hands: only the signed-in owner of a mini can do it, in *Share*. The old link
   stops working at once, and everybody who came through it has to leave. The drawing, its history, its earlier versions
   and the other link stay. A mini nobody owns has to be put into a gallery first.

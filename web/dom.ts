@@ -1,3 +1,4 @@
+import { chosenName } from "../shared/names.ts"
 import { EMPTY, swatchOf, type Doc } from "../shared/doc.ts"
 
 type Props = Record<string, unknown>
@@ -80,6 +81,9 @@ export const recent = {
 export const me = {
   /** Proves to the server that this is the same browser as before. The number used earlier was shown to everyone, so it cannot do that. */
   secret: read("gridlings.secret", "") || (() => { const secret = random(24); write("gridlings.secret", secret); return secret })(),
-  name: read("gridlings.name", "Guest"),
-  rename(name: string) { me.name = name.trim().slice(0, 24) || "Guest"; write("gridlings.name", me.name) },
+  /** Changed in another tab: that one tells the server for itself only. */
+  onRenamed(then: () => void) { addEventListener("storage", (e) => { if (e.key === "gridlings.name") { me.name = chosenName(read("gridlings.name", "")); then() } }) },
+  /** "" as long as nobody has chosen one */
+  name: chosenName(read("gridlings.name", "")),
+  rename(name: string) { me.name = chosenName(name); write("gridlings.name", me.name) },
 }

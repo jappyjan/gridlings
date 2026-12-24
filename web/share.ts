@@ -1,5 +1,5 @@
 // The dialog under "Share": one link for looking and one for drawing, and what sets them apart.
-import { copy, el, icon, me, recent } from "./dom.ts"
+import { copy, el, icon, recent } from "./dom.ts"
 import type { Live } from "./live.ts"
 import type { LifeBar } from "./life.ts"
 import { ask, confirm, note, when } from "./site.ts"
@@ -16,7 +16,7 @@ function row(id: string, label: string, value: string, what: string, tell: (t: s
 function choice(kind: "eye" | "pencil", title: string, ...kids: (Node | string)[]) {
   return el("section", { className: `choice ${kind}` }, el("h3", {}, icon(kind), title), ...kids)
 }
-const LOOK = "For public posts. People see the drawing live and can download the file, but cannot change it."
+const LOOK = "For public posts. After entering a name, people see the drawing live and can download the file, but cannot change it."
 const DRAW = "Only for people you trust. Anyone with this link can change everything."
 const address = (way: "m" | "v", link: string) => `${location.origin}/${way}/${link}`
 
@@ -67,7 +67,6 @@ export function shareDialog(id: string, live: Live, life: LifeBar) {
   const drawText = el("p", {}, DRAW)
   const keepText = el("p", {}), keepButton = el("button", { type: "button", className: "secondary", onclick: () => { dialog.close(); life.keep() } }, "Keep this mini")
   const keep = el("div", { className: "ends" }, keepText, keepButton)
-  const name = el("input", { id: "my-name", type: "text", maxLength: 24, value: me.name === "Guest" ? "" : me.name, placeholder: "Guest", autocomplete: "nickname", onchange: () => { me.rename(name.value); live.rename() } })
   const browser = el("p", { className: "webmcp" })
   const agents = el("div", {},
     el("h3", {}, "Bring an agent"),
@@ -78,7 +77,6 @@ export function shareDialog(id: string, live: Live, life: LifeBar) {
     choice("eye", "Can only look", el("p", {}, LOOK), view.node, noView, replaceView),
     choice("pencil", "Can draw", drawText, row("share", "Edit link", link, "the edit link", say).node, replaceEdit),
     keep,
-    el("div", { className: "copy" }, el("label", { htmlFor: "my-name" }, "Your name, as others here see it"), el("span", {}, name)),
     agents)
   const { dialog } = f
   tell = f.tell
