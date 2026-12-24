@@ -15,6 +15,7 @@ function workspace(live: Live, id: string): Workspace {
     doc: () => live.doc, rev: () => live.rev, people: () => live.people, entries: () => live.entries,
     link: () => `${origin}/m/${id}`,
     fileLink: (orca) => `${origin}/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`,
+    life: () => live.life,
     edit(ops, label) {
       const sent = live.edit(ops, label, { agent: BROWSER_AGENT })
       if (live.online) return sent

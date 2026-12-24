@@ -39,7 +39,8 @@ button { cursor: pointer; }
 }
 
 /* ---- studio ---- */
-.studio #app { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 380px; }
+.studio #app { height: 100%; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) 380px; }
+.studio .mat, .studio .side { grid-row: 3; }
 .opening { grid-column: 1 / -1; padding: 40px; }
 .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--rule); }
 .title { flex: 1 1 120px; min-width: 0; font-size: 17px; font-weight: 600; border: 0; border-bottom: 1.5px solid transparent; background: none; padding: 6px 4px; margin-left: 8px; text-overflow: ellipsis; }
@@ -144,13 +145,39 @@ dialog h3 { font-size: 16px; margin: 22px 0 4px; }
 .webmcp { margin: 18px 0; padding-left: 12px; border-left: 3px solid var(--rule); font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .webmcp.on { border-color: #1c8a5f; color: var(--ink); }
 
+dialog h1 { font: 600 26px/1.1 var(--display); margin-bottom: 14px; overflow-wrap: anywhere; }
+dialog p + p, dialog p + button { margin-top: 10px; }
+dialog a { color: inherit; }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+.answers { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 20px 0 0; }
+.danger { border: 0; border-radius: 4px; padding: 8px 14px; font-weight: 650; min-height: 36px; background: var(--alert); color: #fff; }
+a.primary, a.secondary { display: inline-block; text-decoration: none; }
+[hidden] { display: none !important; }
+
+/* How long the mini stays */
+.life { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 16px; font-size: 14px; background: #fdf0c4; border-bottom: 1px solid #e2cd84; }
+.life p { flex: 0 1 auto; }
+.life > p:first-child { flex: 1 1 320px; }
+.life .said { font-weight: 650; flex-basis: 100%; order: 1; }
+.life .said:empty { display: none; }
+.life > a { color: inherit; font-weight: 600; }
+.life .primary, .life .secondary { min-height: 32px; padding: 5px 12px; }
+.life.urgent { background: var(--alert); border-color: var(--alert); color: #fff; }
+.life.urgent .secondary:hover { background: rgb(255 255 255 / .16); }
+.life.urgent dialog { color: var(--ink); }
+.locked .tools, .locked .colours, .locked .settings { opacity: .5; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; }
+.links a { color: inherit; text-underline-offset: 3px; padding: 4px 0; }
+
 .toast { position: fixed; z-index: 5; left: 50%; bottom: 60px; translate: -50% 0; max-width: min(520px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 5px; background: var(--ink); color: #fff; opacity: 0; pointer-events: none; }
 .toast.on { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) { .toast { transition: opacity .2s; } }
 
 @media (max-width: 860px) {
   .studio, .studio body { height: auto; }
-  .studio #app { height: auto; grid-template: auto 72dvh auto / minmax(0, 1fr); }
+  .studio #app { height: auto; grid-template: auto auto 72dvh auto / minmax(0, 1fr); }
+  .studio .side { grid-row: 4; }
   .bar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
   .bar .wordmark { font-size: 22px; }
   .bar .title { flex-basis: 50%; }
@@ -185,3 +212,41 @@ dialog h3 { font-size: 16px; margin: 22px 0 4px; }
 .past ul { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .past a { color: #fff; font-weight: 600; text-underline-offset: 3px; }
 .past span { font-size: 13.5px; }
+.home .secondary { font-size: 17px; padding: 12px 20px; }
+@media (hover: hover) { .home .secondary:hover { background: rgb(9 38 31 / .38); } }
+.home dialog :is(.primary, .secondary, .danger) { font-size: 15px; padding: 8px 14px; }
+.home dialog .secondary:hover { background: rgb(22 32 28 / .08); }
+.home dialog :focus-visible { outline-color: #1769d2; }
+.top { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; }
+.account { display: flex; gap: 20px; }
+.account a, .tools-row > a:not(.primary, .secondary) { color: #fff; font-weight: 600; text-underline-offset: 3px; }
+.tools-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.keeping { max-width: 62ch; }
+.keeping:empty { display: none; }
+.past .gone a { text-decoration: line-through; opacity: .8; }
+
+/* ---- gallery, account, privacy, imprint ---- */
+.home.page #app { gap: 24px; justify-items: start; align-content: start; }
+.page-head h1 { font-size: clamp(32px, 5vw, 48px); outline: none; }
+.page p { max-width: 68ch; }
+.page .facts { grid-template-columns: repeat(2, auto); gap: 10px 40px; }
+.page .facts dt { color: inherit; }
+.page .links { margin-top: 24px; }
+.page code { font-size: 16px; user-select: all; }
+.page .danger { font-size: 15px; margin-top: 12px; }
+.page .urgent { padding-left: 10px; border-left: 3px solid var(--blade); font-weight: 600; }
+.empty { display: grid; gap: 16px; justify-items: start; }
+.kept { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.kept li { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 6px; background: rgb(9 38 31 / .38); font-size: 14px; }
+.frame { height: 180px; display: grid; place-items: center; }
+.frame canvas { height: 180px; width: 100%; object-fit: contain; image-rendering: pixelated; }
+.kept input { width: 100%; min-height: 34px; padding: 4px 6px; border: 1px solid rgb(228 243 218 / .45); border-radius: 4px; background: none; color: #fff; font-size: 17px; font-weight: 700; text-overflow: ellipsis; }
+.kept input:read-only { border-color: transparent; }
+.actions { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.home .actions .secondary { font-size: 15px; padding: 7px 14px; }
+.home .actions .quiet { color: inherit; min-height: 34px; }
+.text { display: grid; gap: 24px; max-width: 72ch; font-size: 16px; }
+.text section { display: grid; gap: 10px; }
+.text h2 { margin: 0; color: #fff; }
+.text address { font-style: normal; white-space: pre-line; }
+.points { list-style: disc; padding-left: 20px; display: grid; gap: 6px; }

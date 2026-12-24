@@ -7,6 +7,8 @@ import { Live, newStroke } from "./live.ts"
 import { Preview, type Pose } from "./preview.ts"
 import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
+import { lifeBar } from "./life.ts"
+import { legalLinks, saveAsFile } from "./site.ts"
 
 const TOOLS: [ToolName, string, string][] = [
   ["pencil", "Pencil", "B"], ["eraser", "Eraser", "E"], ["fill", "Fill", "G"], ["line", "Line", "L"],
@@ -22,6 +24,8 @@ export async function openStudio(app: HTMLElement, id: string) {
   const stop = live.on("status", () => { if (!live.online) tellOnce(opening, live.refusal || "The mini could not be opened yet. This page keeps trying.") })
   await live.connect()
   stop()
+  if (live.removed) return showRemoved(app, live)
+  live.on("removed", () => showRemoved(app, live))
 
   const say = el("p", { role: "status", className: "toast" })
   let quiet = 0
@@ -211,7 +215,13 @@ export async function openStudio(app: HTMLElement, id: string) {
   const menu = el("div", { id: "more-files", popover: "auto", className: "menu" },
     el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
     el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
-    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer))
+    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
+    el("button", { type: "button", onclick: () => save() }, el("strong", {}, "Save as file"), el("span", {}, "The drawing itself, not for printing. Open it again on the start page to go on.")))
+  const save = () => {
+    menu.hidePopover?.()
+    try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) }
+  }
+  const life = lifeBar(id, live, save, toast)
   const head = el("header", { className: "bar" },
     el("a", { href: "/", className: "wordmark" }, "Gridlings"), title, people,
     el("button", { type: "button", className: "secondary", onclick: () => invite.open() }, "Invite"),
@@ -233,13 +243,14 @@ export async function openStudio(app: HTMLElement, id: string) {
     redo.ariaDisabled = String(!live.redoable)
   }
 
-  app.replaceChildren(head,
+  const settingsBox = el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings), coloursBox = el("section", {}, el("h2", {}, "Colours and heights"), colours, add)
+  app.replaceChildren(head, life,
     el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, foot),
     el("aside", { className: "side", "aria-label": "Print" },
       el("section", { className: "view" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses),
       facts, checks,
-      el("section", {}, el("h2", {}, "Colours and heights"), colours, add),
-      el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings)),
+      coloursBox, settingsBox,
+      el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks())),
     menu, historyBox, invite.dialog, say)
   placeMenus([["#download", menu], [".log", historyBox]])
 
@@ -275,7 +286,15 @@ export async function openStudio(app: HTMLElement, id: string) {
     !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : "Offline. Keep drawing, your changes are sent when you are back.")
     : live.unsaved ? "Not saved: the server has a problem. Keep this page open, it tries again." : "")
   live.on("status", showStatus)
-  show(); showHistory(); showPeople(); showStatus()
+  /** Read-only: everything that would change the drawing is out of reach. Looking and downloading go on. */
+  const showLock = () => {
+    const locked = live.life?.state === "locked"
+    title.readOnly = locked
+    for (const part of [bar, coloursBox, settings, history]) part.inert = locked
+    document.body.classList.toggle("locked", locked)
+  }
+  live.on("life", showLock)
+  show(); showHistory(); showPeople(); showStatus(); showLock()
   recent.add(id, live.doc.name)
   addEventListener("pagehide", () => recent.add(id, live.doc.name))
 
@@ -292,6 +311,23 @@ export async function openStudio(app: HTMLElement, id: string) {
   })
 
   invite.agent(await offerTools(live, id))
+}
+
+/** Instead of an error, and instead of trying forever */
+function showRemoved(app: HTMLElement, live: Live) {
+  document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close())
+  document.body.className = "home page"
+  document.title = "Removed · Gridlings"
+  const title = el("h1", { tabIndex: -1 }, "This mini is gone")
+  app.replaceChildren(
+    el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title),
+    el("p", {}, live.removed),
+    live.doc ? el("p", {}, "This page still has the drawing as you last saw it. Save it as a file, then open the file on the start page to go on with it under a new link.") : "",
+    el("div", { className: "tools-row" },
+      live.doc ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, "Save as file") : "",
+      el("a", { className: live.doc ? "secondary" : "primary", href: "/" }, "Start a new mini")),
+    el("footer", { className: "links" }, ...legalLinks()))
+  title.focus()
 }
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
