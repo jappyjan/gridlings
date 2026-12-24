@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { unzipSync, strFromU8 } from "fflate"
 import { CAVITY, clip, findSpots, LIP, lipHeights, type Size } from "../shared/clip.ts"
-import { apply, applyAll, BadEdit, blank, changedPixels, type Doc, type Op } from "../shared/doc.ts"
+import { apply, applyAll, BadEdit, blank, changedPixels, shorten, type Doc, type Op } from "../shared/doc.ts"
 import { bodies, build, extrude, layout, report, type Mesh } from "../shared/solid.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { to3mf } from "../shared/threemf.ts"
@@ -191,4 +191,9 @@ test("the standard 3MF names every colour and carries no slicer settings", () =>
   const orca = unzipSync(to3mf(d, "h2s")!)
   assert.equal(JSON.parse(strFromU8(orca["Metadata/project_settings.config"]!)).filament_colour.length, 5)
   assert.equal(to3mf(blank()), null)
+})
+
+test("names are never cut in the middle of a character, and cannot turn the text around them", () => {
+  assert.equal(shorten("a" + "\u{1f409}".repeat(40), 60), "a" + "\u{1f409}".repeat(29))
+  assert.equal(shorten(" \u202eevil\n", 60), "evil")
 })

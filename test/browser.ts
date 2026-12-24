@@ -2,17 +2,18 @@
 // in one drawing. Run `pnpm build` first. SHOTS=<folder> also saves screenshots.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtemp, readFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { unzipSync } from "fflate"
 import { chromium, type Page } from "playwright"
+import { WebSocket } from "ws"
 
 const PORT = 4799, URL_ = `http://localhost:${PORT}`, data = await mkdtemp(join(tmpdir(), "gridlings-"))
-const serve = async () => {
-  const p = spawn(process.execPath, ["server/main.ts"], { env: { ...process.env, PORT: String(PORT), DATA_DIR: data }, stdio: ["ignore", "pipe", "inherit"] })
+const serve = async (env: Record<string, string> = {}) => {
+  const p = spawn(process.execPath, ["server/main.ts"], { env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ...env }, stdio: ["ignore", "pipe", "inherit"] })
   await new Promise((ok) => p.stdout.once("data", ok))
   return p
 }
@@ -25,7 +26,7 @@ try {
   const open = async (size = { width: 1440, height: 900 }) => {
     const p = await (await browser.newContext({ viewport: size, acceptDownloads: true })).newPage()
     p.on("pageerror", (e) => errors.push(e.message))
-    p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION/.test(m.text())) errors.push(m.text()) })
+    p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource/.test(m.text())) errors.push(m.text()) })
     return p
   }
   const anna = await open(), ben = await open()
@@ -79,6 +80,11 @@ try {
   await shot(ben, "agent-draws")
   step("an MCP agent draws a figure and everyone sees it")
 
+  await anna.getByRole("button", { name: "Rename the mini" }).click()
+  assert.equal(await anna.locator("#title").evaluate((t: HTMLInputElement) => document.activeElement === t && t.value.slice(t.selectionStart!, t.selectionEnd!)), "Ghost")
+  await anna.keyboard.press("Enter")
+  step("the pencil next to the name starts renaming")
+
   // The agent in the page
   const tools = await anna.evaluate(async () => (await (document as any).modelContext.getTools()).map((t: any) => t.name))
   assert.equal(tools.length, 8, String(tools))
@@ -119,13 +125,43 @@ try {
   await until("height", async () => (await call("get_mini")).colors.find((c: any) => c.key === "e").height_mm === 2)
   step("a height slider changes the model")
 
+  // The 3D preview, enlarged
+  const scene = anna.locator(".scene canvas"), small = (await scene.boundingBox())!
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  const big = (await scene.boundingBox())!
+  assert.ok(big.width > 1300 && big.height > 800, `${big.width} x ${big.height}`)
+  await until("the picture is as sharp as it is large", () => scene.evaluate((c: HTMLCanvasElement) => c.width === c.clientWidth && c.height === c.clientHeight))
+  await anna.getByRole("dialog").getByRole("button", { name: "Taken apart" }).click()
+  await anna.keyboard.press("e") // no tool keys while the drawing is covered
+  assert.equal(await anna.locator(".board").getAttribute("data-tool"), "pencil")
+  await shot(anna, "preview-enlarged")
+  await anna.getByRole("dialog").getByRole("button", { name: "Close" }).click()
+  await until("the preview is back in its place", async () => JSON.stringify(await scene.boundingBox()) === JSON.stringify(small))
+  assert.equal(await anna.evaluate(() => document.activeElement?.ariaLabel), "Enlarge the 3D preview")
+  assert.equal(await anna.locator(".view").getByRole("button", { name: "Taken apart" }).getAttribute("aria-pressed"), "true")
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  await anna.keyboard.press("Escape")
+  await until("Escape closes it too", async () => (await anna.locator(".view .scene").count()) === 1)
+  step("the 3D preview can be enlarged and put back")
+
   // Connection loss: nothing drawn meanwhile is lost
+  const known = await call("get_mini"), size = [known.width, known.height], third = known.colors[2].key
   server.kill("SIGTERM")
   await new Promise((r) => server.once("exit", r))
   await anna.locator(".offline:not(:empty)").waitFor()
   await anna.getByRole("button", { name: "Add a colour" }).click()
+  // More edits than the server reads in a second: every pixel, twice
+  await anna.evaluate(([w, h]) => {
+    const board = document.querySelector<HTMLElement>(".board")!, press = (key: string) => board.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }))
+    for (const colour of ["2", "3"]) {
+      press(colour)
+      for (let i = 0; i < 65; i++) { press("ArrowLeft"); press("ArrowUp") }
+      for (let y = 0; y < h!; y++, press("ArrowDown")) for (let x = 0; x < w!; x++) { press(" "); if (x < w! - 1) press(y % 2 ? "ArrowLeft" : "ArrowRight") }
+    }
+  }, size)
   server = await serve()
   await until("offline change arrives", async () => { try { return (await call("get_mini")).colors.length === 7 } catch { return false } })
+  await until("all offline pixels arrive", async () => (await call("get_mini")).rows.every((r: string) => r === third.repeat(size[0]!)))
   assert.equal((await call("get_mini")).name, "Ghost")
   step("a server restart keeps the drawing, and offline edits arrive afterwards")
 
@@ -138,6 +174,72 @@ try {
   assert.equal((await fetch(made.file)).headers.get("content-type"), "model/3mf")
   assert.equal((await call("see_picture")).mimeType, "image/png")
   step("the 3MF downloads for people and agents")
+
+  await anna.route("**/mini.3mf*", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"The server is very busy. Try again in a minute."}' }))
+  await anna.getByRole("button", { name: "Download 3MF" }).click()
+  await anna.getByRole("button", { name: /Bambu Studio/ }).click()
+  await until("the page says why there is no file", async () => /very busy/.test((await anna.locator("[role=status]").allTextContents()).join(" ")))
+  await anna.unroute("**/mini.3mf*")
+  step("a refused download is not called downloaded")
+
+  // What people are told when something is in the way
+  const told = (p: Page, text: RegExp) => until(`the page says ${text}`, async () => text.test((await p.locator("[role=status]").allTextContents()).join(" ")))
+  const block = join(data, mini + ".json.tmp")
+  await mkdir(block)
+  await anna.getByRole("button", { name: "Undo my last change" }).click()
+  await told(anna, /Not saved/)
+  await shot(anna, "not-saved")
+  await rm(block, { recursive: true })
+  await until("the message goes away", async () => (await anna.locator(".offline").textContent()) === "")
+  const guests: WebSocket[] = []
+  for (let i = 0; i < 48; i++) guests.push(new WebSocket(`ws://localhost:${PORT}/live/${mini}`))
+  await until("the mini is full", async () => guests.every((g) => g.readyState === g.OPEN))
+  const late = await open()
+  await late.goto(link)
+  await told(late, /This mini is full/)
+  await shot(late, "full-room")
+  guests[0]!.close()
+  await late.locator(".board").waitFor({ timeout: 15_000 })
+  for (const g of guests) g.close()
+  step("the drawing page says when a mini is full or not saved, and goes on by itself")
+
+  const home = await open(), start = async () => { await home.goto(URL_); await home.getByRole("button", { name: "Start with an empty canvas" }).click() }
+  for (let i = 0; i < 30; i++) await fetch(URL_ + "/api/minis", { method: "POST" })
+  await start()
+  await told(home, /Too many new minis from your address/)
+  await shot(home, "home-rate-limit")
+  await home.route("**/api/minis", (r) => r.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }))
+  await start()
+  await told(home, /The server has a problem/)
+  await shot(home, "home-server-problem")
+  await home.unroute("**/api/minis")
+  await home.route("**/api/minis", (r) => r.abort())
+  await start()
+  await told(home, /Check your connection/)
+  await shot(home, "home-no-connection")
+  await home.unroute("**/api/minis")
+  server.kill("SIGTERM")
+  await new Promise((r) => server.once("exit", r))
+  // Drawn while offline, and then there is no place on the server
+  await anna.locator(".board").press(" ")
+  server = await serve({ MAX_CONNECTIONS: "1" })
+  const only = new WebSocket(`ws://localhost:${PORT}/live/${mini}`)
+  await told(anna, /The server is full.*Your latest changes are only in this page/)
+  await anna.setViewportSize({ width: 320, height: 640 })
+  const fits = () => anna.evaluate(() => { const f = document.querySelector(".foot")!.getBoundingClientRect(), t = document.querySelector(".offline")!.getBoundingClientRect(); return t.top >= f.top && t.bottom <= f.bottom })
+  assert.ok(await fits(), "the message is not cut off")
+  await shot(anna, "full-with-unsent-changes")
+  await anna.setViewportSize({ width: 1440, height: 900 })
+  only.close()
+  server.kill("SIGTERM")
+  await new Promise((r) => server.once("exit", r))
+  server = await serve({ MAX_STORAGE_MB: "0.001" })
+  await start()
+  await told(home, /no space for new minis/)
+  await shot(home, "home-storage-full")
+  await until("everyone is back", async () => (await anna.locator(".offline").textContent()) === "")
+  assert.equal((await call("get_mini")).name, "Ghost")
+  step("the start page gives the real reason when a mini cannot be created")
 
   await assert.rejects(call("get_mini", { mini: "nope" }), /No mini found/)
   await assert.rejects(call("draw_rows", { rows: ["x".repeat(65)] }), /at most 64/)
@@ -160,5 +262,7 @@ try {
 } finally {
   await browser.close()
   server.kill()
+  await new Promise((r) => (server.exitCode ?? server.signalCode) === null ? server.once("exit", r) : r(0))
+  await rm(data, { recursive: true, force: true })
 }
 process.exit(0)

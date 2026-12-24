@@ -69,8 +69,11 @@ const num = (v: unknown, lo: number, hi: number, what: string) =>
   typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : bad(`${what} must be a number from ${lo} to ${hi}.`)
 const int = (v: unknown, lo: number, hi: number, what: string) =>
   Number.isInteger(num(v, lo, hi, what)) ? (v as number) : bad(`${what} must be a whole number.`)
+/** At most `most` characters, none cut in half, and none that turn the text around them. */
+export const shorten = (v: string, most: number) =>
+  v.slice(0, 1000).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, most).replace(/[\ud800-\udbff]$/, "")
 const text = (v: unknown, what: string) =>
-  typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 60) : bad(`${what} must be text.`)
+  typeof v === "string" ? shorten(v, 60) : bad(`${what} must be text.`)
 const oneOf = <T extends string>(v: unknown, all: readonly T[], what: string): T =>
   all.includes(v as T) ? (v as T) : bad(`${what} must be one of: ${all.join(", ")}.`)
 
@@ -103,11 +106,96 @@ const cleanPrint = (p: Print): Print => {
     coreHex: p.coreHex === "auto" ? "auto" : hexColour(p.coreHex, "Plate colour"),
   }
 }
+const MOST_PIXELS = MAX_SIDE * MAX_SIDE * 2
+const isKey = (v: unknown): v is string => typeof v === "string" && (v === EMPTY || /^[A-Za-z0-9]$/.test(v))
+const onCanvas = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < MAX_SIDE
+
+/** Edits from outside, rebuilt from the fields we know, so nothing else is stored or passed on. */
+export function cleanOps(ops: unknown): Op[] {
+  if (!Array.isArray(ops)) return bad("Edits must be a list.")
+  if (ops.length > 200) bad("Too many edits at once.")
+  return ops.map((op): Op => {
+    switch (op?.t) {
+      case "px": {
+        if (!Array.isArray(op.cells) || op.cells.length > MOST_PIXELS) bad("Too many pixels in one edit.")
+        const cells: Px[] = []
+        for (const c of op.cells) {
+          if (!Array.isArray(c)) bad("A pixel must be [x, y, key].")
+          const [x, y, key, onlyIf] = c
+          // apply() would skip these: skip, don't fail.
+          if (!onCanvas(x) || !onCanvas(y) || !isKey(key) || (onlyIf != null && !isKey(onlyIf))) continue
+          cells.push(onlyIf == null ? [x, y, key] : [x, y, key, onlyIf])
+        }
+        return { t: "px", cells }
+      }
+      case "swatch": {
+        const s = op.swatch
+        return { t: "swatch", swatch: { key: colourKey(s?.key), name: text(s.name, "Colour name"), hex: hexColour(s.hex), height: num(s.height, 0, 6, "Colour height (mm)") } }
+      }
+      case "unswatch": return { t: "unswatch", key: colourKey(op.key) }
+      case "size": return {
+        t: "size", w: int(op.w, MIN_SIDE, MAX_SIDE, "Width"), h: int(op.h, MIN_SIDE, MAX_SIDE, "Height"),
+        ox: int(op.ox, -MAX_SIDE, MAX_SIDE, "Offset"), oy: int(op.oy, -MAX_SIDE, MAX_SIDE, "Offset"),
+      }
+      case "print": {
+        const patch: Record<string, unknown> = {}
+        for (const k of Object.keys(DEFAULT_PRINT)) {
+          const v = op.patch != null && Object.hasOwn(op.patch, k) ? op.patch[k] : undefined
+          if (v === undefined) continue
+          // apply() checks the ranges and choices. Colours are the only values it would tidy up first.
+          patch[k] = (k === "baseHex" || k === "coreHex") && v !== "auto" ? hexColour(v) : typeof v === "string" ? v.slice(0, 20) : num(v, -1e3, 1e3, "A print setting")
+        }
+        return { t: "print", patch: patch as Partial<Print> }
+      }
+      case "name": return { t: "name", name: text(op.name, "Name") }
+      default: return bad("Unknown edit.")
+    }
+  })
+}
+
+// ---- a mini as a file ----
+
+const FORMAT = "gridlings-mini", VERSION = 1
+/** In bytes. A full one takes about 8 KB, or twice that when nicely indented. */
+export const LARGEST_FILE = 64 * 1024
+
+/** Without history, names of people or anything else about the mini. */
+export const toFile = (d: Doc) => JSON.stringify({ format: FORMAT, version: VERSION, mini: cleanDoc(d) }, null, 1) + "\n"
+
+/** The drawing from a file, checked from top to bottom. */
+export function fromFile(f: any): Doc {
+  if (f?.format !== FORMAT || typeof f.version !== "number") return bad("This is not a Gridlings file. Choose one that was saved with “Save as file”.")
+  if (f.version > VERSION) bad("This file was made by a newer version of Gridlings, which this site does not know yet.")
+  if (f.version !== VERSION) bad("This file has a version that never existed. It may be damaged.")
+  try { return cleanDoc(f.mini) } catch (e) { throw e instanceof BadEdit ? new BadEdit(`This file is damaged. ${e.message}`) : e }
+}
+
+/**
+ * A whole drawing from outside, rebuilt from the fields we know. It stays as it is, or is refused:
+ * edits would round heights to whole layers, but opening a file must not change it.
+ */
+export function cleanDoc(d: any): Doc {
+  if (!d || typeof d !== "object") return bad("There is no drawing in it.")
+  const w = int(d.w, MIN_SIDE, MAX_SIDE, "Width"), h = int(d.h, MIN_SIDE, MAX_SIDE, "Height")
+  if (!d.print || typeof d.print !== "object") bad("The print settings are missing.")
+  const print = cleanPrint({ ...d.print, core: Math.max(0.4, Math.min(d.print.core, 6)) }), { layer } = print
+  /** Rounding to layers, also several times, may have gone a little past what can be entered. */
+  const exact = (v: unknown, lo: number, what: string) => num(v, lo, 6.5, what)
+  print.core = exact(d.print.core, Math.min(0.4, snap(0.4, layer)), "Plate thickness (mm)")
+  if (!Array.isArray(d.palette) || d.palette.length > MAX_COLOURS) bad(`The colours must be a list of at most ${MAX_COLOURS}.`)
+  const palette = (d.palette as any[]).map((s): Swatch => ({ ...cleanSwatch({ ...s, height: 1 }, layer), height: exact(s?.height, layer / 2, "Colour height (mm)") }))
+  const keys = new Set(palette.map((s) => s.key))
+  if (keys.size < palette.length) bad("Two colours have the same key.")
+  if (typeof d.cells !== "string" || d.cells.length !== w * h) return bad("The number of pixels does not match the size.")
+  for (const c of d.cells) if (c !== EMPTY && !keys.has(c)) bad("A pixel has a colour that is not in the list.")
+  return { name: text(d.name, "Name") || "Untitled mini", w, h, cells: d.cells, palette, print }
+}
+
 /** Applies one edit. Returns the new drawing and the edits that undo it. */
 export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
   switch (op?.t) {
     case "px": {
-      if (!Array.isArray(op.cells) || op.cells.length > MAX_SIDE * MAX_SIDE * 2) bad("Too many pixels in one edit.")
+      if (!Array.isArray(op.cells) || op.cells.length > MOST_PIXELS) bad("Too many pixels in one edit.")
       const cells = [...d.cells], back: Px[] = []
       for (const c of op.cells) {
         if (!Array.isArray(c)) bad("A pixel must be [x, y, key].")
@@ -160,7 +248,7 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
     case "print": {
       const patch = op.patch ?? {}, print = cleanPrint({ ...d.print, ...patch })
       const undo = Object.fromEntries(Object.keys(patch).filter((k) => k in d.print).map((k) => [k, d.print[k as keyof Print]]))
-      const palette = print.layer === d.print.layer ? d.palette : d.palette.map((s) => ({ ...s, height: snap(s.height, print.layer) }))
+      const palette = print.layer === d.print.layer ? d.palette : d.palette.map((s) => ({ ...s, height: snap(Math.min(6, s.height), print.layer) }))
       if (JSON.stringify(print) === JSON.stringify(cleanPrint(d.print))) return { doc: d, inverse: [] }
       // A new layer height rounds the colour heights, so undo has to bring those back too.
       const heights = d.palette.filter((s, i) => s.height !== palette[i]!.height).map((swatch): Op => ({ t: "swatch", swatch }))
@@ -202,29 +290,34 @@ export function line(x0: number, y0: number, x1: number, y1: number): Pt[] {
   }
 }
 
-export function rect(x0: number, y0: number, x1: number, y1: number, filled: boolean): Pt[] {
+/** `clip`: the size of the canvas, to skip everything outside it. The pixels on it are the same. */
+export function rect(x0: number, y0: number, x1: number, y1: number, filled: boolean, clip = { w: Infinity, h: Infinity }): Pt[] {
   const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)], out: Pt[] = []
-  for (let y = t; y <= b; y++) for (let x = l; x <= r; x++)
+  const from = clip.w < Infinity ? 0 : -Infinity
+  for (let y = Math.max(t, from); y <= Math.min(b, clip.h - 1); y++) for (let x = Math.max(l, from); x <= Math.min(r, clip.w - 1); x++)
     if (filled || x === l || x === r || y === t || y === b) out.push([x, y])
   return out
 }
 
-export function ellipse(x0: number, y0: number, x1: number, y1: number, filled: boolean): Pt[] {
+export function ellipse(x0: number, y0: number, x1: number, y1: number, filled: boolean, clip?: { w: number; h: number }): Pt[] {
   const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
   const cx = (l + r) / 2, cy = (t + b) / 2, rx = (r - l + 1) / 2, ry = (b - t + 1) / 2
   const inside = (x: number, y: number) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1
-  return rect(l, t, r, b, true).filter(([x, y]) => inside(x, y) &&
+  return rect(l, t, r, b, true, clip).filter(([x, y]) => inside(x, y) &&
     (filled || !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1))))
 }
 
-export function flood(d: Doc, x: number, y: number): Pt[] {
+export function flood(d: { w: number; h: number; cells: ArrayLike<string> }, x: number, y: number): Pt[] {
   if (x < 0 || y < 0 || x >= d.w || y >= d.h) return []
-  const from = at(d, x, y), seen = new Set<number>([y * d.w + x]), queue: Pt[] = [[x, y]]
-  for (const [a, b] of queue) for (const [nx, ny] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]] as Pt[]) {
-    if (nx < 0 || ny < 0 || nx >= d.w || ny >= d.h || seen.has(ny * d.w + nx) || at(d, nx, ny) !== from) continue
-    seen.add(ny * d.w + nx)
+  const from = d.cells[y * d.w + x], seen = new Uint8Array(d.w * d.h), queue: Pt[] = [[x, y]]
+  const visit = (nx: number, ny: number) => {
+    const i = ny * d.w + nx
+    if (nx < 0 || ny < 0 || nx >= d.w || ny >= d.h || seen[i] || d.cells[i] !== from) return
+    seen[i] = 1
     queue.push([nx, ny])
   }
+  seen[y * d.w + x] = 1
+  for (const [a, b] of queue) { visit(a + 1, b); visit(a - 1, b); visit(a, b + 1); visit(a, b - 1) }
   return queue
 }
 

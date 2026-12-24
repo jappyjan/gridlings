@@ -9,16 +9,180 @@ Each colour has its own height, so the drawing becomes a relief figure that plug
     pnpm build
     pnpm start            # http://127.0.0.1:4747
 
-`PORT`, `HOST`, `DATA_DIR` (default `./data`) and `PUBLIC_URL` can be set in the environment.
 WebMCP needs https or localhost.
 
 ## Host
 
 The `Dockerfile` builds everything. Keep `/data` on a volume, set `PUBLIC_URL`, and run only one
-copy at a time: open drawings live in memory. Behind a reverse proxy set `TRUST_PROXY=1`, so limits
-count per visitor (`server/limits.ts`). `/healthz` answers when the server is up.
+copy at a time: open drawings live in memory, and two copies would overwrite each other's work. In
+Coolify that means **leaving "Consistent container names" on**. `/healthz` answers when the server is up.
 
-There are no accounts: whoever has the link of a mini can draw on it.
+Whoever has the link of a mini can draw on it. Nobody needs an account. Accounts exist only to keep
+minis for longer than a day, and only if you [set them up](#accounts-and-how-long-minis-stay).
+
+Give it 1 GB of memory. At worst it needs six times `MAX_STORAGE_MB` on disk: the data, two snapshots
+while one replaces the other, and up to three archives (which are compressed, so usually far smaller).
+
+### Settings
+
+| Variable | Default | |
+|---|---|---|
+| `PORT`, `HOST` | `4747`, `127.0.0.1` | `3000` and `0.0.0.0` in the container |
+| `DATA_DIR` | `./data` | `/data` in the container |
+| `PUBLIC_URL` | from the request | address of the site, for links |
+| `TRUST_PROXY` | off | who the visitor is, see below |
+| `CLOUDFLARE_ONLY` | off | `1` refuses requests that did not come through Cloudflare. Needs `TRUST_PROXY=cloudflare`, or everyone behind a proxy may be refused |
+| `CLOUDFLARE_IPS` | built in | Cloudflare's address ranges, separated by spaces or commas |
+| `MAX_STORAGE_MB` | `2048` | everything in `DATA_DIR`, in 4 KB blocks. Above it nobody can start a new mini; existing ones keep working with less history |
+| `MAX_CONNECTIONS` | `1000` | open pages |
+| `MAX_ROOMS` | `500` | minis in memory |
+| `MAX_WAITING` | `200` | agents waiting for a change |
+| `MAX_HISTORY_MB` | `128` | history of all minis in memory. Above it, minis nobody has open leave the memory first; then the longest histories lose their oldest changes |
+| `MAX_UNSENT_MB` | `128` | data that slow clients have not picked up yet |
+| `BACKUP_DIR` | `/backup` | where `server/backup.ts` puts its snapshot |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | | sign-in with GitHub, see [accounts](#accounts-and-how-long-minis-stay) |
+| `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `OPERATOR_CONTACT` | | who runs the site, for `/privacy` and `/imprint`. `\n` starts a new line in the address |
+| `ANONYMOUS_HOURS` | `24` | a mini nobody keeps is removed so long after its last change |
+| `FREE_MINIS` | `20` | minis per account |
+| `FREE_DAYS` | `90` | a kept mini can be changed for so long, |
+| `LOCKED_DAYS` | `30` | then only be looked at and saved for so long. After that it is deleted |
+| `BACKUP_DAYS` | `14` | how long your backups are kept. The privacy page says so |
+
+The defaults fit into 1 GB together. The limits per mini and per visitor are in `server/limits.ts`.
+
+`TRUST_PROXY` decides which address limits count by:
+
+- **not set, or `0`:** the address that connects. Right without a proxy.
+- **`1`:** the last entry of `X-Forwarded-For`. Right behind one proxy, such as Coolify's Traefik.
+- **`cloudflare`:** the same, but if that entry is one of Cloudflare's addresses, the visitor is in
+  `CF-Connecting-IP`. Right behind Traefik with and without Cloudflare in front. The proxy must drop
+  an `X-Forwarded-For` sent by visitors, as Traefik does unless told otherwise.
+
+Too many requests get an answer that names the address: check there that it is your own.
+
+### What the server cannot do itself
+
+It limits what one visitor can use up. Large floods of traffic from many addresses have to be stopped
+before they arrive: see [Cloudflare's free plan in front of it](docs/cloudflare.md). The host has to
+provide disk space and updates.
+
+## Accounts, and how long minis stay
+
+**Off until you set all of these:** `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `PUBLIC_URL` (with https), `OPERATOR_NAME`,
+`OPERATOR_ADDRESS` and `OPERATOR_CONTACT`. If one is missing, nobody can sign in, no mini is ever removed,
+and the log says at the start which one it is.
+
+### Set up
+
+1. Make a backup and check that it is complete.
+2. On GitHub: **Settings > Developer settings > OAuth Apps > New OAuth app**. Homepage is `PUBLIC_URL`, the
+   **authorization callback URL** is `<PUBLIC_URL>/auth/github/callback`. Create a client secret.
+3. Read the privacy notice and the imprint in `web/legal.ts`. The texts are drafts, not legal advice. Make them fit your site.
+   `/imprint` shows your details as soon as the three `OPERATOR_` variables are set. `/privacy` leaves out everything about
+   accounts until they are on. To read it as a whole before that, start the app on your computer with `node test/github.ts`, see
+   the end of this page.
+4. Set all six variables and start again. **From this moment removal is on:** minis from before
+   stay for 24 hours, unless somebody changes them or puts them into their gallery. Whoever has the link of such a
+   mini can do that. The log says how many there are.
+
+### Rules
+
+- **Nobody keeps it:** removed 24 hours after the last change. Looking at it does not count, but while it is open
+  it stays. Only the browser that started it can put it into a gallery. An agent gets a separate
+  `keep_link` for this from `create_mini`, to hand to its person and nobody else.
+- **In a gallery:** everybody with the link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
+  An account holds 20 minis. The owner can rename, save and delete them there, and delete the account.
+- **After any start, and after the database was away, nothing is removed for one hour.**
+- A mini made while the database does not work gets its 24 hours once it works again. If the server is restarted before that, nothing is known about the mini, and it stays.
+
+Of a person, the server stores a random account ID, the number of the GitHub account, when it was created,
+its plan and its sign-ins. No name, email address or GitHub token.
+
+### Lift the limits for an account
+
+People find their account ID on `/account`. In a terminal of the container:
+
+    node server/plan.ts u-abcdefghjk             # show
+    node server/plan.ts u-abcdefghjk unlimited   # any number of minis, for as long as they like
+    node server/plan.ts u-abcdefghjk free        # back to the limits, with 30 days to save what is over
+
+It works while the server runs.
+
+### Files
+
+*Save as file* gives a `.gridlings.json` with the drawing, its colours and print settings, without its history. *Open a file* on the
+start page makes a new mini from it. Neither needs an account. The gallery can save everything as one ZIP.
+
+### The database
+
+In `DATA_DIR`, next to the drawings:
+
+| | |
+|---|---|
+| `gridlings.db` (and `-wal`, `-shm`) | accounts, sign-ins, who owns what |
+| `gridlings.db.expected` | says that there must be a database. Delete it only to start over without any accounts |
+| `gridlings.db.before-upgrade` | a copy made before an update changed the database |
+| `<mini>.owned` | this mini belongs to somebody. It is never removed as one nobody keeps |
+
+If the database is missing, damaged or from a newer version, the server does not replace it. Drawing goes on, but nobody can
+sign in, and nothing is removed or locked. The log gives the reason. Restore a backup, or start the newer version again.
+
+## Back up
+
+`node server/backup.ts` copies `DATA_DIR` to `/backup/latest` while the server runs: minis, and SQLite
+databases with SQLite's own backup. A new snapshot replaces the last one only when it is complete. If
+anything goes wrong, also if the database of the accounts is missing or damaged, it keeps the last one, says why and
+exits with an error. Coolify then uploads the volume.
+
+Set up once in Coolify, in the application:
+
+1. **Configuration > Persistent Storage > Add > Volume Mount**, destination path `/backup`. Redeploy.
+2. **Scheduled Tasks > Add:** command `node server/backup.ts`, frequency `0 2 * * *`, timeout `3600`. Run it
+   once and look for "Snapshot complete".
+3. **Backups > Storage backups > Add:** the volume at `/backup`, frequency `0 3 * * *`. Under **S3**, choose the
+   storage and enable it. Under **Retention**, keep 2 backups locally and 14 on S3. Leave **Archive behavior** on
+   "Keep containers running": the snapshot does not change meanwhile.
+4. **Notifications:** turn on failed scheduled tasks and failed backups, and send a test. Without this nobody
+   notices when backups stop. Coolify skips the task without a message while the application is not
+   running, and [turns a task off](https://coolify.io/docs/core/notifications/events) that failed ten times in a row over more
+   than a day. Turn it on again once the cause is gone.
+
+Snapshots do not count towards `MAX_STORAGE_MB`.
+
+### Restore
+
+Coolify has no button for it. Try this once before you need it.
+
+1. In Coolify, download the archive from the backup's list (or take it from the S3 storage) and stop the application.
+2. Copy the archive to the server as `backup.tar.gz`, into an empty folder with enough space, and go there.
+3. Find the name of the volume mounted at `/data` with `docker volume ls`, then run:
+
+   ```sh
+   VOLUME=name-of-the-data-volume
+   docker run --rm -v "$VOLUME":/data -v "$PWD":/work alpine sh -euc '
+     test ! -e /work/data-before-restore.tar.gz || { echo "data-before-restore.tar.gz is already here. Move it away first."; exit 1; }
+     mkdir /tmp/r && tar -xzf /work/backup.tar.gz -C /tmp/r
+     found=$(find /tmp/r -path "*/latest/snapshot.json")
+     test -n "$found" || { echo "This archive holds no snapshot. Nothing was changed."; exit 1; }
+     snapshot=$(dirname "$found")
+     test -d "$snapshot/data"
+     tar -czf /work/data-before-restore.tar.gz -C /data .
+     find /data -mindepth 1 -delete
+     cp -a "$snapshot/data/." /data/ && chown -R 1000:1000 /data
+     cat "$snapshot/snapshot.json"'
+   ```
+
+   It keeps the present data in `data-before-restore.tar.gz`, puts the snapshot in its place and shows when it was made.
+4. Start the application, open a mini you know and draw a pixel.
+
+What was deleted since the backup is back, too:
+
+- **Delete again the accounts that people deleted since then.** Keep a note of requests to delete that reach you.
+- Minis nobody keeps have mostly run out by now. They are removed one hour after the start. To
+  save one, change it or put it into a gallery within that hour.
+- A backup from before accounts were set up holds no database. Minis then get their 24 hours again.
+
+The tests run this script with an archive of a snapshot. Coolify's own upload and download are not part of them.
 
 ## Agents
 
@@ -49,8 +213,16 @@ Both use the same tools from `shared/tools.ts`.
 | `shared/grip.ts` | the spring fingers in the base that hold the figure |
 | `shared/threemf.ts` | the 3MF file |
 | `shared/tools.ts` | what agents can do |
-| `server/` | rooms, WebSocket sync, MCP endpoint |
+| `server/` | rooms, WebSocket sync, MCP endpoint, backup |
+| `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
+| `server/accounts.ts`, `server/database.ts` | who owns what and how long it stays, and the file it is in |
+| `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
+| `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
+| `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
+| `web/legal.ts` | drafts of the privacy notice and the imprint |
 | `web/` | the page |
 
-    pnpm test             # drawing and geometry
-    pnpm test:browser     # two people and two agents in real browsers
+    pnpm test             # drawing, geometry, limits and backup; run `pnpm build` first
+    pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
+
+To try sign-in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.

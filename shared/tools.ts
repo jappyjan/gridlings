@@ -4,9 +4,9 @@ import {
   at, changedPixels, colourKey, ellipse, EMPTY, flood, hexColour, line, MAX_COLOURS, MAX_SIDE, MIN_SIDE,
   rect, rows, swatchOf, BadEdit, type Doc, type Op, type Print, type Pt, type Px,
 } from "./doc.ts"
-import { report, coreColour } from "./solid.ts"
+import { report, coreColour, type Report } from "./solid.ts"
 import { ORCA_PRINTERS } from "./threemf.ts"
-import type { Entry, Person } from "./protocol.ts"
+import { lockedText, type Entry, type Life, type Person } from "./protocol.ts"
 
 export type Workspace = {
   doc(): Doc
@@ -21,9 +21,15 @@ export type Workspace = {
   undo(): Promise<string | null>
   /** Resolves after the next change by someone else, or after the time is up. */
   waitForOthers(sinceRev: number, ms: number, signal?: AbortSignal): Promise<boolean>
+  /** The printability check, where it is worked out elsewhere or remembered. */
+  report?(d: Doc): Promise<Report>
+  /** How long the mini stays, if there is anything to say about it */
+  life?(): Life | null | undefined
+  /** Something is wrong that the agent should know, for example that the server cannot save. */
+  warning?(): string | undefined
 }
 
-type Schema = Record<string, unknown>
+export type Schema = Record<string, unknown>
 export type Tool = {
   name: string
   title: string
@@ -38,6 +44,46 @@ const N = (description: string, extra: Schema = {}): Schema => ({ type: "number"
 const I = (description: string, extra: Schema = {}): Schema => ({ type: "integer", description, ...extra })
 const B = (description: string): Schema => ({ type: "boolean", description })
 
+/** Names are cut to what fits; far longer ones are a mistake. */
+const NAME = { maxLength: 200 }
+/** Shapes may start outside the canvas, but not endlessly far away. */
+const REACH = { minimum: -2 * MAX_SIDE, maximum: 2 * MAX_SIDE }
+
+/**
+ * Checks what an agent sent against the schema it was given, before any work is done.
+ * Knows the keywords used in this project. Unknown properties are ignored.
+ */
+export function check(s: Schema, v: any, path = ""): void {
+  const at = path || "The input", bad = (m: string): never => { throw new BadEdit(`${at} ${m}.`) }
+  const lo = s.minimum as number | undefined, hi = s.maximum as number | undefined, most = s.maxLength as number | undefined
+  switch (s.type) {
+    case "string":
+      if (typeof v !== "string") bad("must be text")
+      if (most != null && v.length > most) bad(`can have at most ${most} characters`)
+      if (s.enum && !(s.enum as string[]).includes(v)) bad(`must be one of: ${(s.enum as string[]).join(", ")}`)
+      if (s.pattern && !new RegExp(s.pattern as string).test(v)) bad(`is not valid. ${s.description}`.replace(/\.$/, ""))
+      return
+    case "boolean":
+      if (typeof v !== "boolean") bad("must be true or false")
+      return
+    case "integer": case "number":
+      if (typeof v !== "number" || !Number.isFinite(v) || (s.type === "integer" && !Number.isInteger(v)) || (lo != null && v < lo) || (hi != null && v > hi))
+        bad(`must be a ${s.type === "integer" ? "whole " : ""}number${lo != null && hi != null ? ` from ${lo} to ${hi}` : lo != null ? ` of at least ${lo}` : ""}`)
+      return
+    case "array":
+      if (!Array.isArray(v)) return bad("must be a list")
+      if (v.length > (s.maxItems as number)) bad(`can have at most ${s.maxItems} items`)
+      if (v.length < ((s.minItems as number) ?? 0)) bad("must not be empty")
+      v.forEach((x, i) => check(s.items as Schema, x, `${path}[${i}]`))
+      return
+    case "object":
+      if (typeof v !== "object" || !v || Array.isArray(v)) return bad("must be an object")
+      for (const k of (s.required as string[]) ?? []) if (!Object.hasOwn(v, k) || v[k] == null) throw new BadEdit(`${path ? path + "." : ""}${k} is missing.`)
+      // Some agents send null for what they leave out.
+      for (const [k, p] of Object.entries(s.properties as Record<string, Schema>)) if (Object.hasOwn(v, k) && v[k] != null) check(p, v[k], path ? `${path}.${k}` : k)
+  }
+}
+
 const COLOURS: Schema = {
   type: "array", maxItems: MAX_COLOURS,
   description: "Colours to add or change. New colours need key and hex.",
@@ -45,8 +91,8 @@ const COLOURS: Schema = {
     type: "object", required: ["key"], additionalProperties: false,
     properties: {
       key: S("One letter or digit. This character stands for the colour in the pixel rows.", { pattern: "^[A-Za-z0-9]$" }),
-      name: S("Short name, for example: Steel"),
-      hex: S("Filament colour, for example #9aa5b1. Two keys may share a hex to give one filament two heights."),
+      name: S("Short name, for example: Steel", NAME),
+      hex: S("Filament colour, for example #9aa5b1. Two keys may share a hex to give one filament two heights.", { maxLength: 20 }),
       height_mm: N("How far this colour stands out from the plate, in mm. Typical: outline 0.4, body 0.8, details 1.2.", { minimum: 0.2, maximum: 6 }),
     },
   },
@@ -54,7 +100,6 @@ const COLOURS: Schema = {
 
 function colourOps(d: Doc, list: any): Op[] {
   if (list == null) return []
-  if (!Array.isArray(list)) throw new BadEdit("colors must be a list.")
   return list.map((c: any): Op => {
     const key = colourKey(c?.key), old = swatchOf(d, key)
     if (!old && c.hex == null) throw new BadEdit(`Colour "${key}" is new, so it needs a hex value.`)
@@ -73,17 +118,38 @@ const needKey = (d: Doc, ops: Op[], key: unknown): string => {
   return k
 }
 
-export function state(w: Workspace): Record<string, unknown> {
-  const d = w.doc(), r = report(d)
+const UNCHECKED = "The printability check is not available right now. The drawing is up to date, so do not repeat a change. Call get_mini later for the check."
+const reportOf = async (w: Workspace, d: Doc) => (w.report ? w.report(d) : report(d))
+
+/** How long the mini stays, for an agent to pass on. */
+export function staying(w: Workspace): Record<string, unknown> {
+  const life = w.life?.()
+  if (!life) return {}
+  const until = life.until ? new Date(life.until).toISOString() : undefined
+  if (life.state === "locked") return { staying: { status: "locked", deleted_after: until, note: lockedText(life) } }
+  if (life.state === "kept") return { staying: { status: "kept", note: "Somebody keeps this mini in their gallery." } }
+  return { staying: {
+    status: "anonymous", ...(until && { removed_after: until }),
+    note: "Nobody keeps this mini yet. It is removed some time after its last change; every change moves the date. "
+      + (life.open ? "Anyone who opens it can keep it: press Keep this mini on its page and sign in." : "Only the person who started it can keep it: on its page with Keep this mini, or by opening keep_link if an agent started it with create_mini.")
+      + " Anyone can save it as a file there.",
+  } }
+}
+
+export async function state(w: Workspace): Promise<Record<string, unknown>> {
+  const d = w.doc(), rev = w.rev()
+  // By now a change has been made. Without the check it must not look as if it had failed.
+  const r = await reportOf(w, d).catch(() => null), warning = [w.warning?.(), r ? "" : UNCHECKED].filter(Boolean).join(" ")
   return {
-    name: d.name, rev: w.rev(), width: d.w, height: d.h,
+    ...(warning && { warning }),
+    name: d.name, rev, width: d.w, height: d.h,
     rows: rows(d),
     colors: d.palette.map((s) => ({ key: s.key, name: s.name, hex: s.hex, height_mm: s.height, pixels: d.cells.split(s.key).length - 1 })),
     print: {
       pixel_mm: d.print.pixel, plate_mm: d.print.core, layer_mm: d.print.layer, back: d.print.back, fit_gap_mm: d.print.gap, stand: d.print.stand,
       base_diameter_mm: d.print.baseDiameter, plate_color: coreColour(d),
     },
-    check: {
+    check: r && {
       finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, grams: r.grams,
       problems: r.problems, notes: r.notes, ...(r.loose.length ? { loose_pixels: r.loose.slice(0, 40) } : {}),
     },
@@ -93,10 +159,10 @@ export function state(w: Workspace): Record<string, unknown> {
 export const TOOLS: Tool[] = [
   {
     name: "get_mini", title: "Look at the mini", readOnly: true,
-    description: "Read the drawing: pixel rows as text ('.' is empty, any other character is a colour key; first row is the top), colours with their heights, print settings, printability check, and who else is here. Call this first, and again before editing if others are drawing.",
+    description: "Read the drawing: pixel rows as text ('.' is empty, any other character is a colour key; first row is the top), colours with their heights, print settings, printability check, how long it stays, and who else is here. Call this first, and again before editing if others are drawing.",
     input: { properties: {} },
     run: async (w) => ({
-      ...state(w), link: w.link(),
+      ...(await state(w)), link: w.link(), ...staying(w),
       people: w.people().map((p) => ({ name: p.name, kind: p.kind })),
       recent_changes: w.entries().filter((e) => !e.undone).slice(-8).map((e) => `${e.by.name}: ${e.label}`),
     }),
@@ -114,18 +180,16 @@ export const TOOLS: Tool[] = [
         mirror: B("Rows are the left half; the right half is added as a mirror image."),
         keep_empty: B("'.' leaves the pixel underneath as it is instead of erasing it."),
         clear_first: B("Start over: erase everything and fit the canvas to these rows."),
-        name: S("New name for the mini."),
+        name: S("New name for the mini.", NAME),
       },
     },
     async run(w, i) {
       const d = w.doc(), ops = colourOps(d, i.colors)
-      if (!Array.isArray(i.rows) || !i.rows.length || i.rows.some((r: unknown) => typeof r !== "string")) throw new BadEdit("rows must be a list of strings.")
       let art: string[] = i.rows.map((r: string) => r.replaceAll(" ", EMPTY))
-      const half = Math.max(...art.map((r) => r.length))
+      const half = Math.max(...art.map((r) => r.length)), x0 = i.x ?? 0, y0 = i.y ?? 0, w1 = x0 + half * (i.mirror ? 2 : 1), h1 = y0 + art.length
+      if (w1 > MAX_SIDE || h1 > MAX_SIDE) throw new BadEdit(`That reaches ${w1} x ${h1} pixels. The canvas can be at most ${MAX_SIDE} x ${MAX_SIDE}.`)
       art = art.map((r) => r.padEnd(half, EMPTY))
       if (i.mirror) art = art.map((r) => r + [...r].reverse().join(""))
-      const x0 = i.x ?? 0, y0 = i.y ?? 0, w1 = x0 + art[0]!.length, h1 = y0 + art.length
-      if (w1 > MAX_SIDE || h1 > MAX_SIDE) throw new BadEdit(`That reaches ${w1} x ${h1} pixels. The canvas can be at most ${MAX_SIDE} x ${MAX_SIDE}.`)
       const cells: Px[] = []
       if (i.clear_first) for (const [x, y] of rect(0, 0, d.w - 1, d.h - 1, true)) if (at(d, x, y) !== EMPTY) cells.push([x, y, EMPTY])
       if (cells.length) ops.push({ t: "px", cells: cells.splice(0) })
@@ -154,9 +218,9 @@ export const TOOLS: Tool[] = [
             type: "object", required: ["shape", "key", "x", "y"], additionalProperties: false,
             properties: {
               shape: S("What to draw. fill replaces the connected area at x, y.", { enum: ["pixel", "line", "rect", "ellipse", "fill"] }),
-              key: S("Colour key, or '.' to erase."),
-              x: I("Column, 0 is left"), y: I("Row, 0 is top"),
-              x2: I("Column of the opposite end or corner"), y2: I("Row of the opposite end or corner"),
+              key: S("Colour key, or '.' to erase.", { maxLength: 1 }),
+              x: I("Column, 0 is left", REACH), y: I("Row, 0 is top", REACH),
+              x2: I("Column of the opposite end or corner", REACH), y2: I("Row of the opposite end or corner", REACH),
               outline: B("Only the edge of a rect or ellipse."),
             },
           },
@@ -167,19 +231,17 @@ export const TOOLS: Tool[] = [
     },
     async run(w, i) {
       const d = w.doc(), ops = colourOps(d, i.colors)
-      if (!Array.isArray(i.shapes)) throw new BadEdit("shapes must be a list.")
-      let now = d.cells.split("")
+      const now = d.cells.split("")
       for (const s of i.shapes) {
         const key = needKey(d, ops, s.key), x2 = s.x2 ?? s.x, y2 = s.y2 ?? s.y
-        if (![s.x, s.y, x2, y2].every((v) => Number.isInteger(v) && Math.abs(v) <= 2 * MAX_SIDE)) throw new BadEdit("Shape positions must be whole numbers on the canvas.")
         const draw = (flip: (x: number) => number) => {
           const [a, b] = [flip(s.x), flip(x2)]
           const pts: Pt[] =
             s.shape === "pixel" ? [[a, s.y]] :
             s.shape === "line" ? line(a, s.y, b, y2) :
-            s.shape === "rect" ? rect(a, s.y, b, y2, !s.outline) :
-            s.shape === "ellipse" ? ellipse(a, s.y, b, y2, !s.outline) :
-            s.shape === "fill" ? flood({ ...d, cells: now.join("") }, a, s.y) : []
+            s.shape === "rect" ? rect(a, s.y, b, y2, !s.outline, d) :
+            s.shape === "ellipse" ? ellipse(a, s.y, b, y2, !s.outline, d) :
+            s.shape === "fill" ? flood({ w: d.w, h: d.h, cells: now }, a, s.y) : []
           for (const [x, y] of pts) if (x >= 0 && y >= 0 && x < d.w && y < d.h) now[y * d.w + x] = key
         }
         draw((x) => x)
@@ -194,7 +256,7 @@ export const TOOLS: Tool[] = [
   {
     name: "set_colors", title: "Change colours and heights",
     description: "Add, recolour or rename colours, set how far each one stands out, or remove colours. Changing a colour recolours every pixel that uses it. Heights make the 2.5D relief: put the outline low and details such as eyes, buckles or a blade edge high.",
-    input: { properties: { colors: COLOURS, remove: { type: "array", items: { type: "string" }, description: "Colour keys to remove. Their pixels become empty." } } },
+    input: { properties: { colors: COLOURS, remove: { type: "array", maxItems: 62, items: { type: "string", maxLength: 1 }, description: "Colour keys to remove. Their pixels become empty." } } },
     async run(w, i) {
       const ops = colourOps(w.doc(), i.colors)
       for (const k of i.remove ?? []) ops.push({ t: "unswatch", key: colourKey(k) })
@@ -208,7 +270,7 @@ export const TOOLS: Tool[] = [
     description: "Rename the mini, resize the canvas (the feet stay in place), or change how it is printed.",
     input: {
       properties: {
-        name: S("Name of the mini"),
+        name: S("Name of the mini", NAME),
         width: I("Canvas width in pixels", { minimum: MIN_SIDE, maximum: MAX_SIDE }),
         height: I("Canvas height in pixels", { minimum: MIN_SIDE, maximum: MAX_SIDE }),
         pixel_mm: N("Size of one pixel. 0.8 mm or more for a 0.4 mm nozzle.", { minimum: 0.4, maximum: 5 }),
@@ -218,8 +280,8 @@ export const TOOLS: Tool[] = [
         fit_gap_mm: N("Air on each side of the base tab, where spring fingers grip it. Larger if it does not fit, smaller if it is loose. Also eases (larger) or stiffens (smaller) the spring clips; the halves stay the same, so only clips and base need printing again.", { minimum: 0, maximum: 0.5 }),
         stand: S("base: a round base with a slot. none: just the flat figure, for magnets, badges or tools.", { enum: ["base", "none"] }),
         base_diameter_mm: N("Base diameter. 25.6 fits one square of a 1-inch grid.", { minimum: 15, maximum: 110 }),
-        base_color: S("Hex colour of the base, or auto to match the plate"),
-        plate_color: S("Hex colour of the plate, or auto for the darkest colour in use"),
+        base_color: S("Hex colour of the base, or auto to match the plate", { maxLength: 20 }),
+        plate_color: S("Hex colour of the plate, or auto for the darkest colour in use", { maxLength: 20 }),
       },
     },
     async run(w, i) {
@@ -247,7 +309,7 @@ export const TOOLS: Tool[] = [
     input: { properties: {} },
     async run(w) {
       const label = await w.undo()
-      return { undone: label ?? "You have no change left to undo.", ...state(w) }
+      return { undone: label ?? "You have no change left to undo.", ...(await state(w)) }
     },
   },
   {
@@ -255,11 +317,11 @@ export const TOOLS: Tool[] = [
     description: "Wait until someone else changes the drawing, then get the new state. Use it to take turns with people who are drawing live. Returns changed: false if nothing happened in time.",
     input: {
       required: ["since_rev"],
-      properties: { since_rev: I("The rev from your last result"), seconds: I("How long to wait", { minimum: 1, maximum: 50, default: 25 }) },
+      properties: { since_rev: I("The rev from your last result", { minimum: 0 }), seconds: I("How long to wait", { minimum: 1, maximum: 50, default: 25 }) },
     },
     async run(w, i, signal) {
-      const changed = await w.waitForOthers(Number(i.since_rev) || 0, Math.min(50, Math.max(1, Number(i.seconds) || 25)) * 1000, signal)
-      return { changed, recent_changes: changed ? w.entries().slice(-5).map((e) => `${e.by.name}: ${e.label}${e.undone ? " (undone)" : ""}`) : [], ...state(w) }
+      const changed = await w.waitForOthers(i.since_rev, (i.seconds ?? 25) * 1000, signal)
+      return { changed, recent_changes: changed ? w.entries().slice(-5).map((e) => `${e.by.name}: ${e.label}${e.undone ? " (undone)" : ""}`) : [], ...(await state(w)) }
     },
   },
   {
@@ -267,10 +329,10 @@ export const TOOLS: Tool[] = [
     description: "Get a download link for the print file, one part per colour, with the base beside the mini. Fix the listed problems first.",
     input: { properties: { orca_printer: S("Only if the person uses OrcaSlicer: their printer. Leave out for Bambu Studio and everything else.", { enum: Object.keys(ORCA_PRINTERS) }) } },
     async run(w, i) {
-      const r = report(w.doc())
+      const r = await reportOf(w, w.doc())
       if (!r.filaments.length) throw new BadEdit("Nothing is drawn yet, so there is nothing to print.")
-      if (i.orca_printer != null && !Object.hasOwn(ORCA_PRINTERS, i.orca_printer)) throw new BadEdit(`orca_printer must be one of: ${Object.keys(ORCA_PRINTERS).join(", ")}.`)
-      return { file: w.fileLink(i.orca_printer), finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, problems: r.problems, notes: r.notes }
+      const warning = w.warning?.()
+      return { ...(warning && { warning }), file: w.fileLink(i.orca_printer ?? undefined), finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, problems: r.problems, notes: r.notes }
     },
   },
 ]
@@ -283,3 +345,9 @@ export const inputSchema = (t: Tool, extra: Record<string, Schema> = {}, require
   properties: { ...extra, ...t.input.properties },
   required: [...required, ...(t.input.required ?? [])],
 })
+
+/** The only way to run a tool: nothing happens before the input is known to be sound. */
+export async function runTool(t: Tool, w: Workspace, input: unknown, signal?: AbortSignal) {
+  check(inputSchema(t), input)
+  return t.run(w, input, signal)
+}

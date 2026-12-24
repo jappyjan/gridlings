@@ -1,6 +1,6 @@
 // The browser's copy of a drawing. Your own edits show at once; the server decides the order.
-import { applyAll, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
-import type { Entry, Person, ToClient, ToServer } from "../shared/protocol.ts"
+import { applyAll, BadEdit, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
+import { CLOSED, lockedText, type Entry, type Life, type Person, type ToClient, type ToServer } from "../shared/protocol.ts"
 import { me } from "./dom.ts"
 
 type Pending = { mid: string; ops: Op[]; label: string; stroke?: string; agent?: string; done: () => void; fail: (e: Error) => void }
@@ -8,11 +8,16 @@ type Events = {
   doc: void
   people: void
   entries: void
-  online: boolean
+  /** Connection or saving works again, or no longer */
+  status: void
   cursor: void
   /** Someone else changed these pixels */
   touched: { by: Person; pixels: Pt[] }
   refused: string
+  /** How long the mini stays has changed */
+  life: void
+  /** It is gone for good */
+  removed: void
 }
 
 let count = 0
@@ -26,11 +31,20 @@ export class Live {
   you!: Person
   cursors = new Map<string, [number, number]>()
   online = false
+  /** Why the server turned this page away, in words for the person */
+  refusal = ""
+  /** The server cannot store the drawing at the moment. */
+  unsaved = false
+  life: Life | null = null
+  /** Why there is no such mini any more, in words for the person. This page then stops trying. */
+  removed = ""
+  #failures = 0
   #server!: Doc
   #pending: Pending[] = []
-  #toggles = new Map<string, { done: () => void; fail: (e: Error) => void }>()
+  #toggles = new Map<string, { entry: Entry; done: () => void; fail: (e: Error) => void }>()
   #ws?: WebSocket
   #retry = 500
+  #timer = 0
   #sent: Promise<void> = Promise.resolve()
   #id: string
   #on: { [K in keyof Events]?: Set<(v: Events[K]) => void> } = {}
@@ -48,18 +62,62 @@ export class Live {
   }
 
   connect(): Promise<void> {
+    // A connection without a network stays silent for minutes before the browser gives it up.
+    addEventListener("offline", () => { if (this.#ws && !this.removed) this.#lost(this.#ws) })
+    addEventListener("online", () => { if (!this.online && !this.removed) { this.#retry = 500; this.#open() } })
     return new Promise((ready) => { this.#ready = ready; this.#open() })
   }
   #open() {
+    clearTimeout(this.#timer)
+    this.#leave()
     const ws = (this.#ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live/${this.#id}`))
     ws.onopen = () => this.#send({ t: "hello", id: me.id, name: me.name })
     ws.onmessage = (e) => this.#hear(JSON.parse(e.data) as ToClient)
-    ws.onclose = () => {
-      if (this.online) { this.online = false; this.#emit("online", false) }
-      for (const t of this.#toggles.values()) t.fail(new Error("The connection dropped."))
-      this.#toggles.clear()
-      setTimeout(() => this.#open(), (this.#retry = Math.min(this.#retry * 1.7, 8000)))
-    }
+    ws.onclose = (e) => this.#lost(ws, e.code, e.reason)
+  }
+  /** Nothing the old connection still says counts any more. */
+  #leave() {
+    const ws = this.#ws
+    if (!ws) return
+    ws.onopen = ws.onmessage = ws.onclose = null
+    ws.close()
+    this.#ws = undefined
+  }
+  #lost(ws: WebSocket, code = 0, reason = "") {
+    if (ws !== this.#ws) return
+    this.#leave()
+    this.online = false
+    if (code === CLOSED.removed) return this.#end(reason)
+    // Browsers do not say why there was no connection. It may be that nobody knows this mini.
+    if (++this.#failures % 8 === 2) void this.#ask()
+    if (code >= 4000) this.#retry = Math.max(this.#retry, 3000)
+    this.refusal = code >= 4000 ? reason : ""
+    this.#emit("status")
+    for (const mid of this.#toggles.keys()) this.#untoggle(mid, "The connection dropped.")
+    clearTimeout(this.#timer)
+    this.#timer = window.setTimeout(() => { if (!this.removed) this.#open() }, (this.#retry = Math.min(this.#retry * 1.7, 8000)))
+  }
+  async #ask() {
+    const r = await fetch(`/api/minis/${this.#id}`).catch(() => null), answer = r && !r.ok ? await r.json().catch(() => null) : null
+    if (answer?.gone) this.#end(answer.error)
+  }
+  #end(reason: string) {
+    if (this.removed) return
+    this.removed = reason || "This mini was removed."
+    this.online = false
+    for (const p of this.#pending.splice(0)) p.fail(new BadEdit(this.removed))
+    for (const mid of [...this.#toggles.keys()]) this.#untoggle(mid, this.removed)
+    this.#emit("removed")
+    this.#ready?.()
+  }
+  /** An undo that did not happen: the list shows it as before. */
+  #untoggle(mid: string, reason: string) {
+    const t = this.#toggles.get(mid)
+    if (!t) return
+    this.#toggles.delete(mid)
+    this.entries = this.entries.map((e) => (e.id === t.entry.id ? t.entry : e))
+    this.#emit("entries")
+    t.fail(new BadEdit(reason))
   }
   #send(m: ToServer) { if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(m)) }
 
@@ -72,11 +130,15 @@ export class Live {
       this.you = m.you
       this.cursors.clear()
       this.online = true
+      this.refusal = ""
+      this.unsaved = !!m.unsaved
+      this.life = m.life ?? null
+      this.#failures = 0
       this.#retry = 500
       // Anything drawn while offline goes out now. The server ignores what it already has.
       for (const p of this.#pending) this.#push(p)
       this.#rebuild()
-      this.#emit("people"); this.#emit("entries"); this.#emit("online", true)
+      this.#emit("people"); this.#emit("entries"); this.#emit("status"); this.#emit("life")
       this.#ready?.()
     } else if (m.t === "edit") {
       const before = this.doc
@@ -99,9 +161,19 @@ export class Live {
       if (m.mid) { this.#toggles.get(m.mid)?.done(); this.#toggles.delete(m.mid) }
     } else if (m.t === "refused") {
       const i = this.#pending.findIndex((p) => p.mid === m.mid)
-      if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(new Error(m.reason)); this.#rebuild() }
-      if (m.mid) { this.#toggles.get(m.mid)?.fail(new Error(m.reason)); this.#toggles.delete(m.mid) }
-      this.#emit("refused", m.reason)
+      if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(new BadEdit(m.reason)); this.#rebuild() }
+      const undoing = !!m.mid && this.#toggles.has(m.mid)
+      if (m.mid) this.#untoggle(m.mid, m.reason)
+      if (m.gone != null) { this.entries = this.entries.filter((e) => e.id > m.gone!); this.#emit("entries") }
+      if (!undoing) this.#emit("refused", m.reason) // whoever asked for the undo says so already
+    } else if (m.t === "saving") {
+      this.unsaved = !m.ok
+      this.#emit("status")
+    } else if (m.t === "life") {
+      this.life = m.life
+      this.#emit("life")
+    } else if (m.t === "removed") {
+      this.#end(m.reason)
     } else if (m.t === "people") {
       this.people = m.people
       this.#emit("people")
@@ -123,6 +195,9 @@ export class Live {
 
   /** Shows at once; the promise settles when everyone has it. Throws if the edit is invalid. */
   edit(ops: Op[], label: string, how: { stroke?: string; agent?: string } = {}): Promise<void> {
+    // The server would refuse it anyway; so nothing jumps back.
+    const why = this.removed || (this.life?.state === "locked" ? lockedText(this.life) : "")
+    if (why) { this.#emit("refused", why); return Promise.reject(new BadEdit(why)) }
     const before = this.doc
     this.doc = applyAll(before, ops).doc
     const sent = new Promise<void>((done, fail) => {
@@ -141,7 +216,7 @@ export class Live {
   }
   /** One step back or forward through your own changes, after everything you drew has arrived. */
   step(which: "undoable" | "redoable"): Promise<void> {
-    if (!this.online) return Promise.reject(new Error("You are offline. Undo works again once you are reconnected."))
+    if (!this.online) return Promise.reject(new BadEdit("You are offline. Undo works again once you are reconnected."))
     return this.#sent.then(() => {
       const e = this[which]
       if (e) return this.setUndone(e, which === "undoable")
@@ -149,10 +224,10 @@ export class Live {
   }
   /** Undo or redo one change. The list changes at once, so pressing undo twice quickly undoes two changes. */
   setUndone(entry: Entry, undone: boolean): Promise<void> {
-    if (!this.online) return Promise.reject(new Error("You are offline. Undo works again once you are reconnected."))
+    if (!this.online) return Promise.reject(new BadEdit("You are offline. Undo works again once you are reconnected."))
     return new Promise((done, fail) => {
       const mid = uid()
-      this.#toggles.set(mid, { done, fail })
+      this.#toggles.set(mid, { entry, done, fail })
       this.entries = this.entries.map((e) => (e.id === entry.id ? { ...e, undone } : e))
       this.#send({ t: "undo", entry: entry.id, undone, mid })
       this.#emit("entries")

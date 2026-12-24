@@ -25,6 +25,8 @@ const ICONS: Record<string, string> = {
   move: ".....#.....|....###....|.....#.....|.....#.....|.#...#...#.|###########|.#...#...#.|.....#.....|.....#.....|....###....|.....#.....",
   mirror: ".....#.....|...........|.##..#..##.|.###...###.|.####.####.|.####.####.|.####.####.|.###...###.|.##..#..##.|...........|.....#.....",
   undo: "...........|...#.......|..##.......|.#######...|########...|.#######.#.|..##....##.|...#.....##|.........##|........##.|....####...",
+  enlarge: ".......####|.........##|........#.#|.......#..#|...........|...........|...........|#..#.......|#.#........|##.........|####.......",
+  close: "...........|.##.....##.|.###...###.|..###.###..|...#####...|....###....|...#####...|..###.###..|.###...###.|.##.....##.|...........",
   redo: "...........|.......#...|.......##..|...#######.|...########|.#.#######.|.##....##..|##.....#...|##.........|.##........|...####....",
 }
 export function icon(name: keyof typeof ICONS | string): SVGSVGElement {
@@ -43,8 +45,8 @@ export async function copy(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true } catch { return false }
 }
 
-const read = <T>(key: string, or: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? or } catch { return or } }
-const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* private mode: fine */ } }
+export const read = <T>(key: string, or: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? or } catch { return or } }
+export const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* private mode: fine */ } }
 
 export const prefs = { get: (k: string, or: string) => read(`gridlings.${k}`, or), set: (k: string, v: string) => write(`gridlings.${k}`, v) }
 
