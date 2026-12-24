@@ -30,7 +30,7 @@ const random = () => randomBytes(32).toString("base64url")
 const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
 const down = () => new Refusal(503, "Accounts are temporarily unavailable. Drawing still works. Try again in a few minutes.")
 
-export const NOT_NOW = "It is not in your gallery, because accounts are temporarily unavailable. You can keep it once they are back."
+export const NOT_NOW = "This mini is not in your gallery, because accounts are temporarily unavailable. You can keep it once they are back."
 
 export const goneText = (reason: Reason) => ({
   expired: `This mini was removed after ${TERMS.anonymous / 3_600_000} hours without changes.`,
