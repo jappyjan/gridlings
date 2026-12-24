@@ -190,6 +190,10 @@ test("limits on new minis, downloads and sizes", async () => {
   const c = await s.join(mini, "Anna", visitor())
   c.ws.send("x".repeat(300_000))
   await until("the connection is closed", () => c.closed?.code === 1009)
+  const tiny = await s.join(mini, "Ben", visitor())
+  // In one packet, as 6,000 frames with one character each
+  ;(tiny.ws as any)._socket.write(Buffer.from(Array(6000).fill([0x81, 0x81, 0, 0, 0, 0, 0x31]).flat()))
+  await until("a flood of tiny messages is cut off", () => tiny.closed)
   // Nothing to listen to, so nobody can hold connections open with it
   assert.equal((await fetch(s.url + "/mcp", { headers: { ...me, accept: "text/event-stream" } })).status, 405)
 })
@@ -212,9 +216,15 @@ test("only through Cloudflare, and the last edit before a restart", async () => 
     await until("an answer", () => no.closed)
     assert.equal(no.closed!.code, 403); assert.equal((await fetch(only.url + "/healthz")).status, 200)
     const c = await only.join(mini, "Anna", cf)
-    c.send({ t: "edit", mid: "1", ops: [{ t: "px", cells: [[1, 1, "k"]] }], label: "Draw" })
-    await until("the edit", () => c.of("edit").length)
-    await only.end()
-    assert.equal((await only.file(mini)).doc.cells[17], "k")
+    // Many minis to save, and someone who does not stop drawing meanwhile
+    for (let i = 0; i < 25; i++) { const id = await only.create("knight", cf); (await only.join(id, "Ben", cf)).send({ t: "edit", mid: "b", ops: [{ t: "px", cells: [[0, 0, "k"]] }], label: "Draw" }) }
+    let i = 0
+    const draw = setInterval(() => { if (c.ws.readyState === 1) c.send({ t: "edit", mid: `m${i}`, ops: [{ t: "px", cells: [[i % 16, (i / 16 | 0) % 24, "krwy"[(i++ / 384 | 0) % 4]]] }], label: "Draw" }) }, 2)
+    try {
+      await until("some edits", () => c.of("edit").length > 20)
+      await only.end()
+    } finally { clearInterval(draw) }
+    const told = c.of("edit").at(-1)!.rev
+    assert.ok((await only.file(mini)).rev >= told, "every confirmed edit is saved")
   } finally { await only.stop() }
 })

@@ -338,6 +338,26 @@ test("minis leave the memory only when nothing would be lost", async () => {
     await assert.rejects(rooms.create(blank()), (e: Refusal) => e.status === 503)
     await saving
     storage.write = write
+    // Changed again while waiting to be written: once saved and out of the memory, it must not write again
+    const c = await (async () => { LIMITS.rooms = 2; return rooms.create(blank()) })()
+    let writes = 0
+    storage.write = async function (this: Storage, name: string, make: () => string) { if (name.startsWith(c.id)) writes++; await sleep(50); return write.call(this, name, make) }
+    draw(c, 1)
+    const slow = c.save()
+    await sleep(20)
+    draw(c, 2)
+    await slow
+    assert.ok(c.saved)
+    a.connections++
+    storage.write = write
+    await rooms.create(blank())
+    assert.notEqual(await rooms.get(c.id).catch(() => null), c)
+    storage.write = async function (this: Storage, name: string, make: () => string) { if (name.startsWith(c.id)) writes++; return write.call(this, name, make) }
+    await sleep(1000)
+    assert.equal(writes, 1)
+    storage.write = write
+    a.connections--
+    LIMITS.rooms = 1
     // Someone getting it at this moment holds it
     const [got, made] = await Promise.allSettled([rooms.get(a.id).then((r) => { r!.connections++; return r }), rooms.create(blank())])
     assert.equal((got as any).value, a); assert.equal(made.status, "rejected")

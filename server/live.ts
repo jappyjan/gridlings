@@ -119,9 +119,9 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
 
   // ---- messages, no faster than the limits allow. The rest waits here; nothing is lost. ----
   const queue: RawData[] = []
-  let recent = 0, gone = false
+  let recent = 0, gone = false, flooded = false
   const step = () => {
-    const able = () => queue.length > 0 && recent < LIMITS.messagesPerSecond && traffic.left(who) > 0 && computing.left(who) > 0
+    const able = () => queue.length > 0 && !room.closing && recent < LIMITS.messagesPerSecond && traffic.left(who) > 0 && computing.left(who) > 0
     if (able()) {
       recent++
       const sent = room.sent, start = performance.now()
@@ -137,9 +137,11 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
   }
   const calm = setInterval(() => { recent = 0; measure(ws); plan(step) }, 1000)
   ws.on("message", (raw) => {
+    if (flooded) return
     queue.push(raw)
     // Stop reading while there is a backlog. What has arrived already is at most one message and one packet.
     if (queue.length > 1) ws.pause()
+    if (queue.length > LIMITS.queued) { flooded = true; queue.length = 0; drop(ws) }
     plan(step)
   })
 

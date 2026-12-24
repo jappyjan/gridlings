@@ -51,6 +51,8 @@ export const LIMITS = {
   /** Largest message or request */
   message: 256 * 1024,
   messagesPerSecond: 300,
+  /** Messages waiting for their turn. Pages never send so many in one go; tiny ones would fill the memory. */
+  queued: 2000,
   batch: 10,
 }
 

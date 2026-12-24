@@ -35,6 +35,8 @@ export type House = {
   allowance(): number
   /** History in memory changed by so many bytes. */
   grown(by: number): void
+  /** The server is stopping: what changes now would not be saved any more. */
+  closing: boolean
 }
 
 /** One drawing, its history and the people in it. Emits "message" for everyone; `data` is the same as text. */
@@ -81,6 +83,9 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   /** Nothing would be lost if this room left the memory now. */
   get saved() { return !this.#dirty && !this.#writing && !this.unsaved }
 
+  get closing() { return this.#house.closing }
+  #mayChange() { if (this.closing) throw restarting() }
+
   say(m: ToClient) {
     const data = Buffer.from(JSON.stringify(m))
     // A message costs more than its text, however short it is.
@@ -90,6 +95,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
 
   /** Null if it changes nothing. */
   edit(by: Person, input: unknown, label: unknown, extra: { stroke?: unknown; mid?: unknown } = {}): Entry | null {
+    this.#mayChange()
     const mid = mark(extra.mid, "The edit's mark"), stroke = mark(extra.stroke, "The stroke's mark"), ops = cleanOps(input)
     if (mid && this.#seen.has(mid)) return null
     const { doc, inverse } = applyAll(this.doc, ops), back = tidy(inverse)
@@ -107,6 +113,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
 
   /** Undo, or redo, one line of the history. Later work on the same pixels is left alone. Null if it is already like that. */
   setUndone(by: Person, id: unknown, undone: boolean, extra: { mid?: unknown } = {}): Entry | null {
+    this.#mayChange()
     const mid = mark(extra.mid, "The edit's mark"), entry = this.#history.find(id as number)
     if (!entry) throw new BadEdit("That change is too old to undo.")
     if (entry.undone === undone) return null
@@ -185,11 +192,13 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   shrink(allowed: number) { this.#history.trim(allowed) }
   /** The room leaves the memory. */
   close() {
+    clearTimeout(this.#saveTimer) // everything is saved; later it would write over newer work
     for (const a of this.#agents.values()) clearTimeout(a.timer)
     this.#house.grown(-this.#history.bytes)
   }
 }
 export const tooManyNames = (who: string) => new BadEdit(`Too many new agent names from your address (${who}). Use a name you had before, or wait a minute.`)
+const restarting = () => new Refusal(503, "The server is restarting. Try again in a minute.")
 const cleanLabel = (v: unknown) =>
   (typeof v === "string" ? v.slice(0, 1000).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) : "") || "Edited"
 
@@ -243,7 +252,7 @@ export class Rooms {
   constructor(storage: Storage) {
     this.#storage = storage
     this.#house = {
-      storage,
+      storage, closing: false,
       allowance: () => {
         this.#shortenHistories()
         return storage.full || this.#history >= LIMITS.history ? LIMITS.historyBytesWhenFull : LIMITS.historyBytes
@@ -257,6 +266,7 @@ export class Rooms {
   /** Throws if there is no space for another mini. */
   async mayCreate() {
     await this.#storage.ready
+    if (this.#house.closing) throw restarting()
     if (this.#storage.full) throw new Refusal(507, "There is no space for new minis at the moment. Existing minis still work. Try again another day.")
   }
   async create(doc: Doc): Promise<Room> {
@@ -362,6 +372,11 @@ export class Rooms {
       await open.room.saveIfChanged()
       if (open.room.idle && open.room.saved && !open.holds && this.#open.get(id) === open) this.#drop(id, open)
     }
+  }
+  /** The last thing before the server stops. Pages keep what is not confirmed and send it again after the restart. */
+  async close() {
+    this.#house.closing = true
+    await this.saveAll()
   }
   async saveAll() { await Promise.all([...this.#open.values()].map((o) => o.room?.saveIfChanged())) }
 }
