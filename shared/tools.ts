@@ -116,10 +116,13 @@ const needKey = (d: Doc, ops: Op[], key: unknown): string => {
   return k
 }
 
+const UNCHECKED = "The printability check is not available right now. The drawing is up to date, so do not repeat a change. Call get_mini later for the check."
 const reportOf = async (w: Workspace, d: Doc) => (w.report ? w.report(d) : report(d))
 
 export async function state(w: Workspace): Promise<Record<string, unknown>> {
-  const d = w.doc(), rev = w.rev(), r = await reportOf(w, d), warning = w.warning?.()
+  const d = w.doc(), rev = w.rev()
+  // By now a change has been made. Without the check it must not look as if it had failed.
+  const r = await reportOf(w, d).catch(() => null), warning = [w.warning?.(), r ? "" : UNCHECKED].filter(Boolean).join(" ")
   return {
     ...(warning && { warning }),
     name: d.name, rev, width: d.w, height: d.h,
@@ -129,7 +132,7 @@ export async function state(w: Workspace): Promise<Record<string, unknown>> {
       pixel_mm: d.print.pixel, plate_mm: d.print.core, layer_mm: d.print.layer, back: d.print.back, fit_gap_mm: d.print.gap, stand: d.print.stand,
       base_diameter_mm: d.print.baseDiameter, plate_color: coreColour(d),
     },
-    check: {
+    check: r && {
       finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, grams: r.grams,
       problems: r.problems, notes: r.notes, ...(r.loose.length ? { loose_pixels: r.loose.slice(0, 40) } : {}),
     },
@@ -311,7 +314,8 @@ export const TOOLS: Tool[] = [
     async run(w, i) {
       const r = await reportOf(w, w.doc())
       if (!r.filaments.length) throw new BadEdit("Nothing is drawn yet, so there is nothing to print.")
-      return { file: w.fileLink(i.orca_printer ?? undefined), finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, problems: r.problems, notes: r.notes }
+      const warning = w.warning?.()
+      return { ...(warning && { warning }), file: w.fileLink(i.orca_printer ?? undefined), finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, problems: r.problems, notes: r.notes }
     },
   },
 ]

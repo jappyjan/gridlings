@@ -6,7 +6,6 @@ import { BadEdit } from "../shared/doc.ts"
 import { CLOSED, type Person, type ToClient, type ToServer } from "../shared/protocol.ts"
 import type { Addresses } from "./address.ts"
 import { complain, computing, connections, LIMITS, lookups, Refusal, traffic } from "./limits.ts"
-import { letIn } from "./mcp.ts"
 import { agentPerson, cleanName, person, type Room, type Rooms } from "./rooms.ts"
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.message })
@@ -29,20 +28,23 @@ function explain(req: IncomingMessage, socket: Duplex, head: Buffer, code: numbe
   })
 }
 
+const FULL = "The server is full at the moment. Keep this page open, it tries again."
+
 export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
   http.on("upgrade", async (req, socket, head) => {
     socket.on("error", () => socket.destroy())
     if (!addresses.allowed(req)) return answer(socket, "403 Forbidden")
     const who = addresses.visitor(req), slot = connections.take(who)
     if (slot === "visitor") return explain(req, socket, head, CLOSED.visitorFull, "Too many minis are open from your address. Close some of the tabs.")
-    if (slot === "total") return explain(req, socket, head, CLOSED.serverFull, "The server is full at the moment. Keep this page open, it tries again.")
+    if (slot === "total") return explain(req, socket, head, CLOSED.serverFull, FULL)
     // From here on the slot is given back when the socket closes, whatever happens in between.
     const hold = { release: slot, inUse: false }
     socket.once("close", () => { if (!hold.inUse) slot() })
     if (socket.destroyed) return slot()
     try {
+      if (computing.left(who) <= 0) throw new Refusal(503, "")
       const id = /^\/live\/([\w-]{1,100})$/.exec(req.url ?? "")?.[1]
-      const room = await lookups.find(who, async () => (id ? rooms.get(id) : null))
+      const room = await lookups.find(who, async () => (id ? rooms.get(id, who) : null))
       if (!room) return answer(socket, "404 Not Found")
       if (room.connections >= LIMITS.roomConnections) return explain(req, socket, head, CLOSED.roomFull, "This mini is full. Keep this page open, it joins when someone leaves.")
       wss.handleUpgrade(req, socket, head, (ws) => { hold.inUse = true; join(ws, room, who, slot) })
@@ -50,7 +52,8 @@ export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
       if (!(e instanceof Refusal)) complain("upgrade", "Could not open a connection:", e)
       if (!(e instanceof Refusal)) answer(socket, "500 Internal Server Error")
       else if (e.status === 429) answer(socket, "429 Too Many Requests\r\nretry-after: 60")
-      else explain(req, socket, head, e.status === 503 ? CLOSED.serverFull : CLOSED.damaged, e.message)
+      else if (e.status === 503) explain(req, socket, head, CLOSED.serverFull, FULL)
+      else explain(req, socket, head, CLOSED.damaged, e.message)
     }
   })
 }
@@ -81,6 +84,28 @@ function sendTo(ws: WebSocket, data: Buffer) {
 const SLICE_MS = 30
 const CURSOR_MS = 50
 
+/** Connections with messages to handle. All together get one slice, then everything else has its turn. */
+const busy = new Set<() => boolean>()
+let planned = false
+/** `step` handles one message and tells whether it can go on at once. */
+function plan(step: () => boolean) {
+  busy.add(step)
+  if (planned) return
+  planned = true
+  setImmediate(() => {
+    planned = false
+    const start = performance.now()
+    // A Set goes on with what is added meanwhile, so whoever has more goes to the end of the line.
+    for (const next of busy) {
+      busy.delete(next)
+      if (next()) busy.add(next)
+      if (performance.now() - start > SLICE_MS) break
+    }
+    const [first] = busy
+    if (first) plan(first)
+  })
+}
+
 function join(ws: WebSocket, room: Room, who: string, release: () => void) {
   let me: Person | null = null
   room.connections++
@@ -94,28 +119,29 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
 
   // ---- messages, no faster than the limits allow. The rest waits here; nothing is lost. ----
   const queue: RawData[] = []
-  let recent = 0, gone = false, soon = false
-  const pump = () => {
-    const start = performance.now()
-    while (queue.length && recent < LIMITS.messagesPerSecond && traffic.left(who) > 0 && computing.left(who) > 0) {
-      const now = performance.now()
-      if (now - start > SLICE_MS) {
-        if (!soon) { soon = true; setImmediate(() => { soon = false; pump() }) }
-        break
-      }
+  let recent = 0, gone = false
+  const step = () => {
+    const able = () => queue.length > 0 && recent < LIMITS.messagesPerSecond && traffic.left(who) > 0 && computing.left(who) > 0
+    if (able()) {
       recent++
-      const sent = room.sent
+      const sent = room.sent, start = performance.now()
       handle(queue.shift()!)
       traffic.spend(who, room.sent - sent)
-      computing.spend(who, performance.now() - now)
+      computing.spend(who, performance.now() - start)
     }
-    // Stop reading while there is a backlog. What has arrived already is at most one message and one packet.
-    if (queue.length) ws.pause()
-    else if (ws.isPaused) ws.resume()
-    if (gone && !queue.length) leave()
+    if (!queue.length) {
+      if (ws.isPaused) ws.resume()
+      if (gone) leave()
+    }
+    return able()
   }
-  const calm = setInterval(() => { recent = 0; measure(ws); pump() }, 1000)
-  ws.on("message", (raw) => { queue.push(raw); pump() })
+  const calm = setInterval(() => { recent = 0; measure(ws); plan(step) }, 1000)
+  ws.on("message", (raw) => {
+    queue.push(raw)
+    // Stop reading while there is a backlog. What has arrived already is at most one message and one packet.
+    if (queue.length > 1) ws.pause()
+    plan(step)
+  })
 
   let heard = true
   // While reading is paused, no sign of life can arrive.
@@ -163,11 +189,11 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
     try {
       if (m.t === "edit") {
         const by = m.agent ? agentPerson(m.agent) : me
-        if (m.agent) letIn(room, who, by)
+        if (m.agent) room.letIn(who, by)
         if (!room.edit(by, m.ops, m.label, { stroke: m.stroke, mid: m.mid })) nothing(by, mid)
       } else if (m.t === "undo") {
         if (!room.setUndone(me, m.entry, !!m.undone, { mid: m.mid })) nothing(me, mid)
-      } else if (m.t === "agent") letIn(room, who, agentPerson(m.name))
+      } else if (m.t === "agent") room.letIn(who, agentPerson(m.name))
       else if (m.t === "cursor") {
         pointer = Array.isArray(m.at) && m.at.length === 2 && m.at.every((v) => Number.isFinite(v)) ? [m.at[0], m.at[1]] : null
         if (!pointing) showPointer()
@@ -197,14 +223,15 @@ function join(ws: WebSocket, room: Room, who: string, release: () => void) {
       traffic.spend(who, room.sent - sent)
     }
     // Edits that arrived before the page was closed still count, but not for minutes.
-    setTimeout(() => { queue.length = 0; leave() }, 30_000).unref()
-    pump()
+    giveUp = setTimeout(() => { queue.length = 0; leave() }, 30_000).unref()
+    plan(step)
   })
-  let left = false
+  let left = false, giveUp: NodeJS.Timeout | undefined
   const leave = () => {
     if (left) return
     left = true
     clearInterval(calm)
+    clearTimeout(giveUp) // it would keep the whole mini in memory
     room.connections--
     release()
   }

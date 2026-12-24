@@ -6,8 +6,6 @@ import type { Report } from "../shared/solid.ts"
 import { LIMITS, Refusal } from "./limits.ts"
 import type { Job } from "./worker.ts"
 
-/** Pictures and files to remember, in bytes */
-const SHELF = 32 * 1024 * 1024
 const TIMEOUT_MS = 60_000
 
 type Waiting = { job: Job; done: (v: any) => void; fail: (e: Error) => void }
@@ -49,7 +47,7 @@ export class Heavy {
       if (!data) { this.#shelf.delete(key); return }
       this.#shelved += item.bytes = data.length
       for (const [k, old] of this.#shelf) {
-        if (this.#shelved <= SHELF && this.#shelf.size <= 1000) break
+        if (this.#shelved <= LIMITS.shelf && this.#shelf.size <= 1000) break
         if (!old.bytes) continue // still being made
         this.#shelf.delete(k)
         this.#shelved -= old.bytes
@@ -83,11 +81,14 @@ export class Heavy {
 
   #start(): Worker {
     if (this.#worker) return this.#worker
-    const w = (this.#worker = new Worker(new URL("./worker.ts", import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: 256 } }))
-    w.unref()
-    w.on("message", (made) => { const now = this.#finish(); now?.done(made); this.#next() })
+    const w = (this.#worker = new Worker(new URL("./worker.ts", import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: LIMITS.workerHeapMb } }))
+    w.on("message", (made) => {
+      if (this.#worker !== w) return // too late: its job was given up
+      const now = this.#finish(); now?.done(made); this.#next()
+    })
     w.on("error", (e) => { if (this.#worker === w) this.#broke(e as Error) })
     w.on("exit", () => { if (this.#worker === w) this.#broke(new Error("The worker stopped.")) })
+    w.unref() // listening for messages would undo this
     return w
   }
   #finish() {

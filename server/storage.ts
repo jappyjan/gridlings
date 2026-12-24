@@ -76,7 +76,7 @@ export class Storage {
       try {
         const data = Buffer.from(make())
         const before = (await this.info(name))?.size ?? 0
-        await writeFile(tmp, data)
+        await writeFile(tmp, data, { flush: true }) // or a power cut could leave an empty file under the new name
         await rename(tmp, file)
         const change = onDisk(data.length) - onDisk(before)
         this.#used += change

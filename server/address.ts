@@ -58,7 +58,7 @@ export class Addresses {
     this.#publicUrl = env.PUBLIC_URL?.replace(/\/$/, "")
     const own = env.CLOUDFLARE_IPS ? ranges(env.CLOUDFLARE_IPS) : null
     if (env.CLOUDFLARE_IPS && !own) warn("CLOUDFLARE_IPS is not a list of ranges such as 173.245.48.0/20. Using the built-in list.")
-    if (this.#only && this.#proxy !== "cloudflare") warn("CLOUDFLARE_ONLY needs TRUST_PROXY=cloudflare to see visitors' own addresses.")
+    if (this.#only && this.#proxy !== "cloudflare") warn("CLOUDFLARE_ONLY needs TRUST_PROXY=cloudflare. Without it, visitors behind a proxy may all be refused.")
     this.#ranges = own ?? ranges(CLOUDFLARE)!
   }
 

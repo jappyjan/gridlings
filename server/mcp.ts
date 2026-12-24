@@ -4,12 +4,12 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { BadEdit, blank, MAX_SIDE, MIN_SIDE } from "../shared/doc.ts"
-import type { Person, ToClient } from "../shared/protocol.ts"
+import type { ToClient } from "../shared/protocol.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { check, inputSchema, runTool, state, TOOLS, type Workspace } from "../shared/tools.ts"
 import type { Heavy } from "./heavy.ts"
-import { complain, creations, LIMITS, lookups, mayUseName, tooMany, traffic, waiting, work } from "./limits.ts"
-import { agentPerson, type Room, type Rooms } from "./rooms.ts"
+import { complain, creations, LIMITS, lookups, mayUseName, tooMany, tooManyMinis, traffic, waiting, work } from "./limits.ts"
+import { agentPerson, tooManyNames, type Room, type Rooms } from "./rooms.ts"
 
 const WHO = { agent_name: { type: "string", description: "Your name as the people in the drawing should see it, for example: Claude. Up to 24 characters are shown.", maxLength: 100 } }
 const WHERE = { mini: { type: "string", description: "The link of the mini, or its code such as brave-owl-x7k2mp", maxLength: 300 }, ...WHO }
@@ -47,20 +47,11 @@ const costOf = (m: unknown) => { const t = toolOf(m); return t && Object.hasOwn(
 
 const json = (v: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(v, null, 1) }] })
 
-/** Lets everyone in the room know that an agent is here, if there is a place for it. */
-export function letIn(room: Room, who: string, agent: Person) {
-  if (!room.hasAgent(agent.id)) {
-    if (room.agentsFull) throw new BadEdit(`There are already ${LIMITS.roomAgents} agents in this mini. Try again when one has left, which takes 90 seconds after its last call.`)
-    if (!mayUseName(who, agent.id)) throw new BadEdit(`Too many new agent names from your address (${who}). Keep using one name.`)
-  }
-  room.seeAgent(agent)
-}
-
 type Asker = { rooms: Rooms; heavy: Heavy; who: string; origin: string }
 
 function workspace({ heavy, who, origin }: Asker, room: Room, name: unknown): Workspace {
   const me = agentPerson(name)
-  letIn(room, who, me)
+  room.letIn(who, me)
   /** Everyone in the room gets the change, so it counts by how much is sent. */
   const change = <T>(f: () => T): T => {
     if (traffic.left(who) <= 0) throw new BadEdit(tooMany(who))
@@ -111,7 +102,10 @@ async function call(asker: Asker, name: string, input: any, signal: AbortSignal)
   await turn()
   if (name === "create_mini") {
     await rooms.mayCreate()
-    if (!creations.take(who)) throw new BadEdit(tooMany(who))
+    // Everything that can be refused comes first, or a mini would stay behind that nobody has the link of.
+    if (!mayUseName(who, agentPerson(input.agent_name).id)) throw tooManyNames(who)
+    if (traffic.left(who) <= 0) throw new BadEdit(tooMany(who))
+    if (!creations.take(who)) throw tooManyMinis(who)
     const room = await rooms.create(input.start_from ? STARTERS[input.start_from]! : blank(input.width ?? 16, input.height ?? 24))
     const w = workspace(asker, room, input.agent_name)
     if (input.name) await w.edit([{ t: "name", name: input.name }], "Named the mini")
@@ -121,7 +115,10 @@ async function call(asker: Asker, name: string, input: any, signal: AbortSignal)
   const room = await lookups.find(who, async () => (code ? rooms.get(code) : null))
   if (!room) throw new BadEdit("No mini found under that link. Check it, or start one with create_mini.")
   const w = workspace(asker, room, input.agent_name)
-  if (name === "see_picture") return { content: [{ type: "image", data: Buffer.from(await heavy.picture(who, room.doc)).toString("base64"), mimeType: "image/png" }] }
+  if (name === "see_picture") {
+    const data = Buffer.from(await heavy.picture(who, room.doc)).toString("base64"), warning = w.warning?.()
+    return { content: [{ type: "image", data, mimeType: "image/png" }, ...(warning ? [{ type: "text" as const, text: warning }] : [])] }
+  }
   return json(await runTool(TOOLS.find((t) => t.name === name)!, w, input, signal))
 }
 
@@ -150,7 +147,7 @@ export async function handleMcp(asker: Asker, req: IncomingMessage, res: ServerR
       return await call(asker, r.params.name, r.params.arguments ?? {}, signal)
     } catch (e) {
       if (!(e instanceof BadEdit)) complain("tool", `Tool ${r.params.name.slice(0, 40)} failed:`, e)
-      return { isError: true, content: [{ type: "text", text: e instanceof BadEdit ? e.message : "Something went wrong on the server." }] }
+      return { isError: true, content: [{ type: "text", text: e instanceof BadEdit ? e.message : "The server has a problem. Try again in a few minutes." }] }
     }
   })
   // Stateless: every request stands alone, so a server restart never breaks an agent.

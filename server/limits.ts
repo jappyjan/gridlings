@@ -24,6 +24,12 @@ export const LIMITS = {
   waiting: setting("MAX_WAITING", 200),
   /** Reports, pictures and files waiting for their turn */
   jobs: 300,
+  /** Pictures and files kept for the next one who asks */
+  shelf: 32 * MB,
+  /** Memory for the thread that makes them, in MB */
+  workerHeapMb: 256,
+  /** HTTP connections in addition to the open pages */
+  spareConnections: 3000,
 
   // ---- one mini ----
   roomConnections: 50,
@@ -31,7 +37,7 @@ export const LIMITS = {
   historyLines: 200,
   historyBytes: MB,
   entryBytes: 256 * 1024,
-  /** Instead of historyBytes while the storage is full, so existing minis hardly grow */
+  /** Instead of historyBytes while the storage or the memory for history is full. The latest change always stays. */
   historyBytesWhenFull: 64 * 1024,
   /** A larger file is not parsed whole: only the drawing is taken from it. */
   parseBytes: 4 * MB,
@@ -39,6 +45,8 @@ export const LIMITS = {
   // ---- one visitor or connection ----
   visitorConnections: 60,
   visitorWaiting: 5,
+  /** Requests being answered at the same time, also to someone who does not pick up the answer */
+  visitorRequests: 200,
   clientUnsent: 4 * MB,
   /** Largest message or request */
   message: 256 * 1024,
@@ -49,9 +57,12 @@ export const LIMITS = {
 /** A refusal with its own HTTP status. The text is meant for people and agents. */
 export class Refusal extends BadEdit {
   status: number
-  constructor(status: number, message: string) {
+  /** Seconds, for answers that ask to come back later */
+  retryAfter: number
+  constructor(status: number, message: string, retryAfter = 60) {
     super(message)
     this.status = status
+    this.retryAfter = retryAfter
   }
 }
 
@@ -119,13 +130,15 @@ export const creations = new Budget(30, 1 / 120)
 /** Agent names a visitor has not used lately */
 const names = new Budget(30, 1 / 20)
 /** Bytes sent to everyone because of what a visitor does */
-export const traffic = new Budget(16 * MB, 8 * MB)
-/** Milliseconds of computing for a visitor's live edits */
+export const traffic = new Budget(32 * MB, 16 * MB)
+/** Milliseconds of computing for a visitor's live edits and for loading the minis they open */
 export const computing = new Budget(1500, 400)
 export const connections = new Slots(LIMITS.visitorConnections, LIMITS.connections)
 export const waiting = new Slots(LIMITS.visitorWaiting, LIMITS.waiting)
+export const requests = new Slots(LIMITS.visitorRequests, Infinity)
 
 export const tooMany = (who: string) => `Too many requests from your address (${who}). Wait a minute and try again.`
+export const tooManyMinis = (who: string) => new Refusal(429, `Too many new minis from your address (${who}). Try again in a few minutes.`, 120)
 
 const familiar = new Map<string, number>()
 /** An agent coming back under a name it used within the hour is free. */

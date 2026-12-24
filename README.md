@@ -30,13 +30,13 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `DATA_DIR` | `./data` | `/data` in the container |
 | `PUBLIC_URL` | from the request | address of the site, for links |
 | `TRUST_PROXY` | off | who the visitor is, see below |
-| `CLOUDFLARE_ONLY` | off | `1` refuses requests that did not come through Cloudflare |
+| `CLOUDFLARE_ONLY` | off | `1` refuses requests that did not come through Cloudflare. Needs `TRUST_PROXY=cloudflare`, or everyone behind a proxy may be refused |
 | `CLOUDFLARE_IPS` | built in | Cloudflare's address ranges, separated by spaces or commas |
 | `MAX_STORAGE_MB` | `2048` | everything in `DATA_DIR`, in 4 KB blocks. Above it nobody can start a new mini; existing ones keep working with less history |
 | `MAX_CONNECTIONS` | `1000` | open pages |
 | `MAX_ROOMS` | `500` | minis in memory |
 | `MAX_WAITING` | `200` | agents waiting for a change |
-| `MAX_HISTORY_MB` | `128` | history of all minis in memory. Above it, the longest ones lose their oldest changes |
+| `MAX_HISTORY_MB` | `128` | history of all minis in memory. Above it, minis nobody has open leave the memory first; then the longest histories lose their oldest changes |
 | `MAX_UNSENT_MB` | `128` | data that slow clients have not picked up yet |
 | `BACKUP_DIR` | `/backup` | where `server/backup.ts` puts its snapshot |
 

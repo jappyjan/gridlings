@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events"
 import { applyAll, BadEdit, cleanOps, MAX_SIDE, MIN_SIDE, type Doc, type Op } from "../shared/doc.ts"
 import type { Entry, Person, ToClient } from "../shared/protocol.ts"
 import { History, tidy } from "./history.ts"
-import { complain, LIMITS, Refusal } from "./limits.ts"
+import { complain, computing, LIMITS, mayUseName, Refusal } from "./limits.ts"
 import { Gate, type Storage } from "./storage.ts"
 
 const AGENT_AWAY_MS = 90_000
@@ -53,6 +53,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   #history: History
   #house: House
   #dirty = false
+  #writing = false
   #failures = 0
   #saveTimer?: NodeJS.Timeout
   #saving = Promise.resolve()
@@ -74,9 +75,11 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     const all = [...this.humans.values(), ...[...this.#agents.values()].map((a) => a.person)]
     return [...new Map(all.map((p) => [p.id, p])).values()] // one person, several tabs
   }
-  get idle() { return !this.connections && !this.humans.size && !this.#agents.size && !this.listenerCount("message") }
+  /** Nobody is connected or waiting. An agent may still count as here for a while after its last call. */
+  get vacant() { return !this.connections && !this.humans.size && !this.listenerCount("message") }
+  get idle() { return this.vacant && !this.#agents.size }
   /** Nothing would be lost if this room left the memory now. */
-  get saved() { return !this.#dirty && !this.unsaved }
+  get saved() { return !this.#dirty && !this.#writing && !this.unsaved }
 
   say(m: ToClient) {
     const data = Buffer.from(JSON.stringify(m))
@@ -120,17 +123,20 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
       this.#seen.add(mid)
       if (this.#seen.size > 1000) this.#seen.delete(this.#seen.values().next().value!)
     }
+    this.#dirty = true
     this.#history.trim(this.#house.allowance())
     this.doc = doc
     this.rev++
     this.say({ t: "edit", rev: this.rev, ops, entry, by, mid })
-    this.#dirty = true
     this.#saveLater()
   }
 
-  hasAgent(id: string) { return this.#agents.has(id) }
-  get agentsFull() { return this.#agents.size >= LIMITS.roomAgents }
-  seeAgent(p: Person) {
+  /** Lets everyone know that an agent is here, if there is a place for it. */
+  letIn(who: string, p: Person) {
+    if (!this.#agents.has(p.id)) {
+      if (this.#agents.size >= LIMITS.roomAgents) throw new BadEdit(`There are already ${LIMITS.roomAgents} agents in this mini. Try again when one has left, which takes ${AGENT_AWAY_MS / 1000} seconds after its last call.`)
+      if (!mayUseName(who, p.id)) throw tooManyNames(who)
+    }
     const known = this.#agents.get(p.id)
     clearTimeout(known?.timer)
     const timer = setTimeout(() => { this.#agents.delete(p.id); this.announce() }, AGENT_AWAY_MS)
@@ -154,7 +160,6 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
         if (this.unsaved) { this.unsaved = false; this.say({ t: "saving", ok: true }) }
       } catch (e) {
         complain("save", `Could not save ${this.id}, will try again:`, e)
-        this.#dirty = true
         this.#failures++
         this.#saveLater()
         if (!this.unsaved) { this.unsaved = true; this.say({ t: "saving", ok: false }) }
@@ -163,18 +168,28 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
   }
   /** Throws if the file cannot be written. */
   async write() {
-    await this.#house.storage.write(this.id + ".json", () => {
-      this.#dirty = false
-      // The drawing goes first: it can be read back even if the rest is damaged or far too large.
-      return `{"doc":${JSON.stringify(this.doc)},"rev":${this.rev},"entries":${this.#history.json()}}`
-    })
+    this.#writing = true
+    try {
+      await this.#house.storage.write(this.id + ".json", () => {
+        this.#dirty = false
+        // The drawing goes first: it can be read back even if the rest is damaged or far too large.
+        return `{"doc":${JSON.stringify(this.doc)},"rev":${this.rev},"entries":${this.#history.json()}}`
+      })
+    } catch (e) {
+      this.#dirty = true
+      throw e
+    } finally { this.#writing = false }
   }
   get historyBytes() { return this.#history.bytes }
   /** Forgets the oldest history. The drawing stays. */
   shrink(allowed: number) { this.#history.trim(allowed) }
   /** The room leaves the memory. */
-  close() { this.#house.grown(-this.#history.bytes) }
+  close() {
+    for (const a of this.#agents.values()) clearTimeout(a.timer)
+    this.#house.grown(-this.#history.bytes)
+  }
 }
+export const tooManyNames = (who: string) => new BadEdit(`Too many new agent names from your address (${who}). Use a name you had before, or wait a minute.`)
 const cleanLabel = (v: unknown) =>
   (typeof v === "string" ? v.slice(0, 1000).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) : "") || "Edited"
 
@@ -229,7 +244,10 @@ export class Rooms {
     this.#storage = storage
     this.#house = {
       storage,
-      allowance: () => (storage.full || this.#history >= LIMITS.history ? LIMITS.historyBytesWhenFull : LIMITS.historyBytes),
+      allowance: () => {
+        this.#shortenHistories()
+        return storage.full || this.#history >= LIMITS.history ? LIMITS.historyBytesWhenFull : LIMITS.historyBytes
+      },
       grown: (by) => { this.#history += by },
     }
     setInterval(() => void this.#unload(), UNLOAD_MS).unref()
@@ -259,12 +277,15 @@ export class Rooms {
     return isId(id) && (this.#open.get(id)?.room || (await this.#storage.info(id + ".json"))) ? true : null
   }
 
-  /** Use the room at once, before waiting for anything else: only then does it know that it is needed. */
-  async get(id: string): Promise<Room | null> {
+  /**
+   * Use the room at once, before waiting for anything else: only then does it know that it is needed.
+   * `who` pays for the computing if it has to be loaded.
+   */
+  async get(id: string, who?: string): Promise<Room | null> {
     if (!isId(id)) return null
     let open = this.#open.get(id)
     if (open) this.#open.delete(id) // to the end of the line
-    else open = { loading: this.#reading.run(() => this.#load(id)), holds: 0 }
+    else open = { loading: this.#reading.run(() => this.#load(id, who)), holds: 0 }
     return this.#keep(id, open)
   }
   #keep(id: string, open: Open): Promise<Room | null> {
@@ -277,46 +298,58 @@ export class Rooms {
     ).finally(() => setImmediate(() => open.holds--))
   }
 
-  async #load(id: string): Promise<Room | null> {
+  async #load(id: string, who?: string): Promise<Room | null> {
     const name = id + ".json", info = await this.#storage.info(name)
     if (!info) return null
     const damaged = () => new Refusal(500, "This mini is damaged and cannot be opened. Ask the owner of this site for a backup.")
     if (this.#damaged.get(id) === info.mtimeMs) throw damaged()
     this.#makeSpace(1)
     let stored: Stored | null = null
-    if (info.size <= LIMITS.parseBytes) {
-      const text = await this.#storage.read(name)
+    const whole = info.size <= LIMITS.parseBytes, text = await (whole ? this.#storage.read(name) : this.#storage.start(name, 256 * 1024)), start = performance.now()
+    if (whole) {
       try {
         const s = JSON.parse(text) as Stored
         if (isDoc(s?.doc)) stored = { ...s, rev: Number.isSafeInteger(s.rev) ? s.rev : 1 }
       } catch { /* the drawing may still be whole */ }
       if (!stored && (stored = salvage(text))) complain(name, `${name} is damaged. The drawing was recovered, its history was not.`)
-    } else if ((stored = salvage(await this.#storage.start(name, 256 * 1024)))) complain(name, `${name} is too large. The drawing was kept, its history was not.`)
+    } else if ((stored = salvage(text))) complain(name, `${name} is too large. The drawing was kept, its history was not.`)
     if (!stored) {
       console.error(`${name} is damaged. It is left as it is.`)
       if (this.#damaged.size >= 1000) this.#damaged.clear()
       this.#damaged.set(id, info.mtimeMs)
       throw damaged()
     }
-    return new Room(id, stored, this.#house)
+    const room = new Room(id, stored, this.#house)
+    if (who) computing.spend(who, performance.now() - start)
+    return room
   }
 
   /** `loading`: how many of the open rooms are the one asking. */
   #makeSpace(loading = 0) {
-    const full = () => this.#open.size - loading >= LIMITS.rooms || this.#history >= LIMITS.history
+    this.#shortenHistories()
+    const full = () => this.#open.size - loading >= LIMITS.rooms
+    this.#leave(full)
+    if (full() || this.#history >= LIMITS.history) throw new Refusal(503, "The server is very busy. Try again in a few minutes.")
+  }
+  /** Lets minis nobody uses leave the memory while `full`. Those an agent has just left go last. */
+  #leave(full: () => boolean) {
+    for (const free of ["idle", "vacant"] as const)
+      for (const [id, open] of this.#open) {
+        if (!full()) return
+        if (open.room?.[free] && open.room.saved && !open.holds) this.#drop(id, open)
+      }
+  }
+  /** Keeps all histories together within their limit. A few long ones must not keep everyone else out. */
+  #shortenHistories() {
+    const full = () => this.#history >= LIMITS.history
     if (!full()) return
-    for (const [id, open] of this.#open) if (open.room?.idle && open.room.saved && !open.holds) {
-      this.#drop(id, open)
-      if (!full()) return
-    }
-    // All that is left is in use. A few minis with a long history must not keep everyone else out.
+    this.#leave(full)
+    if (!full()) return
     const long = [...this.#open.values()].flatMap((o) => (o.room && o.room.historyBytes > LIMITS.historyBytesWhenFull ? [o.room] : []))
     for (const room of long.sort((a, b) => b.historyBytes - a.historyBytes)) {
-      if (this.#history < LIMITS.history) break
+      if (!full()) return
       room.shrink(LIMITS.historyBytesWhenFull)
     }
-    if (!full()) return
-    throw new Refusal(503, "The server is very busy. Try again in a few minutes.")
   }
   #drop(id: string, open: Open) {
     this.#open.delete(id)

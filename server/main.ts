@@ -7,7 +7,7 @@ import { STARTERS } from "../shared/starters.ts"
 import { fileName, ORCA_PRINTERS } from "../shared/threemf.ts"
 import { Addresses } from "./address.ts"
 import { Heavy } from "./heavy.ts"
-import { complain, creations, LIMITS, lookups, Refusal, tooMany, work } from "./limits.ts"
+import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { serveLive } from "./live.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
 import { Rooms } from "./rooms.ts"
@@ -35,7 +35,6 @@ async function readJson(req: IncomingMessage, most: number): Promise<any> {
   try { return JSON.parse(Buffer.concat(parts).toString() || "{}") } catch { throw new BadEdit("That is not valid JSON.") }
 }
 const send = (res: ServerResponse, code: number, v: unknown) => {
-  if (code === 429 || code === 503) res.setHeader("retry-after", "60")
   res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(v))
 }
 
@@ -64,17 +63,21 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   let url: URL, path: string
   try { url = new URL(req.url ?? "/", "http://x"); path = decodeURIComponent(url.pathname) } catch { throw new Refusal(400, "That address is not valid.") }
   if (path === "/healthz") return send(res, 200, { ok: true })
-  const who = addresses.visitor(req)
+  const who = addresses.visitor(req), done = requests.take(who)
+  if (typeof done === "string") throw new Refusal(429, tooMany(who))
+  res.once("close", done)
+  if (res.destroyed) done()
   if (path === "/mcp") {
+    // Every request stands alone, so there is nothing to listen to (GET) or to end (DELETE).
+    if (req.method !== "POST") { res.setHeader("allow", "POST"); throw new Refusal(405, "Send a POST request.") }
     if (!work.take(who)) throw new Refusal(429, tooMany(who))
-    const body = req.method === "POST" ? await readJson(req, LIMITS.message) : undefined
-    const wrong = body !== undefined && refuseMessages(who, body)
+    const body = await readJson(req, LIMITS.message), wrong = refuseMessages(who, body)
     if (wrong) throw new Refusal(wrong.status, wrong.error)
     return handleMcp({ rooms, heavy, who, origin: addresses.origin(req) }, req, res, body)
   }
   if (path === "/api/minis" && req.method === "POST") {
     await rooms.mayCreate()
-    if (!creations.take(who)) throw new Refusal(429, tooMany(who))
+    if (!creations.take(who)) throw tooManyMinis(who)
     const start = (await readJson(req, 4096))?.start
     const doc = typeof start === "string" && Object.hasOwn(STARTERS, start) ? STARTERS[start]! : blank()
     return send(res, 201, { id: (await rooms.create(doc)).id })
@@ -106,18 +109,16 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
     // Someone who left in the middle of sending is no problem of ours.
     if (!refused && !req.destroyed) complain(String(e?.code ?? e?.message), "A request failed:", e)
     if (res.headersSent) return void res.destroy()
-    const status = e instanceof Refusal ? e.status : refused ? 400 : 500, error = refused ? e.message : "Something went wrong."
+    const status = e instanceof Refusal ? e.status : refused ? 400 : 500, error = refused ? e.message : "The server has a problem. Try again in a few minutes."
+    if (e instanceof Refusal && (status === 429 || status === 503)) res.setHeader("retry-after", String(e.retryAfter))
     // A page shows the text itself, not JSON.
-    if (req.url?.startsWith("/m/")) {
-      if (status === 429 || status === 503) res.setHeader("retry-after", "60")
-      return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
-    }
+    if (req.url?.startsWith("/m/")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
     send(res, status, { error })
   })
 })
 // Connections that do nothing. An agent may wait up to 50 seconds for its answer.
 http.setTimeout(120_000)
-http.maxConnections = LIMITS.connections + 3000
+http.maxConnections = LIMITS.connections + LIMITS.spareConnections
 serveLive(http, rooms, addresses)
 
 // "0.0.0.0" means everywhere, so include IPv6: Coolify sets it, then asks "localhost", which can be ::1.

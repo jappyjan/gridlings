@@ -55,7 +55,8 @@ export class History {
       if (!Number.isSafeInteger(e?.id) || typeof e.by?.id !== "string" || !Array.isArray(e.inverse)) continue
       const { inverse, ...entry } = e as Entry & { inverse: Op[] }
       let text = JSON.stringify(inverse)
-      if (text.length > 1000) text = JSON.stringify(tidy(inverse))
+      const short = inverse.length === 1 && inverse[0]!.t === "px" && inverse[0]!.cells?.length <= 4096
+      if (text.length > 1000 && !short) text = JSON.stringify(tidy(inverse))
       this.#lastId = Math.max(this.#lastId, entry.id)
       if (size(text) <= LIMITS.entryBytes) this.#push(line(entry, text))
     }
@@ -101,10 +102,10 @@ export class History {
     return true
   }
 
-  /** Drops the oldest entries until the rest fits. */
+  /** Drops the oldest entries until the rest fits. The latest one stays: what was just done can always be undone. */
   trim(allowed: number) {
     let n = 0, bytes = this.#bytes
-    while (n < this.#lines.length && (bytes > allowed || this.#lines.length - n > LIMITS.historyLines)) bytes -= this.#lines[n++]!.bytes
+    while (n < this.#lines.length - 1 && (bytes > allowed || this.#lines.length - n > LIMITS.historyLines)) bytes -= this.#lines[n++]!.bytes
     if (!n) return
     this.#lines.splice(0, n)
     this.#grow(bytes - this.#bytes)
