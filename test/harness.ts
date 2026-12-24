@@ -36,7 +36,12 @@ export class Client {
   of<T extends ToClient["t"]>(t: T) { return this.heard.filter((m): m is ToClient & { t: T } => m.t === t) }
 }
 
-export async function startServer(env: Record<string, string> | ((url: string) => Record<string, string>) = {}, { heap = 160, data = "", clock = false, port = 0 } = {}) {
+type Env = Record<string, string> | ((url: string) => Record<string, string>)
+export async function startServer(env: Env = {}, options: Parameters<typeof launch>[1] = {}) {
+  // Something else may take the free port just before the server does.
+  for (let n = 0; ; n++) try { return await launch(env, options) } catch (e) { if (options.port || n === 4 || !/EADDRINUSE/.test(String(e))) throw e }
+}
+async function launch(env: Env, { heap = 160, data = "", clock = false, port = 0 }: { heap?: number; data?: string; clock?: boolean; port?: number }) {
   const own = !data
   data ||= await tempDir()
   port ||= await freePort()
@@ -119,6 +124,8 @@ export async function startServer(env: Record<string, string> | ((url: string) =
   }
   return s
 }
+/** The image is built on the live server while it is busy: SLOW_MACHINE=4 gives everything that is measured four times as long. */
+export const SLOW = Number(process.env.SLOW_MACHINE) || 1
 /** The shortest of up to three tries: other work on this machine slows down one, our own code all of them. */
 export async function quickest(enough: number, f: (n: number) => Promise<number>) {
   let best = Infinity

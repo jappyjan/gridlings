@@ -276,7 +276,8 @@ test("anonymous minis go 24 hours after their last change, but not under anyone'
   await s.tool("get_mini", { mini: worked.id, agent_name: "Claude" })
   await s.advance(0.2 * HOUR + 1000)
   // `worked` is overdue too, but an agent counts as here for 90 seconds after its last call
-  assert.equal((await files(s, open.id)).length, 1); assert.equal((await files(s, worked.id)).length, 1); assert.equal((await files(s, edited.id)).length, 1)
+  assert.equal((await files(s, open.id)).length, 1); assert.equal((await files(s, worked.id)).length, 1)
+  await until("the edit is saved, and its mini is still there", async () => (await files(s, edited.id)).join() === edited.id + ".json")
   await s.leave()
   await until("the one that was open is gone", async () => !(await files(s, open.id)).length)
   assert.equal((await files(s, worked.id)).length, 1)

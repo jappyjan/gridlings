@@ -6,7 +6,7 @@ FROM base AS build
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm typecheck && pnpm build && pnpm test
+RUN pnpm typecheck && pnpm build && SLOW_MACHINE=4 pnpm test
 
 FROM base AS packages
 COPY package.json pnpm-lock.yaml ./
