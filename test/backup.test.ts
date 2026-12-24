@@ -1,7 +1,7 @@
 // The snapshot command while minis and a SQLite database are being written, and the way back.
 import assert from "node:assert/strict"
 import { execFile, spawn } from "node:child_process"
-import { chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { after, test } from "node:test"
@@ -28,6 +28,7 @@ const exists = (p: string) => stat(p).then(() => true, () => false)
 const WRITER = `
   const { DatabaseSync } = require("node:sqlite"), db = new DatabaseSync(process.argv[1])
   db.exec("PRAGMA journal_mode = " + process.argv[2] + "; PRAGMA busy_timeout = 20000; CREATE TABLE a (n INTEGER, t TEXT); CREATE TABLE b (n INTEGER, t TEXT)")
+  setTimeout(() => process.exit(), 60000) // should nobody be left to stop it
   let n = 0
   const step = () => {
     db.exec("BEGIN IMMEDIATE")
@@ -39,10 +40,11 @@ const WRITER = `
 
 test("a snapshot under write load is consistent, and a server starts from its archive", async () => {
   const s = await startServer(), to = await temp(), writers = ["WAL", "DELETE"].map((mode) => spawn(process.execPath, ["-e", WRITER, join(s.data, `${mode}.db`), mode], { stdio: "ignore" }))
+  let draw: NodeJS.Timeout | undefined
   try {
     const mini = await s.create("knight"), c = await s.join(mini)
     let i = 0
-    const draw = setInterval(() => c.send({ t: "edit", mid: `m${i}`, ops: [{ t: "px", cells: [[i % 18, 0, "skbyr"[(i++ / 18 | 0) % 5]]] }], label: "Draw" }), 5)
+    draw = setInterval(() => c.send({ t: "edit", mid: `m${i}`, ops: [{ t: "px", cells: [[i % 18, 0, "skbyr"[(i++ / 18 | 0) % 5]]] }], label: "Draw" }), 5)
     const rows = (file: string) => { try { const db = new DatabaseSync(file, { readOnly: true, timeout: 20_000 }); try { return db.prepare("SELECT count(*) n FROM a").get()!.n as number } finally { db.close() } } catch { return 0 } }
     await until("the writers have started", () => rows(join(s.data, "WAL.db")) > 100 && rows(join(s.data, "DELETE.db")) > 100)
     for (let round = 0; round < 2; round++) {
@@ -83,6 +85,7 @@ test("a snapshot under write load is consistent, and a server starts from its ar
       assert.ok((await again.tool("undo", { mini })).rows)
     } finally { await again.stop() }
   } finally {
+    clearInterval(draw)
     for (const w of writers) w.kill("SIGKILL")
     await s.stop()
   }
@@ -117,6 +120,10 @@ test("a failed snapshot says why, exits with an error and keeps the last one", a
   await utimes(join(to, "next"), 1, 1)
   assert.equal((await backup(data, to)).code, 0)
   assert.equal(await readFile(kept, "utf8"), "2")
+  // One that was killed between the two renames: what it had set aside is the last snapshot again
+  await rename(join(to, "latest"), join(to, "previous"))
+  await fails(/is empty, but the last snapshot is not/, await temp(), to)
+  assert.deepEqual(await readdir(to), ["latest"]); assert.equal(await readFile(kept, "utf8"), "2")
   if (process.getuid?.() !== 0) {
     await chmod(to, 0o500)
     await fails(/not writable/, data, to)

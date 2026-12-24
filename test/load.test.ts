@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { stat } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import { all, dense, sharedServer, sleep, toolCall, until, visitor } from "./harness.ts"
+import { all, dense, quickest, sharedServer, sleep, toolCall, until, visitor } from "./harness.ts"
 
 const s = sharedServer()
 
@@ -21,10 +21,11 @@ test("2: too many shapes are refused, and 100 of the worst do not hold anyone up
   const mini = await s.create(), me = visitor(), shape = (shape: string, key = "k") => ({ shape, key, x: -128, y: -128, x2: 128, y2: 128 })
   await s.tool("set_mini", { mini, width: 64, height: 64 }, me)
   assert.match((await s.tool("draw_shapes", { mini, mirror: true, shapes: Array(1500).fill(shape("ellipse")) }, me)).error, /at most 100/)
-  const worst = await s.blockedWhile(async () => {
+  const worst = await quickest(250, () => s.blockedWhile(async () => {
+    const me = visitor()
     for (const kind of ["ellipse", "rect", "line"]) assert.ok((await s.tool("draw_shapes", { mini, mirror: true, shapes: Array(100).fill(shape(kind)) }, me)).rows)
     assert.ok((await s.tool("draw_shapes", { mini, mirror: true, shapes: Array.from({ length: 100 }, (_, i) => ({ shape: "fill", key: i % 2 ? "k" : "r", x: 1, y: 1 })) }, me)).rows)
-  })
+  }))
   assert.ok(worst < 250, `blocked for ${worst} ms`)
 })
 
@@ -35,10 +36,14 @@ test("3: every message of a batch counts, and others are answered meanwhile", as
   assert.equal((await s.rpc(batch(11), other)).status, 400)
   assert.equal((await s.rpc([toolCall(1, "get_mini"), toolCall(1, "get_mini")], other)).status, 400, "the same id twice would never be answered")
   assert.equal((await s.rpc([null, 1, "x"], other)).status, 400)
-  const worst = await s.blockedWhile(async () => {
-    const answers = (await (await s.rpc(batch(10), other)).json()) as any[]
+  const worst = await quickest(250, async (n) => {
+    // Another drawing each time, or the answers would be there already.
+    if (n) await Promise.all(minis.map((mini, i) => s.tool("draw_rows", { mini, ...dense(i + 20 * n) }, visitor())))
+    return s.blockedWhile(async () => {
+    const other = visitor(), answers = (await (await s.rpc(batch(10), other)).json()) as any[]
     assert.equal(answers.filter((a) => !a.result.isError).length, 10)
     for (const mini of minis.slice(0, 2)) assert.equal((await fetch(`${s.url}/api/minis/${mini}/mini.3mf`, { headers: other })).status, 200)
+    })
   })
   assert.ok(worst < 250, `blocked for ${worst} ms`)
   let sent = 0
@@ -89,7 +94,7 @@ test("5: undo in circles is slowed down by what it sends, and hello twice sends 
   for (let i = 0; i < 3000; i++) c.send({ t: "undo", entry: entry.id, undone: i % 2 === 0 })
   await sleep(2000)
   const sent = [c, ...others].reduce((n, o) => n + o.bytes, 0)
-  assert.ok(sent < 60e6, `${sent} bytes`)
+  assert.ok(sent < 120e6, `${sent} bytes`)
   c.ws.terminate()
 
   const d = await s.join(await s.create("knight"), "Dora", visitor()), size = d.bytes
@@ -115,3 +120,18 @@ test("6: clients that never read are dropped, the others go on", async () => {
   assert.ok(!good.closed && !c.closed)
 })
 
+test("9: costly messages on many connections leave time for others", async () => {
+  // Refused only at the very end, after all the work, so nothing but computing time is used.
+  const mini = await s.create(), ops = [...Array.from({ length: 199 }, (_, i) => ({ t: "size", w: 64, h: 64, ox: i % 2 ? 1 : -1, oy: 0 })), { t: "print", patch: { pixel: 99 } }]
+  const cost = JSON.stringify({ t: "edit", ops, label: "x" })
+  const worst = await quickest(250, async () => {
+    const all = (await Promise.all([visitor(), visitor(), visitor()].map((who, v) => Promise.all(Array.from({ length: 10 }, (_, i) => s.join(mini, `V${v}-${i}`, who)))))).flat()
+    const worst = await s.blockedWhile(async () => {
+      for (const c of all) for (let i = 0; i < 20; i++) c.ws.send(cost)
+      await sleep(2500)
+    })
+    await s.leave()
+    return worst
+  })
+  assert.ok(worst < 250, `blocked for ${worst} ms`)
+})

@@ -151,6 +151,13 @@ try {
   assert.equal((await call("see_picture")).mimeType, "image/png")
   step("the 3MF downloads for people and agents")
 
+  await anna.route("**/mini.3mf*", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"The server is very busy. Try again in a minute."}' }))
+  await anna.getByRole("button", { name: "Download 3MF" }).click()
+  await anna.getByRole("button", { name: /Bambu Studio/ }).click()
+  await until("the page says why there is no file", async () => /very busy/.test((await anna.locator("[role=status]").allTextContents()).join(" ")))
+  await anna.unroute("**/mini.3mf*")
+  step("a refused download is not called downloaded")
+
   // What people are told when something is in the way
   const told = (p: Page, text: RegExp) => until(`the page says ${text}`, async () => text.test((await p.locator("[role=status]").allTextContents()).join(" ")))
   const block = join(data, mini + ".json.tmp")
@@ -175,7 +182,7 @@ try {
   const home = await open(), start = async () => { await home.goto(URL_); await home.getByRole("button", { name: "Start with an empty canvas" }).click() }
   for (let i = 0; i < 30; i++) await fetch(URL_ + "/api/minis", { method: "POST" })
   await start()
-  await told(home, /Too many requests from your address/)
+  await told(home, /Too many new minis from your address/)
   await shot(home, "home-rate-limit")
   await home.route("**/api/minis", (r) => r.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }))
   await start()
@@ -187,6 +194,19 @@ try {
   await told(home, /Check your connection/)
   await shot(home, "home-no-connection")
   await home.unroute("**/api/minis")
+  server.kill("SIGTERM")
+  await new Promise((r) => server.once("exit", r))
+  // Drawn while offline, and then there is no place on the server
+  await anna.locator(".board").press(" ")
+  server = await serve({ MAX_CONNECTIONS: "1" })
+  const only = new WebSocket(`ws://localhost:${PORT}/live/${mini}`)
+  await told(anna, /The server is full.*Your latest changes are only in this page/)
+  await anna.setViewportSize({ width: 320, height: 640 })
+  const fits = () => anna.evaluate(() => { const f = document.querySelector(".foot")!.getBoundingClientRect(), t = document.querySelector(".offline")!.getBoundingClientRect(); return t.top >= f.top && t.bottom <= f.bottom })
+  assert.ok(await fits(), "the message is not cut off")
+  await shot(anna, "full-with-unsent-changes")
+  await anna.setViewportSize({ width: 1440, height: 900 })
+  only.close()
   server.kill("SIGTERM")
   await new Promise((r) => server.once("exit", r))
   server = await serve({ MAX_STORAGE_MB: "0.001" })

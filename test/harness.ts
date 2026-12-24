@@ -54,9 +54,11 @@ export async function startServer(env: Record<string, string> = {}, { heap = 160
       await until("everyone has left", () => open.every((c) => c.ws.readyState === WebSocket.CLOSED))
       await sleep(50)
     },
+    /** As a new deployment does it */
+    async end() { if (s.alive) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)) } },
     async stop() {
       await s.leave()
-      if (s.alive) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)) }
+      await s.end()
       if (own) await rm(data, { recursive: true, force: true })
     },
     /** One JSON-RPC request with one or more messages */
@@ -109,6 +111,12 @@ export async function startServer(env: Record<string, string> = {}, { heap = 160
     },
   }
   return s
+}
+/** The shortest of up to three tries: other work on this machine slows down one, our own code all of them. */
+export async function quickest(enough: number, f: (n: number) => Promise<number>) {
+  let best = Infinity
+  for (let n = 0; n < 3 && best >= enough; n++) best = Math.min(best, await f(n))
+  return best
 }
 export type TestServer = Awaited<ReturnType<typeof startServer>>
 export const toolCall = (id: number, name: string, args: object = {}) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })

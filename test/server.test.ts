@@ -70,6 +70,11 @@ test("connections: slots are taken before anything else and always come back", a
   const count = (code: number) => many.filter((c) => c.closed?.code === code).length
   assert.equal(many.filter((c) => !c.closed).length, 50, JSON.stringify(many.map((c) => c.closed)))
   assert.equal(count(CLOSED.roomFull) + count(CLOSED.visitorFull), 15)
+  // With a second mini it is the visitor's own limit that counts
+  const other = await s.create(), rest = Array.from({ length: 15 }, () => s.open(other, me))
+  await until("an answer for each", () => rest.every((c) => c.closed || c.ws.readyState === 1))
+  await until("the reason", () => rest.filter((c) => c.closed?.code === CLOSED.visitorFull).length === 5)
+  for (const c of rest) c.ws.terminate()
   assert.ok(many.filter((c) => c.closed).every((c) => c.closed!.reason.length > 20))
   for (const c of many) c.ws.terminate()
   await sleep(100)
@@ -95,8 +100,9 @@ test("a large set of offline edits arrives completely, also when the page closes
   for (let i = 0; i < 900; i++) c.send({ t: "edit", mid: `m${i}`, ops: [{ t: "px", cells: [[i % 16, i % 24, "kwry"[(i / 48 | 0) % 4]]] }], label: `Edit ${i}` })
   c.ws.close()
   const d = await s.join(mini, "Ben", visitor())
-  await until("the last edit", () => d.of("edit").some((m) => m.entry.label === "Edit 899"))
-  const seen = [...d.of("welcome")[0]!.entries, ...d.of("edit").map((m) => m.entry)].map((e) => e.id)
+  const heard = () => [...d.of("welcome")[0]!.entries, ...d.of("edit").map((m) => m.entry)]
+  await until("the last edit", () => heard().some((e) => e.label === "Edit 899"))
+  const seen = heard().map((e) => e.id)
   assert.equal(Math.max(...seen), 900)
 })
 
@@ -122,8 +128,8 @@ test("nonsense is answered or ignored, never passed on", async () => {
   assert.match((await s.tool("get_mini", { mini: "a".repeat(200_000) }, me)).error, /at most 300/)
   assert.ok(performance.now() - t < 500)
 })
-const raw = (path: string) => new Promise<{ status: number }>((done) => {
-  const c = connect(Number(new URL(s.url).port), "127.0.0.1", () => c.write(`GET ${path} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n`))
+const raw = (path: string, method = "GET", headers = "", body = "") => new Promise<{ status: number }>((done) => {
+  const c = connect(Number(new URL(s.url).port), "127.0.0.1", () => c.write(`${method} ${path} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n${headers}\r\n${body}`))
   c.once("data", (d) => { done({ status: Number(String(d).split(" ")[1]) }); c.destroy() })
 })
 
@@ -133,6 +139,8 @@ test("when saving fails, people and agents are told, and nothing is lost", async
   c.send({ t: "edit", mid: "1", ops: [{ t: "px", cells: [[1, 1, "k"]] }], label: "Draw" })
   await until("people are told", () => c.of("saving").at(-1)?.ok === false)
   assert.match((await s.tool("get_mini", { mini }, me)).warning, /cannot store/)
+  assert.match((await s.tool("export_3mf", { mini }, me)).warning, /cannot store/)
+  assert.match(((await (await s.rpc(toolCall(1, "see_picture", { mini }), me)).json()) as any).result.content[1].text, /cannot store/)
   assert.equal((await s.join(mini, "Ben", visitor())).of("welcome")[0]!.unsaved, true)
   await rm(block, { recursive: true })
   await until("the message is taken back", () => c.of("saving").at(-1)?.ok === true)
@@ -156,4 +164,57 @@ test("full storage, a damaged file, and today's settings", async () => {
     await until("the page hears why", () => c.closed?.code === CLOSED.damaged)
     assert.equal(full.log.join("").match(/is damaged/g)!.length, 1)
   } finally { await full.stop() }
+})
+
+test("a visitor opening many minis at once does not get past the limit while they are looked up", async () => {
+  const [a, b] = [await s.create(), await s.create()], me = visitor(), many = Array.from({ length: 68 }, (_, i) => s.open(i % 2 ? a! : b!, me))
+  await until("an answer for each", () => many.every((c) => c.closed || c.ws.readyState === 1))
+  await sleep(100)
+  assert.equal(many.filter((c) => !c.closed).length, 60)
+  for (const c of many) c.ws.terminate()
+  await sleep(100)
+})
+
+test("limits on new minis, downloads and sizes", async () => {
+  const me = visitor(), post = () => fetch(s.url + "/api/minis", { method: "POST", body: "{}", headers: me })
+  let mini = ""
+  for (let i = 0; i < 30; i++) { const r = await post(); assert.equal(r.status, 201); mini = ((await r.json()) as any).id }
+  const no = await post()
+  assert.equal(no.status, 429); assert.equal(no.headers.get("retry-after"), "120"); assert.match(((await no.json()) as any).error, /too many new minis/i)
+  assert.match((await s.tool("create_mini", {}, me)).error, /too many new minis/i)
+  await s.tool("draw_rows", { mini, rows: ["kk"], colors: [{ key: "k", hex: "#000000" }] }, me)
+  const got = (await Promise.all(Array.from({ length: 45 }, () => fetch(`${s.url}/api/minis/${mini}/mini.3mf`, { headers: me })))).map((r) => r.status)
+  assert.ok(got.includes(200) && got.includes(429))
+  // Without a length in the header
+  assert.equal((await raw("/mcp", "POST", "transfer-encoding: chunked\r\n", `40100\r\n${" ".repeat(0x40100)}`)).status, 413)
+  const c = await s.join(mini, "Anna", visitor())
+  c.ws.send("x".repeat(300_000))
+  await until("the connection is closed", () => c.closed?.code === 1009)
+  // Nothing to listen to, so nobody can hold connections open with it
+  assert.equal((await fetch(s.url + "/mcp", { headers: { ...me, accept: "text/event-stream" } })).status, 405)
+})
+
+test("create_mini leaves nothing behind when the agent's name is refused", async () => {
+  const me = visitor(), minis = [await s.create(), await s.create()]
+  await Promise.all(Array.from({ length: 30 }, (_, i) => s.tool("get_mini", { mini: minis[i % 2], agent_name: `N${i}` }, me)))
+  const count = async () => (await readdir(s.data)).length, had = await count()
+  assert.match((await s.tool("create_mini", { agent_name: "Fresh" }, me)).error, /new agent names/)
+  assert.equal(await count(), had)
+})
+
+test("only through Cloudflare, and the last edit before a restart", async () => {
+  const cf = { "x-forwarded-for": "172.70.1.2", "cf-connecting-ip": "203.0.113.5" }
+  const only = await startServer({ TRUST_PROXY: "cloudflare", CLOUDFLARE_ONLY: "1" })
+  try {
+    const mini = await only.create("empty", cf)
+    for (const path of ["/", `/m/${mini}`, "/mcp"]) assert.equal((await fetch(only.url + path, { headers: visitor() })).status, 403)
+    const no = only.open(mini, visitor())
+    await until("an answer", () => no.closed)
+    assert.equal(no.closed!.code, 403); assert.equal((await fetch(only.url + "/healthz")).status, 200)
+    const c = await only.join(mini, "Anna", cf)
+    c.send({ t: "edit", mid: "1", ops: [{ t: "px", cells: [[1, 1, "k"]] }], label: "Draw" })
+    await until("the edit", () => c.of("edit").length)
+    await only.end()
+    assert.equal((await only.file(mini)).doc.cells[17], "k")
+  } finally { await only.stop() }
 })

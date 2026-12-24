@@ -3,10 +3,11 @@ import assert from "node:assert/strict"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { after, test } from "node:test"
-import { applyAll, at, blank, cleanOps, ellipse, rect, type Doc, type Op, type Pt } from "../shared/doc.ts"
+import { applyAll, at, blank, cleanOps, ellipse, rect, type Doc, type Op, type Pt, type Px } from "../shared/doc.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { runTool, TOOLS, type Workspace } from "../shared/tools.ts"
 import { Addresses } from "../server/address.ts"
+import { Heavy } from "../server/heavy.ts"
 import { History, tidy } from "../server/history.ts"
 import { Budget, LIMITS, Lookups, Refusal, Slots } from "../server/limits.ts"
 import { person, Rooms, salvage } from "../server/rooms.ts"
@@ -68,7 +69,7 @@ test("history is limited by size and by lines, oldest first, and reports its siz
   assert.ok(Math.abs(h.json().length - h.bytes) < 1000)
   assert.equal(h.add({ by, label: "x", at: 1, undone: false }, [...px(4096, 1), ...px(4096, 2), ...px(4096, 3), ...px(4096, 4), ...px(4096, 5)]), null, "one change that is too large")
   h.trim(0)
-  assert.equal(total, 0)
+  assert.deepEqual(h.entries.map((e) => e.id), [340], "the latest stays"); assert.equal(total, h.bytes)
   assert.equal(h.add({ by, label: "x", at: 1, undone: false }, px(1, 1))!.id, 341, "ids are not used twice")
 })
 
@@ -249,7 +250,7 @@ test("a full storage refuses new minis and keeps old ones working with less hist
   const dir = await temp(), storage = new Storage(dir, 40_000), rooms = new Rooms(storage)
   const room = await rooms.create({ ...blank(64, 64) })
   await mkdir(join(dir, "more"))
-  while (!storage.full) await rooms.create(blank())
+  for (let i = 0; i < 50 && !storage.full; i++) await rooms.create(blank())
   await assert.rejects(rooms.create(blank()), (e: Refusal) => e.status === 507)
   for (let i = 0; i < 20; i++) assert.ok(room.edit(by, [{ t: "px", cells: Array.from({ length: 1000 }, (_, c) => [c % 64, c >> 6, i % 2 ? "k" : "r"]) }], "Draw"))
   await room.saveIfChanged()
@@ -282,6 +283,14 @@ test("minis with a long history make way for others", async () => {
     assert.deepEqual(long.map((r) => r.doc), docs)
     // Not more than needed
     assert.ok(long.some((r, i) => r.has(kept[i])))
+    // Nobody has this one open: it leaves, and the one being drawn on keeps its history.
+    const [idle, drawn] = [...long].sort((a, b) => b.historyBytes - a.historyBytes) as [typeof long[0], typeof long[0]]
+    for (const r of long) await r.saveIfChanged()
+    idle.connections--
+    LIMITS.history = idle.historyBytes + drawn.historyBytes
+    const lines = drawn.entries.length, loaded = rooms.loaded
+    drawn.edit(by, [{ t: "px", cells: [[0, 0, "w"]] }], "Dot")
+    assert.equal(drawn.entries.length, lines + 1); assert.ok(rooms.loaded < loaded)
   } finally { LIMITS.history = most; await rooms.saveAll() }
 })
 
@@ -309,4 +318,61 @@ test("a failing disk: nothing is lost, everyone is told, and it recovers by itse
     storage.write = write
     assert.equal(rooms.loaded, loaded)
   } finally { console.error = real }
+})
+
+test("minis leave the memory only when nothing would be lost", async () => {
+  const dir = await temp(), storage = new Storage(dir, 1e9), rooms = new Rooms(storage), most = LIMITS.rooms, write = storage.write
+  const draw = (r: Awaited<ReturnType<Rooms["create"]>>, x: number) => r.edit(by, [{ t: "px", cells: [[x, 0, "r"]] }], "Draw")
+  try {
+    LIMITS.rooms = 1
+    const a = await rooms.create(blank())
+    a.connections++
+    await assert.rejects(rooms.create(blank()), (e: Refusal) => e.status === 503)
+    a.connections--
+    // Not even while it is being written
+    draw(a, 1)
+    storage.write = async function (this: Storage, ...x: Parameters<typeof write>) { return write.call(this, x[0], ((data) => () => data)(x[1]())).then(async () => { await sleep(100) }) }
+    const saving = a.save()
+    await sleep(20)
+    assert.equal(a.saved, false)
+    await assert.rejects(rooms.create(blank()), (e: Refusal) => e.status === 503)
+    await saving
+    storage.write = write
+    // Someone getting it at this moment holds it
+    const [got, made] = await Promise.allSettled([rooms.get(a.id).then((r) => { r!.connections++; return r }), rooms.create(blank())])
+    assert.equal((got as any).value, a); assert.equal(made.status, "rejected")
+    a.connections--
+    await sleep(5)
+    // An agent that called a moment ago does not hold it
+    a.letIn("someone", person("agent:x", "X", "agent"))
+    const b = await rooms.create(blank())
+    assert.equal(rooms.loaded, 1)
+    const again = (await rooms.get(a.id))!
+    assert.notEqual(again, a); assert.equal(at(again.doc, 1, 0), "r"); assert.notEqual(b.id, a.id)
+  } finally { LIMITS.rooms = most; storage.write = write; await rooms.saveAll() }
+})
+
+test("the latest change can be undone however large it is, also when space is short", () => {
+  const h = new History([]), cells = Array.from({ length: 5000 }, (_, i): Px => [i % 64, i >> 6, "k", "r"])
+  h.add({ by, label: "Small", at: 1, undone: false }, [{ t: "px", cells: [[0, 0, "k", "r"]] }])
+  h.add({ by, label: "Large", at: 1, undone: false }, [{ t: "px", cells }])
+  assert.ok(h.bytes > LIMITS.historyBytesWhenFull)
+  h.trim(LIMITS.historyBytesWhenFull)
+  assert.deepEqual(h.entries.map((e) => e.label), ["Large"])
+})
+
+test("when the thread for heavy work dies, only the job at hand fails", async () => {
+  const heavy = new Heavy(), broken = { ...STARTERS.knight!, palette: null } as unknown as Doc
+  await assert.rejects(heavy.report("a", broken))
+  assert.ok((await heavy.report("a", STARTERS.knight!)).filaments.length)
+})
+
+test("a change whose check fails is still reported as made", async () => {
+  let doc = blank()
+  const w: Workspace = {
+    doc: () => doc, rev: () => 1, people: () => [], entries: () => [], link: () => "", fileLink: () => "", report: async () => { throw new Refusal(503, "busy") },
+    async edit(ops) { doc = applyAll(doc, ops).doc }, async undo() { return null }, async waitForOthers() { return false },
+  }
+  const r: any = await runTool(TOOLS.find((t) => t.name === "draw_rows")!, w, { rows: ["kk"], colors: [{ key: "k", hex: "#000000" }] })
+  assert.match(r.warning, /do not repeat/); assert.equal(r.check, null); assert.match(r.rows[0], /^kk/)
 })
