@@ -173,7 +173,7 @@ dialog h3 { font-size: 16px; margin: 22px 0 4px; }
 .lead { max-width: 62ch; font-size: 17px; }
 .home .primary { font-size: 17px; padding: 12px 20px; }
 .status:empty { display: none; }
-.status { font-weight: 600; color: var(--blade); }
+.status { scroll-margin: 24px; font-weight: 600; color: var(--blade); }
 .home h2 { font-size: 18px; margin-bottom: 12px; }
 .starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px; }
 .starter { display: grid; gap: 2px; text-align: left; border: 0; border-radius: 6px; padding: 8px 14px 14px; background: rgb(9 38 31 / .38); color: inherit; }

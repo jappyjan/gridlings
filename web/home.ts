@@ -13,6 +13,8 @@ async function start(which: string, button: HTMLButtonElement, status: HTMLEleme
   status.textContent = !r ? "The mini could not be created. Check your connection and try again."
     : !r.ok && typeof answer?.error === "string" ? answer.error
     : "The server has a problem. Try again in a few minutes."
+  // On a phone the button may be far below it.
+  status.scrollIntoView({ block: "nearest" })
 }
 
 export function openHome(app: HTMLElement) {
