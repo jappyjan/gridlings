@@ -204,6 +204,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   // ---- header ----
   const title = el("input", { type: "text", className: "title", id: "title", "aria-label": "Name of the mini", maxLength: 60, onchange: () => edit([{ t: "name", name: title.value }], "Renamed the mini"),
     onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") title.blur() } })
+  const rename = el("button", { type: "button", className: "rename", "aria-label": "Rename the mini", title: "Rename", onclick: () => { title.focus(); title.select() } }, icon("pencil"))
   const people = el("ul", { className: "people", "aria-label": "People here" })
   const invite = inviteDialog(id, live, toast)
   const get = async (orca?: string) => {
@@ -235,7 +236,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
   const life = lifeBar(id, live, save, toast)
   const head = el("header", { className: "bar" },
-    el("a", { href: "/", className: "wordmark" }, "Gridlings"), title, people,
+    el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("div", { className: "naming" }, title, rename), people,
     el("button", { type: "button", className: "secondary", onclick: () => invite.open() }, "Invite"),
     el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download 3MF"))
 
@@ -302,7 +303,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   /** Read-only: everything that would change the drawing is out of reach. Looking and downloading go on. */
   const showLock = () => {
     const locked = live.life?.state === "locked"
-    title.readOnly = locked
+    title.readOnly = rename.hidden = locked
     for (const part of [bar, coloursBox, settings, history]) part.inert = locked
     document.body.classList.toggle("locked", locked)
     canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD
