@@ -48,6 +48,11 @@ export async function openStudio(app: HTMLElement, id: string) {
   const canvas = el("canvas", { className: "board", tabIndex: 0, role: "application", "aria-label": BOARD, "aria-describedby": "where" })
   const stage = new Stage(live, canvas)
   stage.key = live.doc.palette[0]?.key ?? EMPTY
+  const all = el("button", { type: "button", className: "show-all", hidden: true, onclick: () => {
+    if (document.activeElement === all) canvas.focus() // the button goes away
+    stage.showAll()
+  } }, "Show all")
+  stage.onZoom = (zoomed) => { all.hidden = !zoomed }
   const where = el("p", { id: "where", className: "where", "aria-live": "polite" })
   let at: Parameters<typeof stage.onHover>[0] = null
   const showWhere = () => {
@@ -257,7 +262,7 @@ export async function openStudio(app: HTMLElement, id: string) {
 
   const settingsBox = el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings), coloursBox = el("section", {}, el("h2", {}, "Colours and heights"), colours, add)
   app.replaceChildren(head, life,
-    el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, foot),
+    el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, all, foot),
     el("aside", { className: "side", "aria-label": "Print" },
       el("section", { className: "view" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses),
       facts, checks,

@@ -10,6 +10,14 @@ const VERB: Record<ToolName, string> = {
   rect: "Drew a rectangle", ellipse: "Drew an ellipse", pick: "", move: "Moved the drawing",
 }
 const RULER = 26
+/** The largest a pixel gets when zooming in. */
+const CLOSEST = 64
+/** So long a stroke by finger can still turn out to be the start of a pinch. */
+const HOLD_MS = 150
+const between = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v))
+/** Where a drawing of this size starts in the view: in the middle if it fits, else without leaving a gap at an edge. */
+const place = (view: number, size: number, want: number, before: number, after: number) =>
+  size <= view - before - after ? (view - size + before - after) / 2 : between(want, view - after - size, before)
 
 export class Stage {
   readonly canvas: HTMLCanvasElement
@@ -19,17 +27,30 @@ export class Stage {
   loose: [number, number][] = []
   onPick: (key: string) => void = () => {}
   onHover: (at: Pt | null) => void = () => {}
+  onZoom: (zoomed: boolean) => void = () => {}
   #live: Live
   #c: CanvasRenderingContext2D
   #w = 0
   #h = 0
   #cell = 10
+  /** 1 shows the whole drawing. */
+  #zoom = 1
+  #fitCell = 10
+  /** The point of the drawing in the middle of the view, in pixels of the drawing. */
+  #centre: Pt = [0, 0]
   #x0 = 0
   #y0 = 0
   #dirty = false
   #hover: Pt | null = null
   #keyboard = false
-  #drag: { tool: ToolName; key: string; from: Pt; last: Pt; stroke: string; queue: Map<string, Px>; moved: boolean } | null = null
+  #drag: { tool: ToolName; key: string; from: Pt; last: Pt; stroke: string; queue: Map<string, Px>; moved: boolean; held: number } | null = null
+  /** The pointer that draws. */
+  #pen: number | null = null
+  /** Filling and picking wait until the finger is lifted: it could be the first of two. */
+  #tap: { at: Pt; tool: ToolName } | null = null
+  #fingers = new Map<number, Pt>()
+  #pinch: { ids: [number, number]; apart: number; zoom: number; at: Pt } | null = null
+  #gesture: { zoom: number; at: Pt } | null = null
   #ghost: Pt[] = []
   #glow: { pixels: Pt[]; by: Person; from: number }[] = []
   #still = matchMedia("(prefers-reduced-motion: reduce)")
@@ -46,8 +67,26 @@ export class Stage {
     live.on("touched", (t) => { this.#glow.push({ ...t, from: performance.now() }); this.draw() })
     canvas.addEventListener("pointerdown", (e) => this.#down(e))
     canvas.addEventListener("pointermove", (e) => this.#moveTo(e))
+    // Without this, iOS shows its text magnifier when a stroke follows a tap. It also stops the tap from leaving a text field, so do that here.
+    canvas.addEventListener("touchstart", (e) => {
+      e.preventDefault()
+      const focused = document.activeElement
+      if (focused !== canvas && focused instanceof HTMLElement) focused.blur()
+    }, { passive: false })
     canvas.addEventListener("pointerup", (e) => this.#up(e))
-    canvas.addEventListener("pointercancel", () => { this.#flush(); this.#drag = null; this.#ghost = []; this.draw() })
+    canvas.addEventListener("pointercancel", (e) => {
+      this.#lift(e)
+      if (e.pointerId !== this.#pen) return
+      this.#flush()
+      this.#drop()
+    })
+    canvas.addEventListener("wheel", (e) => this.#wheel(e), { passive: false })
+    // Safari tells of a pinch on a trackpad this way. It does so for fingers on the glass too, but those are followed as pointers.
+    canvas.addEventListener("gesturestart", (e) => { this.#gesture = this.#fingers.size || this.#drag ? null : { zoom: this.#zoom, at: this.#exact(this.#point(e as MouseEvent)) } })
+    canvas.addEventListener("gesturechange", (e) => {
+      if (this.#gesture) this.#zoomTo(this.#gesture.zoom * (e as MouseEvent & { scale: number }).scale, this.#gesture.at, this.#point(e as MouseEvent))
+    })
+    canvas.addEventListener("gestureend", () => { this.#gesture = null })
     canvas.addEventListener("pointerleave", () => { if (!this.#drag) this.#setHover(null) })
     canvas.addEventListener("contextmenu", (e) => e.preventDefault())
     canvas.addEventListener("keydown", (e) => this.#keys(e))
@@ -69,13 +108,48 @@ export class Stage {
     if (!d || !this.#w) return
     // The base is drawn below the canvas, to scale.
     const base = d.print.stand === "base" ? BASE_THICKNESS / d.print.pixel : 0, w = this.#w - RULER * 2, h = this.#h - RULER * 2
-    this.#cell = Math.max(3, Math.floor(Math.min(w / d.w, h / (d.h + base), 44)))
-    this.#x0 = Math.round((this.#w - this.#cell * d.w) / 2)
-    this.#y0 = Math.round((this.#h - this.#cell * (d.h + base)) / 2 + RULER / 2)
+    this.#fitCell = Math.max(3, Math.floor(Math.min(w / d.w, h / (d.h + base), 44)))
+    this.#setZoom(this.#zoom)
+    const cell = this.#cell, fit = this.#zoom === 1
+    if (fit) this.#centre = [d.w / 2, (d.h + base) / 2] // where zooming out ends
+    const x = place(this.#w, cell * d.w, this.#w / 2 - this.#centre[0] * cell, RULER, RULER)
+    const y = place(this.#h, cell * (d.h + base), this.#h / 2 - this.#centre[1] * cell, RULER * 1.5, RULER / 2)
+    this.#x0 = Math.round(x)
+    this.#y0 = Math.round(y)
+    this.#centre = [(this.#w / 2 - x) / cell, (this.#h / 2 - y) / cell]
+    this.onZoom(!fit)
   }
-  #cellAt(e: PointerEvent | MouseEvent): Pt {
+  #setZoom(zoom: number) {
+    this.#zoom = between(zoom, 1, Math.max(1, CLOSEST / this.#fitCell))
+    if (this.#zoom < 1.03) this.#zoom = 1
+    // Whole pixels of the screen, or hairlines show between the pixels of the drawing.
+    this.#cell = this.#zoom === 1 ? this.#fitCell : Math.round(this.#fitCell * this.#zoom * devicePixelRatio) / devicePixelRatio
+  }
+  /** Zooms so that this point of the drawing ends up at this point of the view. */
+  #zoomTo(zoom: number, at: Pt, to: Pt) {
+    this.#setZoom(zoom)
+    this.#centre = [at[0] + (this.#w / 2 - to[0]) / this.#cell, at[1] + (this.#h / 2 - to[1]) / this.#cell]
+    this.#layout()
+    this.draw()
+  }
+  /** Moves the view. False if there is nothing more to see that way. */
+  #slide(dx: number, dy: number): boolean {
+    const [x, y] = this.#centre
+    this.#centre = [this.#centre[0] + dx / this.#cell, this.#centre[1] + dy / this.#cell]
+    this.#layout()
+    this.draw()
+    return Math.hypot(this.#centre[0] - x, this.#centre[1] - y) > 1e-6
+  }
+  showAll() { this.#zoom = 1; this.#layout(); this.draw() }
+
+  #point(e: MouseEvent): Pt {
     const b = this.canvas.getBoundingClientRect()
-    return [Math.floor((e.clientX - b.left - this.#x0) / this.#cell), Math.floor((e.clientY - b.top - this.#y0) / this.#cell)]
+    return [e.clientX - b.left, e.clientY - b.top]
+  }
+  #exact = ([x, y]: Pt): Pt => [(x - this.#x0) / this.#cell, (y - this.#y0) / this.#cell]
+  #cellAt(e: MouseEvent): Pt {
+    const [x, y] = this.#exact(this.#point(e))
+    return [Math.floor(x), Math.floor(y)]
   }
   #in = ([x, y]: Pt) => x >= 0 && y >= 0 && x < this.#live.doc.w && y < this.#live.doc.h
   #twice = (pts: Pt[]): Pt[] => (this.mirror ? [...pts, ...pts.map(([x, y]): Pt => [this.#live.doc.w - 1 - x, y])] : pts)
@@ -94,9 +168,43 @@ export class Stage {
     if (e.button !== 0 && e.button !== 2) return
     this.#keyboard = false
     this.canvas.setPointerCapture(e.pointerId)
-    this.#begin(this.#cellAt(e), e.altKey ? "pick" : e.button === 2 ? "eraser" : this.tool)
+    const touch = e.pointerType === "touch", at = this.#cellAt(e), tool = e.altKey ? "pick" : e.button === 2 ? "eraser" : this.tool
+    if (touch) {
+      this.#fingers.set(e.pointerId, this.#point(e))
+      if (this.#fingers.size > 1) return this.#startPinch()
+    }
+    this.#pen = e.pointerId
+    if (touch && (tool === "fill" || tool === "pick")) this.#tap = { at, tool }
+    else this.#begin(at, tool, touch)
   }
-  #begin(p: Pt, tool: ToolName) {
+  #startPinch() {
+    // A second finger does not interrupt a stroke that is under way.
+    if (this.#pinch || (this.#drag && !this.#drag.held)) return
+    this.#drop()
+    this.#setHover(null)
+    const [[a, p], [b, q]] = [...this.#fingers] as [[number, Pt], [number, Pt]]
+    this.#pinch = { ids: [a, b], apart: Math.max(1, Math.hypot(p[0] - q[0], p[1] - q[1])), zoom: this.#zoom, at: this.#exact([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]) }
+  }
+  /** Forgets what is being drawn, as far as it is not sent. */
+  #drop() {
+    this.#pen = this.#drag = this.#tap = null
+    this.#ghost = []
+    this.draw()
+  }
+  #lift(e: PointerEvent) {
+    this.#fingers.delete(e.pointerId)
+    if (this.#pinch?.ids.includes(e.pointerId)) this.#pinch = null
+  }
+  #wheel(e: WheelEvent) {
+    if (this.#drag) return
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.#h : 1, to = this.#point(e)
+    // A pinch on a trackpad arrives as a wheel with ctrlKey. One step of a real wheel is far more, so limit it.
+    if (e.ctrlKey) this.#zoomTo(this.#zoom * Math.exp(-between(e.deltaY * unit, -25, 25) / 100), this.#exact(to), to)
+    else if (this.#zoom === 1 || !this.#slide(e.deltaX * unit, e.deltaY * unit)) return
+    e.preventDefault()
+    this.#setHover(this.#cellAt(e))
+  }
+  #begin(p: Pt, tool: ToolName, touch = false) {
     const d = this.#live.doc
     if (tool === "pick") {
       const k = at(d, ...p)
@@ -109,10 +217,19 @@ export class Stage {
       void this.#edit(pts.map(([x, y]): Px => [x, y, this.key]), tool)
       return
     }
-    this.#drag = { tool, key: tool === "eraser" ? EMPTY : this.key, from: p, last: p, stroke: newStroke(), queue: new Map(), moved: false }
+    this.#drag = { tool, key: tool === "eraser" ? EMPTY : this.key, from: p, last: p, stroke: newStroke(), queue: new Map(), moved: false, held: touch ? performance.now() : 0 }
     this.#extend(p)
   }
   #moveTo(e: PointerEvent) {
+    if (e.pointerType === "touch") {
+      if (this.#fingers.has(e.pointerId)) this.#fingers.set(e.pointerId, this.#point(e))
+      if (this.#pinch) {
+        const [p, q] = this.#pinch.ids.map((id) => this.#fingers.get(id)!) as [Pt, Pt]
+        return this.#zoomTo(this.#pinch.zoom * Math.hypot(p[0] - q[0], p[1] - q[1]) / this.#pinch.apart, this.#pinch.at, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])
+      }
+      // The finger left over from a pinch, or one beside the finger that draws
+      if (e.pointerId !== this.#pen) return
+    }
     // Fast strokes: use every point the browser collected, not just the last one.
     const all = this.#drag && e.getCoalescedEvents ? e.getCoalescedEvents() : []
     for (const p of all.length ? all : [e]) {
@@ -123,6 +240,7 @@ export class Stage {
   }
   #extend(p: Pt) {
     const g = this.#drag!
+    if (g.held && (p[0] !== g.from[0] || p[1] !== g.from[1]) && performance.now() - g.held > HOLD_MS) g.held = 0
     if (g.tool === "pencil" || g.tool === "eraser") {
       for (const [x, y] of this.#twice(line(...g.last, ...p))) if (this.#in([x, y])) g.queue.set(`${x},${y}`, [x, y, g.key])
       if (g.queue.size) requestAnimationFrame(() => this.#flush())
@@ -136,15 +254,24 @@ export class Stage {
 
   #flush() {
     const g = this.#drag
-    if (!g?.queue.size) return
+    if (!g?.queue.size || g.held) return
     const cells = [...g.queue.values()]
     g.queue.clear()
     void this.#edit(cells, g.tool, g.stroke)
   }
   #up(e?: PointerEvent) {
-    const g = this.#drag
+    if (e) {
+      const draws = e.pointerId === this.#pen
+      if (draws && this.#drag) this.#moveTo(e)
+      this.#lift(e)
+      if (!draws) return
+      this.#pen = null
+    }
+    const g = this.#drag, tap = this.#tap
+    this.#tap = null
+    if (tap) return this.#begin(tap.at, tap.tool)
     if (!g) return
-    if (e) this.#moveTo(e)
+    g.held = 0
     this.#flush()
     this.#drag = null
     if (g.tool === "move") {
@@ -169,6 +296,7 @@ export class Stage {
       const next: Pt = this.#hover ? [Math.max(0, Math.min(d.w - 1, h[0]! + step[0]!)), Math.max(0, Math.min(d.h - 1, h[1]! + step[1]!))] : (h as Pt)
       this.#keyboard = true
       this.#setHover(next)
+      this.#reveal(next)
       if (this.#drag) this.#extend(next)
     } else if ((e.key === " " || e.key === "Enter") && this.#hover && !e.repeat) {
       e.preventDefault()
@@ -183,6 +311,13 @@ export class Stage {
       this.#ghost = []
       this.draw()
     }
+  }
+
+  /** Keeps the cursor of the keyboard in view, with a pixel to spare. */
+  #reveal([x, y]: Pt) {
+    if (this.#zoom === 1) return
+    const s = this.#cell, over = (at: number, view: number) => (at < s ? at - s : at + 2 * s > view ? at + 2 * s - view : 0)
+    this.#slide(over(this.#x0 + x * s, this.#w), over(this.#y0 + y * s, this.#h))
   }
 
   draw() {
@@ -229,6 +364,11 @@ export class Stage {
       c.fillStyle = "rgba(0,0,0,.32)"
       if (high(x, y + 1) < me) c.fillRect(px, py + s - edge, s, edge)
       if (high(x + 1, y) < me) c.fillRect(px + s - edge, py, edge, s)
+    }
+    // Drawn by finger and not sent yet
+    if (this.#drag?.held) for (const [x, y, k] of this.#drag.queue.values()) {
+      c.fillStyle = swatchOf(d, k)?.hex ?? "#184a3e"
+      c.fillRect(X + x * s, Y + y * s, s, s)
     }
     if (this.#ghost.length) {
       c.fillStyle = this.#drag?.key === EMPTY ? "#184a3e" : swatchOf(d, this.#drag?.key ?? "")?.hex ?? "#fff"
@@ -306,6 +446,7 @@ export class Stage {
     }
   }
   #tag(p: Person, x: number, y: number) {
+    if (x < 0 || y < 0 || x > this.#w || y > this.#h) return // zoomed in on another part
     const c = this.#c
     c.font = "600 12px 'Archivo Variable', sans-serif"
     const w = c.measureText(p.name).width + 12
