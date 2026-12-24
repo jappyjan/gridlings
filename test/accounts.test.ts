@@ -290,7 +290,7 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   assert.equal((await fetch(`${s.url}/api/minis/${id}/mini.3mf`)).status, 200)
   assert.equal((await anna.gallery())[0]!.life!.state, "locked")
 
-  const plan = async (...args: string[]) => { const { execFile } = await import("node:child_process"); return new Promise<string>((ok) => execFile(process.execPath, ["server/plan.ts", ...args], { env: { ...process.env, DATA_DIR: s.data } }, (_, out, err) => ok(out + err))) }
+  const plan = async (...args: string[]) => { const { execFile } = await import("node:child_process"); return new Promise<string>((ok) => execFile(process.execPath, ["--import", "./test/clock.ts", "server/plan.ts", ...args], { env: { ...process.env, DATA_DIR: s.data, CLOCK_AHEAD: String(s.ahead) } }, (_, out, err) => ok(out + err))) }
   const account = (await anna.go("GET", "/api/site")).body.account.id
   assert.match(await plan("u-nobody", "unlimited"), /no account/i); assert.match(await plan(account), /free/)
   assert.match(await plan(account, "unlimited"), /unlimited/)
@@ -299,12 +299,8 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   await s.advance(200 * DAY)
   assert.equal((await files(s, id)).length, 2)
   // Back to free: read-only at once, but there is time left to export
-  // (the script knows only the real time, for which this mini is long overdue, so somebody without minis tries it)
-  const ben = (await (await new Browser(s).signIn(102)).go("GET", "/api/site")).body.account.id
-  await plan(ben, "unlimited"); assert.match(await plan(ben, "free"), /free/)
-  assert.ok(Math.abs(row(s, "SELECT free_since FROM accounts WHERE id = ?", ben)[0].free_since - Date.now()) < 60_000, "the script says since when")
-  const back = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }) // the same in the test's time
-  back.prepare("UPDATE accounts SET plan = 'free', free_since = ? WHERE id = ?").run(Date.now() + 291 * DAY, account); back.close()
+  assert.match(await plan(account, "free"), /free/)
+  assert.ok(Math.abs(row(s, "SELECT free_since FROM accounts")[0].free_since - Date.now() - s.ahead) < 60_000, "the script says since when")
   await until("locked again", () => c.of("life").at(-1)?.life?.state === "locked")
   await s.advance(29 * DAY)
   assert.equal((await files(s, id)).length, 2)

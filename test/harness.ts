@@ -66,6 +66,8 @@ async function launch(env: Env, { heap = 160, data = "", clock = false, port = 0
   const clients: Client[] = []
   const s = {
     url, data, log, pid: p.pid!,
+    /** Only with `clock`: how far the server's time is ahead */
+    ahead: 0,
     get alive() { return p.exitCode === null && p.signalCode === null },
     async leave() {
       const open = clients.splice(0)
@@ -83,6 +85,7 @@ async function launch(env: Env, { heap = 160, data = "", clock = false, port = 0
     /** Only with `clock`: time jumps ahead, and whatever is due gets removed. */
     async advance(ms: number) {
       await new Promise((ok) => { p.once("message", ok); p.send({ ahead: ms }) })
+      s.ahead += ms
       await sleep(250)
     },
     /** One JSON-RPC request with one or more messages */
