@@ -218,5 +218,7 @@ try {
 } finally {
   await browser.close()
   server.kill()
+  await new Promise((r) => (server.exitCode ?? server.signalCode) === null ? server.once("exit", r) : r(0))
+  await rm(data, { recursive: true, force: true })
 }
 process.exit(0)
