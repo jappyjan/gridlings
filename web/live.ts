@@ -1,0 +1,172 @@
+// The browser's copy of a drawing. Your own edits show at once; the server decides the order.
+import { applyAll, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
+import type { Entry, Person, ToClient, ToServer } from "../shared/protocol.ts"
+import { me } from "./dom.ts"
+
+type Pending = { mid: string; ops: Op[]; label: string; stroke?: string; agent?: string; done: () => void; fail: (e: Error) => void }
+type Events = {
+  doc: void
+  people: void
+  entries: void
+  online: boolean
+  cursor: void
+  /** Someone else changed these pixels */
+  touched: { by: Person; pixels: Pt[] }
+  refused: string
+}
+
+let count = 0
+const uid = () => `${me.id}-${Date.now().toString(36)}-${count++}`
+
+export class Live {
+  doc!: Doc
+  rev = 0
+  entries: Entry[] = []
+  people: Person[] = []
+  you!: Person
+  cursors = new Map<string, [number, number]>()
+  online = false
+  #server!: Doc
+  #pending: Pending[] = []
+  #toggles = new Map<string, { done: () => void; fail: (e: Error) => void }>()
+  #ws?: WebSocket
+  #retry = 500
+  #sent: Promise<void> = Promise.resolve()
+  #id: string
+  #on: { [K in keyof Events]?: Set<(v: Events[K]) => void> } = {}
+  #ready?: () => void
+
+  constructor(id: string) { this.#id = id }
+
+  on<K extends keyof Events>(name: K, fn: (v: Events[K]) => void): () => void {
+    const set = ((this.#on[name] as Set<(v: Events[K]) => void>) ??= new Set() as any)
+    set.add(fn)
+    return () => set.delete(fn)
+  }
+  #emit<K extends keyof Events>(name: K, ...v: Events[K] extends void ? [] : [Events[K]]) {
+    for (const fn of (this.#on[name] as Set<(v?: unknown) => void>) ?? []) fn(v[0])
+  }
+
+  connect(): Promise<void> {
+    return new Promise((ready) => { this.#ready = ready; this.#open() })
+  }
+  #open() {
+    const ws = (this.#ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live/${this.#id}`))
+    ws.onopen = () => this.#send({ t: "hello", id: me.id, name: me.name })
+    ws.onmessage = (e) => this.#hear(JSON.parse(e.data) as ToClient)
+    ws.onclose = () => {
+      if (this.online) { this.online = false; this.#emit("online", false) }
+      for (const t of this.#toggles.values()) t.fail(new Error("The connection dropped."))
+      this.#toggles.clear()
+      setTimeout(() => this.#open(), (this.#retry = Math.min(this.#retry * 1.7, 8000)))
+    }
+  }
+  #send(m: ToServer) { if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(m)) }
+
+  #hear(m: ToClient) {
+    if (m.t === "welcome") {
+      this.#server = m.doc
+      this.rev = m.rev
+      this.entries = m.entries
+      this.people = m.people
+      this.you = m.you
+      this.cursors.clear()
+      this.online = true
+      this.#retry = 500
+      // Anything drawn while offline goes out now. The server ignores what it already has.
+      for (const p of this.#pending) this.#push(p)
+      this.#rebuild()
+      this.#emit("people"); this.#emit("entries"); this.#emit("online", true)
+      this.#ready?.()
+    } else if (m.t === "edit") {
+      const before = this.doc
+      this.#server = applyAll(this.#server, m.ops).doc
+      this.rev = m.rev
+      const mine = this.#pending.findIndex((p) => p.mid === m.mid)
+      const done = mine >= 0 ? this.#pending.splice(mine, 1)[0]!.done : undefined
+      if (m.entry.id) {
+        const i = this.entries.findIndex((e) => e.id === m.entry.id)
+        if (i >= 0) this.entries[i] = m.entry
+        else this.entries.push(m.entry)
+      }
+      this.#rebuild()
+      if (m.by.id !== this.you.id) {
+        const pixels = changedPixels(before, this.doc)
+        if (pixels.length) this.#emit("touched", { by: m.by, pixels })
+      }
+      this.#emit("entries")
+      done?.()
+      if (m.mid) { this.#toggles.get(m.mid)?.done(); this.#toggles.delete(m.mid) }
+    } else if (m.t === "refused") {
+      const i = this.#pending.findIndex((p) => p.mid === m.mid)
+      if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(new Error(m.reason)); this.#rebuild() }
+      if (m.mid) { this.#toggles.get(m.mid)?.fail(new Error(m.reason)); this.#toggles.delete(m.mid) }
+      this.#emit("refused", m.reason)
+    } else if (m.t === "people") {
+      this.people = m.people
+      this.#emit("people")
+    } else if (m.t === "cursor") {
+      if (m.id === this.you?.id) return
+      if (m.at) this.cursors.set(m.id, m.at)
+      else this.cursors.delete(m.id)
+      this.#emit("cursor")
+    }
+  }
+
+  #rebuild() {
+    let d = this.#server
+    for (const p of this.#pending) { try { d = applyAll(d, p.ops).doc } catch { /* the server will refuse it */ } }
+    this.doc = d
+    this.#emit("doc")
+  }
+  #push({ mid, ops, label, stroke, agent }: Pending) { this.#send({ t: "edit", mid, ops, label, stroke, agent }) }
+
+  /** Shows at once; the promise settles when everyone has it. Throws if the edit is invalid. */
+  edit(ops: Op[], label: string, how: { stroke?: string; agent?: string } = {}): Promise<void> {
+    const before = this.doc
+    this.doc = applyAll(before, ops).doc
+    const sent = new Promise<void>((done, fail) => {
+      const p: Pending = { mid: uid(), ops, label, ...how, done, fail }
+      this.#pending.push(p)
+      this.#push(p)
+      this.#emit("doc")
+      if (how.agent) {
+        const pixels = changedPixels(before, this.doc), id = "agent:" + how.agent.toLowerCase()
+        const by = this.people.find((q) => q.id === id) ?? { id, name: how.agent, kind: "agent", colour: "#e4572e" }
+        if (pixels.length) this.#emit("touched", { by, pixels })
+      }
+    })
+    this.#sent = sent.catch(() => {})
+    return sent
+  }
+  /** One step back or forward through your own changes, after everything you drew has arrived. */
+  step(which: "undoable" | "redoable"): Promise<void> {
+    if (!this.online) return Promise.reject(new Error("You are offline. Undo works again once you are reconnected."))
+    return this.#sent.then(() => {
+      const e = this[which]
+      if (e) return this.setUndone(e, which === "undoable")
+    })
+  }
+  /** Undo or redo one change. The list changes at once, so pressing undo twice quickly undoes two changes. */
+  setUndone(entry: Entry, undone: boolean): Promise<void> {
+    if (!this.online) return Promise.reject(new Error("You are offline. Undo works again once you are reconnected."))
+    return new Promise((done, fail) => {
+      const mid = uid()
+      this.#toggles.set(mid, { done, fail })
+      this.entries = this.entries.map((e) => (e.id === entry.id ? { ...e, undone } : e))
+      this.#send({ t: "undo", entry: entry.id, undone, mid })
+      this.#emit("entries")
+    })
+  }
+  #mine = () => this.entries.filter((e) => e.by.id === this.you.id)
+  get undoable() { return this.#mine().findLast((e) => !e.undone) }
+  get redoable() {
+    const mine = this.#mine(), last = mine.findLastIndex((e) => !e.undone)
+    return mine[last + 1]
+  }
+  cursor(at: [number, number] | null) { this.#send({ t: "cursor", at }) }
+  agentHere(name: string) { this.#send({ t: "agent", name }) }
+  rename() { this.#send({ t: "hello", id: me.id, name: me.name }) }
+  get settled() { return this.#pending.length === 0 }
+}
+export const newStroke = uid

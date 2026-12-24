@@ -1,0 +1,285 @@
+// What an agent can do. The same list is offered inside the page (WebMCP) and
+// over HTTP (MCP), so an agent works the same way from either side.
+import {
+  at, changedPixels, colourKey, ellipse, EMPTY, flood, hexColour, line, MAX_COLOURS, MAX_SIDE, MIN_SIDE,
+  rect, rows, swatchOf, BadEdit, type Doc, type Op, type Print, type Pt, type Px,
+} from "./doc.ts"
+import { report, coreColour } from "./solid.ts"
+import { ORCA_PRINTERS } from "./threemf.ts"
+import type { Entry, Person } from "./protocol.ts"
+
+export type Workspace = {
+  doc(): Doc
+  rev(): number
+  people(): Person[]
+  entries(): Entry[]
+  link(): string
+  fileLink(orcaPrinter?: string): string
+  /** Resolves once everyone has the change. */
+  edit(ops: Op[], label: string): Promise<void>
+  /** Undo this agent's latest change. */
+  undo(): Promise<string | null>
+  /** Resolves after the next change by someone else, or after the time is up. */
+  waitForOthers(sinceRev: number, ms: number, signal?: AbortSignal): Promise<boolean>
+}
+
+type Schema = Record<string, unknown>
+export type Tool = {
+  name: string
+  title: string
+  description: string
+  input: { properties: Record<string, Schema>; required?: string[] }
+  readOnly?: boolean
+  run(w: Workspace, input: any, signal?: AbortSignal): Promise<Record<string, unknown>>
+}
+
+const S = (description: string, extra: Schema = {}): Schema => ({ type: "string", description, ...extra })
+const N = (description: string, extra: Schema = {}): Schema => ({ type: "number", description, ...extra })
+const I = (description: string, extra: Schema = {}): Schema => ({ type: "integer", description, ...extra })
+const B = (description: string): Schema => ({ type: "boolean", description })
+
+const COLOURS: Schema = {
+  type: "array", maxItems: MAX_COLOURS,
+  description: "Colours to add or change. New colours need key and hex.",
+  items: {
+    type: "object", required: ["key"], additionalProperties: false,
+    properties: {
+      key: S("One letter or digit. This character stands for the colour in the pixel rows.", { pattern: "^[A-Za-z0-9]$" }),
+      name: S("Short name, for example: Steel"),
+      hex: S("Filament colour, for example #9aa5b1. Two keys may share a hex to give one filament two heights."),
+      height_mm: N("How far this colour stands out from the plate, in mm. Typical: outline 0.4, body 0.8, details 1.2.", { minimum: 0.2, maximum: 6 }),
+    },
+  },
+}
+
+function colourOps(d: Doc, list: any): Op[] {
+  if (list == null) return []
+  if (!Array.isArray(list)) throw new BadEdit("colors must be a list.")
+  return list.map((c: any): Op => {
+    const key = colourKey(c?.key), old = swatchOf(d, key)
+    if (!old && c.hex == null) throw new BadEdit(`Colour "${key}" is new, so it needs a hex value.`)
+    return { t: "swatch", swatch: {
+      key, name: c.name ?? old?.name ?? key.toUpperCase(),
+      hex: c.hex != null ? hexColour(c.hex) : old!.hex, height: c.height_mm ?? old?.height ?? 0.8,
+    } }
+  })
+}
+
+const needKey = (d: Doc, ops: Op[], key: unknown): string => {
+  if (key === EMPTY) return EMPTY
+  const k = colourKey(key)
+  if (!swatchOf(d, k) && !ops.some((o) => o.t === "swatch" && o.swatch.key === k))
+    throw new BadEdit(`There is no colour "${k}". Keys in use: ${d.palette.map((s) => s.key).join(" ") || "none"}. Add it with "colors".`)
+  return k
+}
+
+export function state(w: Workspace): Record<string, unknown> {
+  const d = w.doc(), r = report(d)
+  return {
+    name: d.name, rev: w.rev(), width: d.w, height: d.h,
+    rows: rows(d),
+    colors: d.palette.map((s) => ({ key: s.key, name: s.name, hex: s.hex, height_mm: s.height, pixels: d.cells.split(s.key).length - 1 })),
+    print: {
+      pixel_mm: d.print.pixel, plate_mm: d.print.core, layer_mm: d.print.layer, back: d.print.back, fit_gap_mm: d.print.gap, stand: d.print.stand,
+      base_diameter_mm: d.print.baseDiameter, plate_color: coreColour(d),
+    },
+    check: {
+      finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, grams: r.grams,
+      problems: r.problems, notes: r.notes, ...(r.loose.length ? { loose_pixels: r.loose.slice(0, 40) } : {}),
+    },
+  }
+}
+
+export const TOOLS: Tool[] = [
+  {
+    name: "get_mini", title: "Look at the mini", readOnly: true,
+    description: "Read the drawing: pixel rows as text ('.' is empty, any other character is a colour key; first row is the top), colours with their heights, print settings, printability check, and who else is here. Call this first, and again before editing if others are drawing.",
+    input: { properties: {} },
+    run: async (w) => ({
+      ...state(w), link: w.link(),
+      people: w.people().map((p) => ({ name: p.name, kind: p.kind })),
+      recent_changes: w.entries().filter((e) => !e.undone).slice(-8).map((e) => `${e.by.name}: ${e.label}`),
+    }),
+  },
+  {
+    name: "draw_rows", title: "Draw pixel rows",
+    description: "Draw a block of pixels from text, one string per row. The best way to draw a figure: write it out as text art with one colour key per pixel. Everyone in the drawing sees it at once. The canvas grows if the rows do not fit. For a sturdy print: use a dark outline, keep every part connected, and give a standing figure feet in the lowest row.",
+    input: {
+      required: ["rows"],
+      properties: {
+        rows: { type: "array", items: { type: "string", maxLength: MAX_SIDE }, minItems: 1, maxItems: MAX_SIDE, description: "Rows from top to bottom. '.' is empty." },
+        x: I("Column of the left edge, 0 is the leftmost.", { default: 0, minimum: 0, maximum: MAX_SIDE - 1 }),
+        y: I("Row of the top edge, 0 is the top.", { default: 0, minimum: 0, maximum: MAX_SIDE - 1 }),
+        colors: COLOURS,
+        mirror: B("Rows are the left half; the right half is added as a mirror image."),
+        keep_empty: B("'.' leaves the pixel underneath as it is instead of erasing it."),
+        clear_first: B("Start over: erase everything and fit the canvas to these rows."),
+        name: S("New name for the mini."),
+      },
+    },
+    async run(w, i) {
+      const d = w.doc(), ops = colourOps(d, i.colors)
+      if (!Array.isArray(i.rows) || !i.rows.length || i.rows.some((r: unknown) => typeof r !== "string")) throw new BadEdit("rows must be a list of strings.")
+      let art: string[] = i.rows.map((r: string) => r.replaceAll(" ", EMPTY))
+      const half = Math.max(...art.map((r) => r.length))
+      art = art.map((r) => r.padEnd(half, EMPTY))
+      if (i.mirror) art = art.map((r) => r + [...r].reverse().join(""))
+      const x0 = i.x ?? 0, y0 = i.y ?? 0, w1 = x0 + art[0]!.length, h1 = y0 + art.length
+      if (w1 > MAX_SIDE || h1 > MAX_SIDE) throw new BadEdit(`That reaches ${w1} x ${h1} pixels. The canvas can be at most ${MAX_SIDE} x ${MAX_SIDE}.`)
+      const cells: Px[] = []
+      if (i.clear_first) for (const [x, y] of rect(0, 0, d.w - 1, d.h - 1, true)) if (at(d, x, y) !== EMPTY) cells.push([x, y, EMPTY])
+      if (cells.length) ops.push({ t: "px", cells: cells.splice(0) })
+      const cw = Math.max(i.clear_first ? MIN_SIDE : d.w, w1), ch = Math.max(i.clear_first ? MIN_SIDE : d.h, h1)
+      if (cw !== d.w || ch !== d.h) ops.push({ t: "size", w: cw, h: ch, ox: 0, oy: 0 })
+      const known = new Set<string>([EMPTY])
+      art.forEach((row, y) => [...row].forEach((k, x) => {
+        if (!known.has(k)) known.add(needKey(d, ops, k))
+        if (k !== EMPTY || !i.keep_empty) cells.push([x0 + x, y0 + y, k])
+      }))
+      ops.push({ t: "px", cells })
+      if (i.name) ops.push({ t: "name", name: i.name })
+      await w.edit(ops, i.clear_first ? `Drew ${i.name || "a new mini"}` : `Drew ${art[0]!.length} × ${art.length} pixels`)
+      return state(w)
+    },
+  },
+  {
+    name: "draw_shapes", title: "Draw shapes",
+    description: "Draw lines, rectangles, ellipses, flood fills or single pixels, in the order given. Good for corrections and large areas.",
+    input: {
+      required: ["shapes"],
+      properties: {
+        shapes: {
+          type: "array", minItems: 1, maxItems: 100,
+          items: {
+            type: "object", required: ["shape", "key", "x", "y"], additionalProperties: false,
+            properties: {
+              shape: S("What to draw. fill replaces the connected area at x, y.", { enum: ["pixel", "line", "rect", "ellipse", "fill"] }),
+              key: S("Colour key, or '.' to erase."),
+              x: I("Column, 0 is left"), y: I("Row, 0 is top"),
+              x2: I("Column of the opposite end or corner"), y2: I("Row of the opposite end or corner"),
+              outline: B("Only the edge of a rect or ellipse."),
+            },
+          },
+        },
+        mirror: B("Also draw each shape mirrored left to right."),
+        colors: COLOURS,
+      },
+    },
+    async run(w, i) {
+      const d = w.doc(), ops = colourOps(d, i.colors)
+      if (!Array.isArray(i.shapes)) throw new BadEdit("shapes must be a list.")
+      let now = d.cells.split("")
+      for (const s of i.shapes) {
+        const key = needKey(d, ops, s.key), x2 = s.x2 ?? s.x, y2 = s.y2 ?? s.y
+        if (![s.x, s.y, x2, y2].every((v) => Number.isInteger(v) && Math.abs(v) <= 2 * MAX_SIDE)) throw new BadEdit("Shape positions must be whole numbers on the canvas.")
+        const draw = (flip: (x: number) => number) => {
+          const [a, b] = [flip(s.x), flip(x2)]
+          const pts: Pt[] =
+            s.shape === "pixel" ? [[a, s.y]] :
+            s.shape === "line" ? line(a, s.y, b, y2) :
+            s.shape === "rect" ? rect(a, s.y, b, y2, !s.outline) :
+            s.shape === "ellipse" ? ellipse(a, s.y, b, y2, !s.outline) :
+            s.shape === "fill" ? flood({ ...d, cells: now.join("") }, a, s.y) : []
+          for (const [x, y] of pts) if (x >= 0 && y >= 0 && x < d.w && y < d.h) now[y * d.w + x] = key
+        }
+        draw((x) => x)
+        if (i.mirror) draw((x) => d.w - 1 - x)
+      }
+      const after = { ...d, cells: now.join("") }
+      ops.push({ t: "px", cells: changedPixels(d, after).map(([x, y]) => [x, y, now[y * d.w + x]!]) })
+      await w.edit(ops, i.shapes.length === 1 ? ({ pixel: "Drew a pixel", line: "Drew a line", rect: "Drew a rectangle", ellipse: "Drew an ellipse", fill: "Filled an area" } as Record<string, string>)[i.shapes[0].shape] ?? "Drew a shape" : `Drew ${i.shapes.length} shapes`)
+      return state(w)
+    },
+  },
+  {
+    name: "set_colors", title: "Change colours and heights",
+    description: "Add, recolour or rename colours, set how far each one stands out, or remove colours. Changing a colour recolours every pixel that uses it. Heights make the 2.5D relief: put the outline low and details such as eyes, buckles or a blade edge high.",
+    input: { properties: { colors: COLOURS, remove: { type: "array", items: { type: "string" }, description: "Colour keys to remove. Their pixels become empty." } } },
+    async run(w, i) {
+      const ops = colourOps(w.doc(), i.colors)
+      for (const k of i.remove ?? []) ops.push({ t: "unswatch", key: colourKey(k) })
+      if (!ops.length) throw new BadEdit("Give colors, remove, or both.")
+      await w.edit(ops, "Changed the colours")
+      return state(w)
+    },
+  },
+  {
+    name: "set_mini", title: "Change size and print settings",
+    description: "Rename the mini, resize the canvas (the feet stay in place), or change how it is printed.",
+    input: {
+      properties: {
+        name: S("Name of the mini"),
+        width: I("Canvas width in pixels", { minimum: MIN_SIDE, maximum: MAX_SIDE }),
+        height: I("Canvas height in pixels", { minimum: MIN_SIDE, maximum: MAX_SIDE }),
+        pixel_mm: N("Size of one pixel. 0.8 mm or more for a 0.4 mm nozzle.", { minimum: 0.4, maximum: 5 }),
+        plate_mm: N("Thickness of the solid plate behind the colours", { minimum: 0.4, maximum: 6 }),
+        layer_mm: N("Layer height. Heights are rounded to whole layers.", { minimum: 0.08, maximum: 0.32 }),
+        back: S("double: two halves with full relief on both sides, joined with pegs. picture: one piece with the drawing printed flat into its back. plain: one piece, the back is one colour.", { enum: ["double", "picture", "plain"] }),
+        fit_gap_mm: N("Air on each side of pegs and base tab. Larger if the parts do not fit, smaller if they fall out.", { minimum: 0, maximum: 0.5 }),
+        stand: S("base: a round base with a slot. none: just the flat figure, for magnets, badges or tools.", { enum: ["base", "none"] }),
+        base_diameter_mm: N("Base diameter. 25.6 fits one square of a 1-inch grid.", { minimum: 15, maximum: 110 }),
+        base_color: S("Hex colour of the base, or auto to match the plate"),
+        plate_color: S("Hex colour of the plate, or auto for the darkest colour in use"),
+      },
+    },
+    async run(w, i) {
+      const d = w.doc(), ops: Op[] = [], patch: Partial<Print> = {}
+      if (i.name != null) ops.push({ t: "name", name: i.name })
+      if (i.width != null || i.height != null) ops.push(resize(d, i.width ?? d.w, i.height ?? d.h))
+      if (i.pixel_mm != null) patch.pixel = i.pixel_mm
+      if (i.plate_mm != null) patch.core = i.plate_mm
+      if (i.layer_mm != null) patch.layer = i.layer_mm
+      if (i.back != null) patch.back = i.back
+      if (i.fit_gap_mm != null) patch.gap = i.fit_gap_mm
+      if (i.stand != null) patch.stand = i.stand
+      if (i.base_diameter_mm != null) patch.baseDiameter = i.base_diameter_mm
+      if (i.base_color != null) patch.baseHex = i.base_color
+      if (i.plate_color != null) patch.coreHex = i.plate_color
+      if (Object.keys(patch).length) ops.push({ t: "print", patch })
+      if (!ops.length) throw new BadEdit("Nothing to change was given.")
+      await w.edit(ops, "Changed the settings")
+      return state(w)
+    },
+  },
+  {
+    name: "undo", title: "Undo my last change",
+    description: "Take back your own latest change. Work others did afterwards stays.",
+    input: { properties: {} },
+    async run(w) {
+      const label = await w.undo()
+      return { undone: label ?? "You have no change left to undo.", ...state(w) }
+    },
+  },
+  {
+    name: "wait_for_changes", title: "Wait for the others", readOnly: true,
+    description: "Wait until someone else changes the drawing, then get the new state. Use it to take turns with people who are drawing live. Returns changed: false if nothing happened in time.",
+    input: {
+      required: ["since_rev"],
+      properties: { since_rev: I("The rev from your last result"), seconds: I("How long to wait", { minimum: 1, maximum: 50, default: 25 }) },
+    },
+    async run(w, i, signal) {
+      const changed = await w.waitForOthers(Number(i.since_rev) || 0, Math.min(50, Math.max(1, Number(i.seconds) || 25)) * 1000, signal)
+      return { changed, recent_changes: changed ? w.entries().slice(-5).map((e) => `${e.by.name}: ${e.label}${e.undone ? " (undone)" : ""}`) : [], ...state(w) }
+    },
+  },
+  {
+    name: "export_3mf", title: "Get the 3MF file", readOnly: true,
+    description: "Get a download link for the print file, one part per colour, with the base beside the mini. Fix the listed problems first.",
+    input: { properties: { orca_printer: S("Only if the person uses OrcaSlicer: their printer. Leave out for Bambu Studio and everything else.", { enum: Object.keys(ORCA_PRINTERS) }) } },
+    async run(w, i) {
+      const r = report(w.doc())
+      if (!r.filaments.length) throw new BadEdit("Nothing is drawn yet, so there is nothing to print.")
+      if (i.orca_printer != null && !Object.hasOwn(ORCA_PRINTERS, i.orca_printer)) throw new BadEdit(`orca_printer must be one of: ${Object.keys(ORCA_PRINTERS).join(", ")}.`)
+      return { file: w.fileLink(i.orca_printer), finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, problems: r.problems, notes: r.notes }
+    },
+  },
+]
+
+/** Resize with the feet and the middle staying where they are. */
+export const resize = (d: Doc, w: number, h: number): Op => ({ t: "size", w, h, ox: Math.floor((w - d.w) / 2), oy: h - d.h })
+
+export const inputSchema = (t: Tool, extra: Record<string, Schema> = {}, required: string[] = []) => ({
+  type: "object" as const, additionalProperties: false,
+  properties: { ...extra, ...t.input.properties },
+  required: [...required, ...(t.input.required ?? [])],
+})

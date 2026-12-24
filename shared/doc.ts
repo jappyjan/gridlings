@@ -1,0 +1,237 @@
+// The drawing, and the only ways to change it. Browser, server and agents all
+// go through apply(), so every copy of a drawing ends up identical.
+
+export const EMPTY = "."
+export const MAX_SIDE = 64
+export const MIN_SIDE = 4
+export const MAX_COLOURS = 16
+
+export type Swatch = { key: string; name: string; hex: string; height: number }
+export type Print = {
+  /** Side of one pixel, mm */
+  pixel: number
+  /** Thickness of the solid plate behind the colours, mm */
+  core: number
+  /** Layer height, mm. Every height is a whole number of layers. */
+  layer: number
+  /**
+   * "double": two halves with full relief, joined back to back with pegs.
+   * "picture": one piece, the drawing is printed flat into its back.
+   * "plain": one piece, the back is one filament.
+   */
+  back: "double" | "picture" | "plain"
+  /** Air on each side of the pegs and of the tab in the base, mm */
+  gap: number
+  stand: "base" | "none"
+  baseDiameter: number
+  /** "auto" uses the plate's filament, which saves filament changes. */
+  baseHex: string
+  /** Filament of the plate; "auto" picks the darkest colour in use. */
+  coreHex: string
+}
+export type Doc = { name: string; w: number; h: number; cells: string; palette: Swatch[]; print: Print }
+
+/** x, y, new key, and optionally: only if the pixel still has this key. */
+export type Px = [x: number, y: number, key: string, onlyIf?: string]
+export type Op =
+  | { t: "px"; cells: Px[] }
+  | { t: "swatch"; swatch: Swatch }
+  | { t: "unswatch"; key: string }
+  | { t: "size"; w: number; h: number; ox: number; oy: number }
+  | { t: "print"; patch: Partial<Print> }
+  | { t: "name"; name: string }
+
+export const DEFAULT_PRINT: Print = {
+  pixel: 1.6, core: 1.6, layer: 0.2, back: "double", gap: 0.1, stand: "base",
+  baseDiameter: 25.6, baseHex: "auto", coreHex: "auto",
+}
+
+export const blank = (w = 16, h = 24, name = "Untitled mini"): Doc => ({
+  name, w, h, cells: EMPTY.repeat(w * h),
+  palette: [
+    { key: "k", name: "Black", hex: "#1d1f24", height: 0.4 },
+    { key: "w", name: "White", hex: "#f2f0e8", height: 0.8 },
+    { key: "r", name: "Red", hex: "#c8372d", height: 0.8 },
+    { key: "y", name: "Yellow", hex: "#f0b323", height: 1 },
+  ],
+  print: { ...DEFAULT_PRINT },
+})
+
+export const at = (d: Doc, x: number, y: number) =>
+  x < 0 || y < 0 || x >= d.w || y >= d.h ? EMPTY : d.cells[y * d.w + x]!
+export const rows = (d: Doc) => Array.from({ length: d.h }, (_, y) => d.cells.slice(y * d.w, (y + 1) * d.w))
+export const swatchOf = (d: Doc, key: string) => d.palette.find((s) => s.key === key)
+
+export class BadEdit extends Error {}
+const bad = (m: string): never => { throw new BadEdit(m) }
+
+const num = (v: unknown, lo: number, hi: number, what: string) =>
+  typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : bad(`${what} must be a number from ${lo} to ${hi}.`)
+const int = (v: unknown, lo: number, hi: number, what: string) =>
+  Number.isInteger(num(v, lo, hi, what)) ? (v as number) : bad(`${what} must be a whole number.`)
+const text = (v: unknown, what: string) =>
+  typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 60) : bad(`${what} must be text.`)
+const oneOf = <T extends string>(v: unknown, all: readonly T[], what: string): T =>
+  all.includes(v as T) ? (v as T) : bad(`${what} must be one of: ${all.join(", ")}.`)
+
+export const hexColour = (v: unknown, what = "Colour"): string => {
+  const m = typeof v === "string" && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim())
+  if (!m) return bad(`${what} must be a hex colour such as #c8372d.`)
+  const s = m[1]!.toLowerCase()
+  return "#" + (s.length === 3 ? [...s].map((c) => c + c).join("") : s)
+}
+export const colourKey = (v: unknown): string =>
+  typeof v === "string" && /^[A-Za-z0-9]$/.test(v) ? v : bad("A colour key must be a single letter or digit.")
+
+export const snap = (mm: number, layer: number) => +(Math.max(1, Math.round(mm / layer)) * layer).toFixed(3)
+
+const cleanSwatch = (s: Swatch, layer: number): Swatch => ({
+  key: colourKey(s?.key), name: text(s.name, "Colour name") || "Colour",
+  hex: hexColour(s.hex), height: snap(num(s.height, 0, 6, "Colour height (mm)"), layer),
+})
+const cleanPrint = (p: Print): Print => {
+  const layer = num(p.layer, 0.08, 0.32, "Layer height (mm)")
+  return {
+    layer,
+    pixel: num(p.pixel, 0.4, 5, "Pixel size (mm)"),
+    core: snap(num(p.core, 0.4, 6, "Plate thickness (mm)"), layer),
+    back: oneOf(p.back, ["double", "picture", "plain"], "Back"),
+    gap: num(p.gap, 0, 0.5, "Fit gap (mm)"),
+    stand: oneOf(p.stand, ["base", "none"], "Stand"),
+    baseDiameter: num(p.baseDiameter, 15, 110, "Base diameter (mm)"),
+    baseHex: p.baseHex === "auto" ? "auto" : hexColour(p.baseHex, "Base colour"),
+    coreHex: p.coreHex === "auto" ? "auto" : hexColour(p.coreHex, "Plate colour"),
+  }
+}
+/** Applies one edit. Returns the new drawing and the edits that undo it. */
+export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
+  switch (op?.t) {
+    case "px": {
+      if (!Array.isArray(op.cells) || op.cells.length > MAX_SIDE * MAX_SIDE * 2) bad("Too many pixels in one edit.")
+      const cells = [...d.cells], back: Px[] = []
+      for (const c of op.cells) {
+        if (!Array.isArray(c)) bad("A pixel must be [x, y, key].")
+        const [x, y, key, onlyIf] = c
+        // Someone may have cropped the canvas or removed the colour meanwhile: skip, don't fail.
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= d.w || y >= d.h) continue
+        if (key !== EMPTY && !swatchOf(d, key)) continue
+        const i = y * d.w + x, was = cells[i]!
+        if (was === key || (onlyIf != null && was !== onlyIf)) continue
+        cells[i] = key
+        back.push([x, y, was, key])
+      }
+      if (!back.length) return { doc: d, inverse: [] }
+      return { doc: { ...d, cells: cells.join("") }, inverse: [{ t: "px", cells: back.reverse() }] }
+    }
+    case "swatch": {
+      const s = cleanSwatch(op.swatch, d.print.layer), old = swatchOf(d, s.key)
+      if (old && JSON.stringify(old) === JSON.stringify(s)) return { doc: d, inverse: [] }
+      if (!old && d.palette.length >= MAX_COLOURS) bad(`A mini can have at most ${MAX_COLOURS} colours.`)
+      return {
+        doc: { ...d, palette: old ? d.palette.map((p) => (p.key === s.key ? s : p)) : [...d.palette, s] },
+        inverse: [old ? { t: "swatch", swatch: old } : { t: "unswatch", key: s.key }],
+      }
+    }
+    case "unswatch": {
+      const old = swatchOf(d, op.key)
+      if (!old) return { doc: d, inverse: [] }
+      const back: Px[] = []
+      for (let i = 0; i < d.cells.length; i++) if (d.cells[i] === op.key) back.push([i % d.w, (i / d.w) | 0, op.key, EMPTY])
+      return {
+        doc: { ...d, palette: d.palette.filter((p) => p !== old), cells: d.cells.replaceAll(op.key, EMPTY) },
+        inverse: [{ t: "swatch", swatch: old }, { t: "px", cells: back }],
+      }
+    }
+    case "size": {
+      const w = int(op.w, MIN_SIDE, MAX_SIDE, "Width"), h = int(op.h, MIN_SIDE, MAX_SIDE, "Height")
+      const ox = int(op.ox, -MAX_SIDE, MAX_SIDE, "Offset"), oy = int(op.oy, -MAX_SIDE, MAX_SIDE, "Offset")
+      if (w === d.w && h === d.h && !ox && !oy) return { doc: d, inverse: [] }
+      let cells = ""
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells += at(d, x - ox, y - oy)
+      const lost: Px[] = []
+      for (let y = 0; y < d.h; y++) for (let x = 0; x < d.w; x++) {
+        const k = at(d, x, y), nx = x + ox, ny = y + oy
+        if (k !== EMPTY && (nx < 0 || ny < 0 || nx >= w || ny >= h)) lost.push([x, y, k, EMPTY])
+      }
+      const inverse: Op[] = [{ t: "size", w: d.w, h: d.h, ox: -ox, oy: -oy }]
+      if (lost.length) inverse.push({ t: "px", cells: lost })
+      return { doc: { ...d, w, h, cells }, inverse }
+    }
+    case "print": {
+      const patch = op.patch ?? {}, print = cleanPrint({ ...d.print, ...patch })
+      const undo = Object.fromEntries(Object.keys(patch).filter((k) => k in d.print).map((k) => [k, d.print[k as keyof Print]]))
+      const palette = print.layer === d.print.layer ? d.palette : d.palette.map((s) => ({ ...s, height: snap(s.height, print.layer) }))
+      if (JSON.stringify(print) === JSON.stringify(cleanPrint(d.print))) return { doc: d, inverse: [] }
+      // A new layer height rounds the colour heights, so undo has to bring those back too.
+      const heights = d.palette.filter((s, i) => s.height !== palette[i]!.height).map((swatch): Op => ({ t: "swatch", swatch }))
+      return { doc: { ...d, print, palette }, inverse: [{ t: "print", patch: undo }, ...heights] }
+    }
+    case "name": {
+      const name = text(op.name, "Name") || "Untitled mini"
+      return name === d.name ? { doc: d, inverse: [] } : { doc: { ...d, name }, inverse: [{ t: "name", name: d.name }] }
+    }
+    default:
+      return bad("Unknown edit.")
+  }
+}
+
+/** All or nothing: throws BadEdit without a partial result. */
+export function applyAll(d: Doc, ops: Op[]): { doc: Doc; inverse: Op[] } {
+  const inverse: Op[] = []
+  for (const op of ops) {
+    const r = apply(d, op)
+    d = r.doc
+    inverse.unshift(...r.inverse)
+  }
+  return { doc: d, inverse }
+}
+
+// ---- drawing helpers, shared by the mouse tools and the agent tools ----
+
+export type Pt = [number, number]
+
+export function line(x0: number, y0: number, x1: number, y1: number): Pt[] {
+  const out: Pt[] = [], dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0)
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1
+  for (let e = dx + dy; ; ) {
+    out.push([x0, y0])
+    if (x0 === x1 && y0 === y1) return out
+    const e2 = 2 * e
+    if (e2 >= dy) { e += dy; x0 += sx }
+    if (e2 <= dx) { e += dx; y0 += sy }
+  }
+}
+
+export function rect(x0: number, y0: number, x1: number, y1: number, filled: boolean): Pt[] {
+  const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)], out: Pt[] = []
+  for (let y = t; y <= b; y++) for (let x = l; x <= r; x++)
+    if (filled || x === l || x === r || y === t || y === b) out.push([x, y])
+  return out
+}
+
+export function ellipse(x0: number, y0: number, x1: number, y1: number, filled: boolean): Pt[] {
+  const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
+  const cx = (l + r) / 2, cy = (t + b) / 2, rx = (r - l + 1) / 2, ry = (b - t + 1) / 2
+  const inside = (x: number, y: number) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1
+  return rect(l, t, r, b, true).filter(([x, y]) => inside(x, y) &&
+    (filled || !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1))))
+}
+
+export function flood(d: Doc, x: number, y: number): Pt[] {
+  if (x < 0 || y < 0 || x >= d.w || y >= d.h) return []
+  const from = at(d, x, y), seen = new Set<number>([y * d.w + x]), queue: Pt[] = [[x, y]]
+  for (const [a, b] of queue) for (const [nx, ny] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]] as Pt[]) {
+    if (nx < 0 || ny < 0 || nx >= d.w || ny >= d.h || seen.has(ny * d.w + nx) || at(d, nx, ny) !== from) continue
+    seen.add(ny * d.w + nx)
+    queue.push([nx, ny])
+  }
+  return queue
+}
+
+/** Pixels that differ between two versions. */
+export function changedPixels(a: Doc, b: Doc): Pt[] {
+  if (a.w !== b.w || a.h !== b.h) return rect(0, 0, b.w - 1, b.h - 1, true)
+  const out: Pt[] = []
+  if (a.cells !== b.cells) for (let i = 0; i < b.cells.length; i++) if (a.cells[i] !== b.cells[i]) out.push([i % b.w, (i / b.w) | 0])
+  return out
+}
