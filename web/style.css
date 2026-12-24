@@ -28,7 +28,7 @@ button { cursor: pointer; }
 /* Like an app: fingers scroll, they never zoom the page. main.ts does the same where browsers ignore this. */
 html { touch-action: pan-x pan-y; }
 /* A stroke or a long press on something you operate must not select it. What you type stays selectable. */
-button, summary, label, .bar, .mat, .view, .colours, .frame { -webkit-user-select: none; user-select: none; }
+button, summary, label, .bar, .mat, .scene, .colours, .frame { -webkit-user-select: none; user-select: none; }
 button { -webkit-touch-callout: none; }
 input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select: text; user-select: text; }
 /* iOS zooms in on a focused field with smaller text. */
@@ -51,8 +51,14 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 .studio .mat, .studio .side { grid-row: 3; }
 .studio .opening { grid-column: 1 / -1; padding: 40px; }
 .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--rule); }
-.title { flex: 1 1 120px; min-width: 0; font-size: 17px; font-weight: 600; border: 0; border-bottom: 1.5px solid transparent; background: none; padding: 6px 4px; margin-left: 8px; text-overflow: ellipsis; }
-.title:hover { border-color: var(--rule); }
+.naming { flex: 1 1 120px; min-width: 0; display: flex; align-items: center; gap: 4px; margin-left: 8px; }
+/* As wide as the name, so the pencil sits right behind it. */
+.title { field-sizing: content; min-width: 2ch; max-width: 100%; flex: 0 1 auto; font-size: 17px; font-weight: 600; border: 0; border-bottom: 1.5px solid transparent; background: none; padding: 6px 4px; text-overflow: ellipsis; }
+.title:not(:read-only):hover, .naming:has(.rename:hover) .title { border-color: var(--rule); }
+.rename { flex: none; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); }
+.rename[hidden] { display: none; }
+.rename svg { width: 16.5px; height: 16.5px; }
+@media (hover: hover) { .rename:hover { background: var(--case); color: var(--ink); } }
 .people { position: relative; display: flex; gap: 4px; }
 .people li { min-width: 30px; height: 30px; padding: 0 9px; display: grid; place-items: center; background: var(--who); color: #fff; font-weight: 700; font-size: 13px; border-radius: 15px; white-space: nowrap; }
 .people .agent { border-radius: 3px; }
@@ -79,9 +85,15 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 
 .side { overflow-y: auto; background: var(--case); border-left: 1px solid var(--rule); padding: 0 16px 24px; display: flex; flex-direction: column; gap: 18px; }
 .side > * { flex: none; }
-.view { position: relative; margin: 0 -16px; background: radial-gradient(circle at 50% 78%, #2f7a67, var(--mat) 45%, var(--mat-deep)); }
-.view canvas { display: block; width: 100%; height: 310px; cursor: grab; }
-.view canvas:active { cursor: grabbing; }
+.view { position: relative; margin: 0 -16px; }
+.view:not(:has(.no3d)) { min-height: 310px; } /* also while the scene is in the dialog */
+.scene { position: relative; background: radial-gradient(circle at 50% 78%, #2f7a67, var(--mat) 45%, var(--mat-deep)); }
+.scene canvas { display: block; width: 100%; height: 310px; cursor: grab; touch-action: pan-y; }
+.scene canvas:active { cursor: grabbing; }
+.corner { position: absolute; right: 12px; top: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 4px; background: rgb(9 38 31 / .7); color: var(--on-mat); }
+.corner svg { width: 18px; height: 18px; }
+@media (hover: hover) { .corner:hover { background: rgb(9 38 31); } }
+:is(.scene, .view, .large) :focus-visible { outline-color: var(--blade); }
 .no3d { color: var(--on-mat); padding: 40px 16px 60px; }
 .switch { position: absolute; left: 12px; bottom: 12px; display: flex; background: rgb(9 38 31 / .7); border-radius: 4px; padding: 3px; }
 .switch button { border: 0; background: none; color: var(--on-mat); font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 3px; min-height: 28px; }
@@ -145,6 +157,9 @@ input[type="radio"]:focus-visible + .chip { outline: 3px solid #1769d2; outline-
 .undone .what { text-decoration: line-through; color: var(--muted); }
 
 dialog { width: min(560px, calc(100vw - 24px)); border: 0; border-radius: 8px; background: var(--paper); color: var(--ink); padding: 24px; box-shadow: 0 20px 60px rgb(0 0 0 / .45); }
+.large { width: calc(100vw - 48px); height: calc(100dvh - 48px); max-width: none; max-height: none; padding: 0; overflow: hidden; }
+.large .scene, .large canvas { height: 100%; }
+.large canvas { touch-action: none; }
 dialog::backdrop { background: rgb(9 38 31 / .6); }
 dialog h2 { font: 600 26px/1.1 var(--display); margin-bottom: 14px; }
 dialog h3 { font-size: 16px; margin: 22px 0 4px; }
@@ -194,7 +209,8 @@ a.secondary { color: inherit; }
   .studio .side { grid-row: 4; }
   .bar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
   .bar .wordmark { font-size: 22px; }
-  .bar .title { flex-basis: 40%; }
+  .bar .naming { flex-basis: 40%; }
+  .rename { width: 40px; height: 40px; }
   .people { min-width: 0; overflow: hidden; }
   .bar .primary, .bar .secondary { padding: 8px 12px; }
   .side { overflow: visible; border-left: 0; }
@@ -205,6 +221,8 @@ a.secondary { color: inherit; }
   .tools [role="separator"] { border-top: 0; border-left: 1px solid var(--rule); margin: 4px 2px; }
   .foot { padding: 0 12px; min-height: 40px; }
   .where { display: none; }
+  .large { width: 100vw; height: 100dvh; border-radius: 0; }
+  .corner { width: 44px; height: 44px; }
 }
 
 /* High contrast: shadows and backgrounds are gone, so what they showed needs a border. */
@@ -213,7 +231,7 @@ a.secondary { color: inherit; }
   .primary { border-width: 3px; }
   dialog { border: 2px solid; }
   .tools button, .switch button { border: 1px solid transparent; }
-  .tools, .switch, .show-all, .colours li.on { border: 1px solid; }
+  .tools, .switch, .show-all, .corner, .colours li.on { border: 1px solid; }
   .tools button[aria-pressed="true"], .switch button[aria-pressed="true"] { border-color: Highlight; outline: 2px solid Highlight; outline-offset: -3px; }
   .life.urgent { border: 3px solid; }
   /* Here the colour itself is what matters. */

@@ -15,12 +15,12 @@ export type Print = {
   /** Layer height, mm. Every height is a whole number of layers. */
   layer: number
   /**
-   * "double": two halves with full relief, joined back to back with pegs.
+   * "double": two halves with full relief, joined back to back with spring clips.
    * "picture": one piece, the drawing is printed flat into its back.
    * "plain": one piece, the back is one filament.
    */
   back: "double" | "picture" | "plain"
-  /** Air on each side of the pegs and of the tab in the base, mm */
+  /** Air on each side of the tab in the base, mm. More than usual also makes the base grip and the clips softer. */
   gap: number
   stand: "base" | "none"
   baseDiameter: number
