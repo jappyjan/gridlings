@@ -25,6 +25,14 @@ h2 { font-size: 15px; font-weight: 700; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid #1769d2; outline-offset: 2px; }
+/* Like an app: fingers scroll, they never zoom the page. main.ts does the same where browsers ignore this. */
+html { touch-action: pan-x pan-y; }
+/* A stroke or a long press on something you operate must not select it. What you type stays selectable. */
+button, summary, label, .bar, .mat, .scene, .colours, .frame { -webkit-user-select: none; user-select: none; }
+button { -webkit-touch-callout: none; }
+input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select: text; user-select: text; }
+/* iOS zooms in on a focused field with smaller text. */
+@media (any-pointer: coarse) { input, select { font-size: 16px; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .wordmark { font: 600 26px/1 var(--display); color: inherit; text-decoration: none; letter-spacing: .01em; }
 
@@ -68,6 +76,7 @@ button { cursor: pointer; }
 .tools [aria-disabled="true"] { opacity: .35; cursor: default; }
 .tools [role="separator"] { border-top: 1px solid var(--rule); margin: 2px 4px; }
 @media (hover: hover) { .tools button:not([aria-pressed="true"], [aria-disabled="true"]):hover { background: var(--case); } }
+.show-all { position: absolute; right: 12px; bottom: 56px; min-height: 36px; padding: 6px 14px; border: 0; border-radius: 4px; background: var(--paper); color: var(--ink); font-weight: 650; box-shadow: 0 3px 0 rgb(0 0 0 / .25); }
 .foot { position: absolute; inset: auto 0 0; min-height: 44px; padding: 0 14px 0 84px; display: flex; align-items: center; gap: 16px; font-size: 13.5px; background: var(--mat-deep); }
 .where { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .offline { font-weight: 650; color: var(--blade); }
@@ -197,7 +206,7 @@ a.secondary { color: inherit; }
 .counts { font-size: 13.5px; color: var(--muted); white-space: nowrap; }
 .viewing .title { flex: 1 1 120px; margin: 0 0 0 8px; border: 0; overflow: hidden; white-space: nowrap; }
 .viewing .mat, .viewing .side { grid-row: 2 / -1; }
-.viewing .board { inset: 0 0 44px; width: 100%; height: calc(100% - 44px); cursor: default; touch-action: pan-x pan-y pinch-zoom; }
+.viewing .board { inset: 0 0 44px; width: 100%; height: calc(100% - 44px); cursor: default; touch-action: pan-x pan-y; }
 .viewing .foot { padding-left: 14px; }
 .viewing .colours li { grid-template-columns: 30px 1fr auto; }
 .viewing .chip { cursor: default; }
@@ -250,6 +259,7 @@ a.secondary { color: inherit; }
   .side { overflow: visible; border-left: 0; }
   .board { inset: 60px 0 40px; width: 100%; height: calc(100% - 100px); }
   .tools { flex-direction: row; left: 8px; right: 8px; top: 8px; translate: none; max-height: none; overflow-x: auto; }
+  .show-all { bottom: 50px; min-height: 40px; }
   .tools button { min-width: 40px; min-height: 40px; }
   .tools [role="separator"] { border-top: 0; border-left: 1px solid var(--rule); margin: 4px 2px; }
   .foot { padding: 0 12px; min-height: 40px; }
@@ -277,7 +287,7 @@ a.secondary { color: inherit; }
   .primary { border-width: 3px; }
   dialog { border: 2px solid; }
   .tools button, .switch button { border: 1px solid transparent; }
-  .tools, .switch, .corner, .colours li.on { border: 1px solid; }
+  .tools, .switch, .show-all, .corner, .colours li.on { border: 1px solid; }
   .tools button[aria-pressed="true"], .switch button[aria-pressed="true"], .shots [aria-pressed="true"] { border-color: Highlight; outline: 2px solid Highlight; outline-offset: -3px; }
   .life.urgent { border: 3px solid; }
   /* Here the colour itself is what matters. */

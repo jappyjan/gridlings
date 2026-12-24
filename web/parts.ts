@@ -6,6 +6,7 @@ import { el, icon, prefs } from "./dom.ts"
 import { Live } from "./live.ts"
 import { Preview, type Pose } from "./preview.ts"
 import { legalLinks, saveAsFile, site } from "./site.ts"
+import type { Stage } from "./stage.ts"
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
 export const tellOnce = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text }
@@ -56,6 +57,16 @@ export const BACKS: [Print["back"], string][] = [["double", "Relief, two halves"
 /** By diameter in mm */
 export const BASES: [string, string][] = [["25.6", "1 inch grid"], ["51.2", "2 inch grid"], ["32", "32 mm round"], ["40", "40 mm round"]]
 export const whereText = (d: Doc, at: Pt | null) => (at ? `Column ${at[0] + 1}, row ${at[1] + 1}: ${swatchOf(d, d.cells[at[1] * d.w + at[0]]!)?.name ?? "empty"}` : "")
+
+/** Shows while the drawing is zoomed in, and leads back to all of it. */
+export function showAll(stage: Stage) {
+  const all = el("button", { type: "button", className: "show-all", hidden: true, onclick: () => {
+    if (document.activeElement === all) stage.canvas.focus() // the button goes away
+    stage.showAll()
+  } }, "Show all")
+  stage.onZoom = (zoomed) => { all.hidden = !zoomed }
+  return all
+}
 
 export function toaster() {
   const say = el("p", { role: "status", className: "toast" })

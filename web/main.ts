@@ -3,6 +3,14 @@ import "@fontsource/pixelify-sans/600.css"
 import "./style.css"
 import { takeSecret } from "./site.ts"
 
+// The page never zooms by gesture, like an app. iOS ignores the viewport and touch-action here, so take the gestures:
+// a double tap, a pinch in Safari, and a pinch on a trackpad (a wheel with ctrlKey). The browser's zoom keys and menu still work.
+const take = (e: Event) => e.preventDefault()
+document.addEventListener("dblclick", take)
+document.addEventListener("gesturestart", take, { passive: false })
+document.addEventListener("gesturechange", take, { passive: false })
+document.addEventListener("wheel", (e) => { if (e.ctrlKey) take(e) }, { passive: false })
+
 const app = document.getElementById("app")!
 const [, way, id] = /^\/([mv])\/([\w-]+)$/.exec(location.pathname) ?? []
 if (id && way === "m") takeSecret(id)

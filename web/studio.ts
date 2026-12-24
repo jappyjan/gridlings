@@ -3,7 +3,7 @@ import type { Entry } from "../shared/protocol.ts"
 import { resize } from "../shared/tools.ts"
 import { el, icon, recent } from "./dom.ts"
 import { newStroke, type Live } from "./live.ts"
-import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, tellOnce, toaster, whereText } from "./parts.ts"
+import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
 import { shareDialog } from "./share.ts"
 import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
@@ -204,7 +204,7 @@ export async function openStudio(app: HTMLElement, id: string) {
 
   const settingsBox = el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings), coloursBox = el("section", {}, el("h2", {}, "Colours and heights"), colours, add)
   app.replaceChildren(head, life.bar,
-    el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, foot),
+    el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, showAll(stage), foot),
     el("aside", { className: "side", "aria-label": "Print" },
       print.view, print.facts, print.checks,
       coloursBox, settingsBox,

@@ -1,7 +1,7 @@
 // The page behind a view-only link: the drawing live, in 3D and as a file, and nothing to change it with.
 import { heightText } from "../shared/doc.ts"
 import { el, icon, recent } from "./dom.ts"
-import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, tellOnce, toaster, whereText } from "./parts.ts"
+import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
 import { shareView } from "./share.ts"
 import { legalLinks } from "./site.ts"
 import { Stage } from "./stage.ts"
@@ -25,7 +25,7 @@ export async function openView(app: HTMLElement, id: string) {
     el("header", { className: "bar" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title,
       counts, el("p", { className: "badge" }, icon("eye"), "View only"),
       el("button", { type: "button", className: "secondary", onclick: () => share.showModal() }, "Share"), downloadButton()),
-    el("section", { className: "mat", "aria-label": "Drawing" }, canvas, el("div", { className: "foot" }, where, offline)),
+    el("section", { className: "mat", "aria-label": "Drawing" }, canvas, showAll(stage), el("div", { className: "foot" }, where, offline)),
     el("aside", { className: "side", "aria-label": "Print" }, print.view, print.facts, print.checks,
       el("section", {}, el("h2", {}, "Colours and heights"), colours),
       el("section", {}, el("h2", {}, "Size and print settings"), settings),
