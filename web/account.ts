@@ -1,12 +1,12 @@
 import { el } from "./dom.ts"
 import { loadGallery, notIn, saveAll } from "./gallery.ts"
-import { ask, cameBack, confirm, page, Refused, site } from "./site.ts"
+import { ask, cameBack, confirm, page, Refused, sayNow, site } from "./site.ts"
 
 export async function openAccount(app: HTMLElement) {
   const title = "Your account", told = cameBack(), status = el("p", { role: "status", className: "status" })
   page(app, title, el("p", {}, "Loading your account…"))
   const s = await site(), instead = notIn(s, "/account", "You are not signed in.")
-  if (told) status.textContent = told
+  sayNow(status, told)
   if (instead) return page(app, title, status, ...instead)
   const { account, terms } = s!, { id, minis, unlimited } = account!
 
@@ -36,6 +36,7 @@ export async function openAccount(app: HTMLElement) {
       throw e
     }
     page(app, "Your account was deleted", el("p", { role: "status" }, now ? `Your account and ${what} were deleted.` : "Your account was deleted."), el("a", { className: "primary", href: "/" }, "To the start page"))
+    app.querySelector("h1")!.focus()
   })
   page(app, title, status,
     el("dl", { className: "facts" },

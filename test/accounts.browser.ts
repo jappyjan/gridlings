@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { chromium, type BrowserContext, type Page } from "playwright"
 import { unzipSync } from "fflate"
+import { STARTERS } from "../shared/starters.ts"
 import { settings, startGitHub } from "./github.ts"
 import { startServer } from "./harness.ts"
 
@@ -61,6 +62,16 @@ try {
   await anna.getByRole("link", { name: "Cancel" }).click()
   await says(anna, ".life", /Signing in was cancelled/)
   assert.equal(anna.url(), link)
+  // Too long at GitHub: the way back is forgotten, the mini is not
+  await anna.getByRole("button", { name: "Keep this mini" }).click()
+  await anna.getByRole("dialog").getByRole("button", { name: "Sign in with GitHub" }).click()
+  await annas.clearCookies({ name: "gridlings-signin" })
+  await anna.getByRole("link", { name: "Continue as user 101" }).click()
+  await says(anna, ".life", /Signing in did not work/)
+  assert.equal(anna.url(), link)
+  // A link with a wrong secret does not cost the right one
+  await anna.goto(`${link}#keep=${"x".repeat(43)}`); await until("the address is clean", async () => anna.url() === link)
+  await anna.reload(); await anna.locator(".board").waitFor()
   await shot(anna, "05-sign-in-cancelled")
   await anna.locator(".board").focus()
   for (let i = 0; i < 12; i++) { await anna.keyboard.press("ArrowLeft"); await anna.keyboard.press("Space") }
@@ -71,6 +82,7 @@ try {
   assert.equal(anna.url(), link)
   await says(ben, ".life", /Somebody keeps this mini in their gallery/)
   assert.equal(await anna.evaluate(() => localStorage.getItem("gridlings.keep")), "[]")
+  assert.notEqual((await s.file(id)).doc.cells, STARTERS.knight!.cells, "what was drawn right before is there")
   await shot(anna, "06-editor-kept-owner")
   step("keeping goes through sign-in and back by itself, and everyone sees it")
 
@@ -102,6 +114,9 @@ try {
   for (let i = 0; i < 4; i++) { await anna.keyboard.press("Space"); await anna.keyboard.press("ArrowUp") }
   await says(anna, ".toast", /read-only because its free period has ended/)
   await shot(anna, "08-editor-locked-owner")
+  await anna.getByRole("button", { name: "Invite" }).click()
+  await says(anna, "dialog[open]", /It is read-only/); assert.equal(await anna.getByText("Bring an agent").isVisible(), false)
+  await shot(anna, "08-invite-locked"); await anna.keyboard.press("Escape")
   await anna.getByRole("button", { name: "Download 3MF" }).click()
   await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: /Bambu Studio/ }).click()])
   await anna.goto(`${site}/m/${old}`)
@@ -174,7 +189,8 @@ try {
 
   // A keep link from an agent
   const made = await s.tool("create_mini", { name: "Agent's ghost", start_from: "knight" })
-  await anna.goto(made.keep_link)
+  await anna.goto(made.link); await says(anna, ".life", /Only the person who started it/)
+  await anna.evaluate((to) => { location.href = to }, made.keep_link) // in the same tab
   await anna.getByRole("button", { name: "Keep this mini" }).waitFor()
   assert.ok(!anna.url().includes("#")); await says(anna, ".life", /Nobody keeps this mini yet/)
   await anna.getByRole("button", { name: "Invite" }).click()
@@ -239,7 +255,7 @@ try {
   await anna.goto(site + "/gallery"); await says(anna, "main", /temporarily unavailable/); await shot(anna, "20-accounts-down")
   await anna.goto(site); await anna.getByRole("button", { name: /Knight/ }).click()
   await says(anna, ".life", /not in your gallery, because accounts are temporarily unavailable/); await shot(anna, "20-started-while-down")
-  await ben.goto(`${site}/m/${bens}`); await ben.locator(".board").waitFor(); assert.equal(await ben.locator(".life").isVisible(), false)
+  await ben.goto(`${site}/m/${bens}`); await ben.locator(".board").waitFor(); await says(ben, ".life", /temporarily unavailable.*no mini is removed/); await shot(ben, "20-editor-while-down")
   await s.end()
   for (const f of ["gridlings.db", "gridlings.db.expected"]) await rm(join(s.data, f))
   s = await startServer({}, { data: s.data, port })

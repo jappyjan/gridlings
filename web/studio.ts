@@ -16,6 +16,8 @@ const TOOLS: [ToolName, string, string][] = [
 ]
 const NEW_COLOURS = ["#2f5fb3", "#5f9e3a", "#7a4a2b", "#9aa5b1", "#f08a3c", "#8a4fbf", "#f49ac8", "#27a69a", "#ecd9b0", "#6b7280", "#a3d65c", "#4bb3e6"]
 
+const BOARD = "Drawing board. Arrow keys move the cursor, space draws."
+
 export async function openStudio(app: HTMLElement, id: string) {
   document.body.className = "studio"
   const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
@@ -43,7 +45,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
 
   // ---- drawing board ----
-  const canvas = el("canvas", { className: "board", tabIndex: 0, role: "application", "aria-label": "Drawing board. Arrow keys move the cursor, space draws.", "aria-describedby": "where" })
+  const canvas = el("canvas", { className: "board", tabIndex: 0, role: "application", "aria-label": BOARD, "aria-describedby": "where" })
   const stage = new Stage(live, canvas)
   stage.key = live.doc.palette[0]?.key ?? EMPTY
   const where = el("p", { id: "where", className: "where", "aria-live": "polite" })
@@ -294,7 +296,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   live.on("people", showPeople)
   live.on("refused", toast)
   const showStatus = () => tellOnce(offline,
-    !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : "Offline. Keep drawing, your changes are sent when you are back.")
+    !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : live.life?.state === "locked" ? "Offline. This page connects again by itself." : "Offline. Keep drawing, your changes are sent when you are back.")
     : live.unsaved ? "Not saved: the server has a problem. Keep this page open, it tries again." : "")
   live.on("status", showStatus)
   /** Read-only: everything that would change the drawing is out of reach. Looking and downloading go on. */
@@ -303,6 +305,8 @@ export async function openStudio(app: HTMLElement, id: string) {
     title.readOnly = locked
     for (const part of [bar, coloursBox, settings, history]) part.inert = locked
     document.body.classList.toggle("locked", locked)
+    canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD
+    invite.lock(locked)
   }
   live.on("life", showLock)
   show(); showHistory(); showPeople(); showStatus(); showLock()
@@ -352,17 +356,25 @@ function inviteDialog(id: string, live: Live, toast: (t: string) => void) {
       el("button", { type: "button", className: "secondary", onclick: async () => toast((await copy(value)) ? "Copied" : "Copying was blocked. Select the text and copy it.") }, "Copy")))
   const name = el("input", { id: "my-name", type: "text", maxLength: 24, value: me.name === "Guest" ? "" : me.name, placeholder: "Guest", autocomplete: "nickname", onchange: () => { me.rename(name.value); live.rename() } })
   const browser = el("p", { className: "webmcp" })
-  const dialog = el("dialog", { closedby: "any", "aria-labelledby": "invite-title" },
-    el("h2", { id: "invite-title" }, "Draw together"),
-    el("div", { className: "copy" }, el("label", { htmlFor: "my-name" }, "Your name"), el("span", {}, name)),
-    row("share", "Link for people. Anyone who has it can draw.", link),
+  const title = el("h2", { id: "invite-title" }), share = row("share", "", link)
+  const agents = el("div", {},
     el("h3", {}, "Bring an agent"),
     row("mcp", "Connect Claude Code once. Other MCP clients: use the address at the end.", command),
     row("ask", "Then ask it", ask),
-    browser,
+    browser)
+  const dialog = el("dialog", { closedby: "any", "aria-labelledby": "invite-title" },
+    title,
+    el("div", { className: "copy" }, el("label", { htmlFor: "my-name" }, "Your name"), el("span", {}, name)),
+    share, agents,
     el("form", { method: "dialog" }, el("button", { className: "primary" }, "Done")))
   return {
     dialog, open: () => dialog.showModal(),
+    /** Nobody can draw in it any more. */
+    lock(locked: boolean) {
+      title.textContent = locked ? "Show this mini" : "Draw together"
+      share.querySelector("label")!.textContent = locked ? "Link for people. Anyone who has it can look at the mini and save it. It is read-only." : "Link for people. Anyone who has it can draw."
+      agents.hidden = locked
+    },
     agent(n: number) {
       browser.textContent = n
         ? `WebMCP is on: an agent in this browser can use ${n} drawing tools on this page.`

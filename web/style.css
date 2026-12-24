@@ -140,6 +140,7 @@ dialog::backdrop { background: rgb(9 38 31 / .6); }
 dialog h2 { font: 600 26px/1.1 var(--display); margin-bottom: 14px; }
 dialog h3 { font-size: 16px; margin: 22px 0 4px; }
 .copy { margin-top: 12px; }
+.copy + div[hidden] + form { margin-top: 18px; }
 .copy label { display: block; font-size: 13.5px; color: var(--muted); margin-bottom: 4px; }
 .copy span { display: flex; gap: 8px; }
 .webmcp { margin: 18px 0; padding-left: 12px; border-left: 3px solid var(--rule); font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
@@ -166,6 +167,7 @@ a.secondary { color: inherit; }
 .life > a { color: inherit; font-weight: 600; }
 .life .primary, .life .secondary { min-height: 32px; padding: 5px 12px; }
 .life.urgent { background: var(--alert); border-color: var(--alert); color: #fff; }
+.life.urgent > :focus-visible { outline-color: #fff; }
 .life.urgent .secondary:hover { background: rgb(255 255 255 / .16); }
 .life.urgent dialog { color: var(--ink); }
 .locked .tools, .locked .colours, .locked .colours + .quiet, .locked .settings { opacity: .5; }
@@ -216,7 +218,7 @@ a.secondary { color: inherit; }
 .lead { max-width: 62ch; font-size: 17px; }
 .home .primary { font-size: 17px; padding: 12px 20px; }
 .status:empty { display: none; }
-.status { scroll-margin: 24px; font-weight: 600; color: var(--blade); }
+.status { overflow-wrap: anywhere; scroll-margin: 24px; font-weight: 600; color: var(--blade); }
 .home h2 { font-size: 18px; margin-bottom: 12px; }
 .starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px; }
 .starter { display: grid; gap: 2px; text-align: left; border: 0; border-radius: 6px; padding: 8px 14px 14px; background: rgb(9 38 31 / .38); color: inherit; }
@@ -226,6 +228,7 @@ a.secondary { color: inherit; }
 @media (hover: hover) { .starter:hover { background: rgb(9 38 31 / .62); } }
 .home :focus-visible { outline-color: var(--blade); }
 .past ul { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.past li { min-width: 0; overflow-wrap: anywhere; }
 .past a { color: #fff; font-weight: 600; text-underline-offset: 3px; }
 .past span { font-size: 13.5px; }
 .home .secondary { font-size: 17px; padding: 12px 20px; }

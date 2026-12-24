@@ -2,7 +2,7 @@
 import { lockedText, type Site } from "../shared/protocol.ts"
 import { el } from "./dom.ts"
 import type { Live } from "./live.ts"
-import { ask, cameBack, intent, note, ownWords, Refused, secrets, signInLink, site, when } from "./site.ts"
+import { ask, cameBack, intent, note, ownWords, Refused, secrets, signInLink, site, takeSecret, when } from "./site.ts"
 
 const URGENT_MS = 3 * 3_600_000
 
@@ -29,24 +29,33 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     el("p", {}, el("a", { href: "/privacy", target: "_blank" }, "What we store about you")))
   bar.append(dialog)
 
-  const say = (text: string) => { said.textContent = text; bar.hidden = !text && !live.life }
+  const say = (text: string) => { said.textContent = text; bar.hidden = !text && !live.life && !words.textContent }
 
   /** Everything drawn so far has to be on the server before this page may go away. */
   async function sent(): Promise<boolean> {
-    if (!(live.online && live.settled)) say("Sending your latest changes…")
+    if (live.settled && !live.online) { say(OFFLINE); return false }
+    if (!live.settled) say("Sending your latest changes…")
     for (let i = 0; i < 100; i++) {
       if (live.online && live.settled) { say(""); return true }
       await new Promise((r) => setTimeout(r, 100))
     }
+    say(UNSENT)
     return false
   }
+  const OFFLINE = "You are offline, so this mini cannot be kept right now. Try again once you are connected."
   const UNSENT = "Your latest changes are not on the server yet, so this mini cannot be kept right now. Try again once you are connected."
   async function leave() {
     dialog.close()
     say("")
-    if (!(await sent())) return say(UNSENT)
+    if (!(await sent())) return
     intent.leave(id)
     location.href = signInLink(`/m/${id}`)
+  }
+  async function claim() {
+    const all = secrets.of(id)
+    for (let i = 0; ; i++) try { return void (await ask("POST", `/api/minis/${id}/claim`, { secret: all[i] })) } catch (e) {
+      if (!(e instanceof Refused && e.status === 403 && i + 1 < all.length)) throw e
+    }
   }
   async function keep() {
     if (keepButton.ariaDisabled) return
@@ -58,8 +67,8 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     }
     keepButton.ariaDisabled = "true"
     try {
-      if (!(await sent())) return say(UNSENT)
-      await ask("POST", `/api/minis/${id}/claim`, { secret: secrets.of(id) })
+      if (!(await sent())) return
+      await claim()
       secrets.drop(id)
       toast("This mini is now in your gallery.")
       const focused = document.activeElement === keepButton
@@ -87,11 +96,11 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     before = life?.state
     let text = "", urgent = false, mayKeep = false
     if (life?.state === "anonymous") {
-      mayKeep = !!life.open || !!secrets.of(id)
+      mayKeep = !!life.open || !!secrets.of(id).length
       const left = (life.until ?? Infinity) - Date.now()
       urgent = left < URGENT_MS
       text = !life.until ? "" : left > 0 ? `Nobody keeps this mini yet. It will be removed ${when(life.until)} unless somebody changes it. ` : "The time of this mini is over. It will be removed as soon as nobody has it open. Any change keeps it for longer. "
-      if (life.open && !secrets.of(id)) text += "Whoever has the link can keep it: the first one gets it."
+      if (life.open && !secrets.of(id).length) text += "Whoever has the link can keep it: the first one gets it."
       if (!mayKeep) text += "Only the person who started it can keep it. You can save it as a file."
     } else if (mine) {
       const o = ownWords(life?.state === "locked" ? life : own.life, here!.terms.lockedDays)
@@ -99,18 +108,27 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
       urgent = o.urgent
     } else if (life?.state === "locked") { text = lockedText(life); urgent = true }
     else if (life?.state === "kept") text = asked ? "Somebody keeps this mini in their gallery." : "This mini is in a gallery."
+    else if (here?.accounts === "down") text = "Accounts are temporarily unavailable. You can go on drawing, and no mini is removed meanwhile."
     if (words.textContent !== text) words.textContent = text
     bar.classList.toggle("urgent", urgent)
     keepButton.hidden = !mayKeep
     saveButton.hidden = !(life?.state === "anonymous" || life?.state === "locked" || urgent)
-    gallery.hidden = !mine
-    bar.hidden = !life && !said.textContent
+    // Also where a full gallery is in the way
+    gallery.hidden = !mine && !(here?.account && life?.state === "anonymous")
+    bar.hidden = !life && !text && !said.textContent
   }
 
-  live.on("life", () => { if (live.life?.state === "kept" || live.life?.state === "locked") void refresh(); else show() })
+  live.on("life", async () => {
+    // Nothing is said about it any more, or again: the accounts may be away, or back.
+    if (loaded && (!live.life || here?.accounts === "down")) here = (await site()) ?? here
+    if (live.life?.state === "kept" || live.life?.state === "locked") return void refresh()
+    show()
+  })
+  // The keep link of an agent, opened in the tab that already shows the mini
+  addEventListener("hashchange", () => { takeSecret(id); show() })
   setInterval(show, 30_000)
   // What was not sent yet has arrived meanwhile.
-  for (const e of ["status", "entries"] as const) live.on(e, () => { if (said.textContent === UNSENT && live.online && live.settled) say("") })
+  for (const e of ["status", "entries"] as const) live.on(e, () => { if ((said.textContent === UNSENT || said.textContent === OFFLINE) && live.online && live.settled) say("") })
   const told = cameBack(), wanted = intent.take() === id, left = note.take()
   show()
   void (async () => {

@@ -1,9 +1,9 @@
 import { STARTERS } from "../shared/starters.ts"
-import { fromFile } from "../shared/doc.ts"
+import { fromFile, LARGEST_FILE } from "../shared/doc.ts"
 import { el, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
 import { portraits } from "./preview.ts"
-import { ask, cameBack, foot, goTo, signInLink, site, when, type Started } from "./site.ts"
+import { ask, cameBack, foot, goTo, intent, sayNow, signInLink, site, when, type Started } from "./site.ts"
 
 async function start(button: HTMLButtonElement, status: HTMLElement, path: string, body: () => Promise<unknown>) {
   button.ariaDisabled = "true"
@@ -17,9 +17,8 @@ async function start(button: HTMLButtonElement, status: HTMLElement, path: strin
   status.scrollIntoView({ block: "nearest" })
 }
 
-const LARGEST = 64 * 1024
 async function readFile(file: File): Promise<string> {
-  if (file.size > LARGEST) throw new Error("This file is too large to be a mini. Choose one that was saved with “Save as file”.")
+  if (file.size > LARGEST_FILE) throw new Error("This file is too large to be a mini. Choose one that was saved with “Save as file”.")
   const text = await file.text().catch(() => { throw new Error("The file could not be read. Try again.") })
   let content: unknown
   try { content = JSON.parse(text) } catch { /* fromFile says it */ }
@@ -32,18 +31,20 @@ function fate(s: { life: Life | null } | { gone: string } | null | undefined): {
   if (s === undefined) return { text: "" }
   if (s === null || "gone" in s) return { text: "removed", gone: true }
   if (s.life?.state === "kept") return { text: "kept" }
-  if (s.life?.state === "locked") return { text: `read-only, deleted ${when(s.life.until)}` }
+  if (s.life?.state === "locked") return { text: `read-only, will be deleted ${when(s.life.until)}` }
   if (!s.life?.until) return { text: "" }
-  return { text: s.life.until > Date.now() ? `removed ${when(s.life.until)}` : "removed soon" }
+  return { text: s.life.until > Date.now() ? `will be removed ${when(s.life.until)}` : "will be removed soon" }
 }
 
 export function openHome(app: HTMLElement) {
+  // Whoever took too long at GitHub comes back here instead of to the mini they want to keep.
+  const how = new URLSearchParams(location.search).get("signin"), wanted = intent.take()
+  if (wanted && how && how !== "ok") return location.replace(`/m/${wanted}?signin=${how}`)
   document.body.className = "home"
   const names = Object.keys(STARTERS).filter((k) => k !== "empty")
   const status = el("p", { role: "status", className: "status" })
   if (location.search === "?missing") status.textContent = "That mini does not exist. Check the link, or start a new one here."
-  const told = cameBack()
-  if (told) status.textContent = told
+  sayNow(status, cameBack())
   const create = (b: HTMLButtonElement, k: string) => start(b, status, "/api/minis", async () => ({ start: k }))
   const cards = names.map((k) => {
     const d = STARTERS[k]!
@@ -85,7 +86,7 @@ export function openHome(app: HTMLElement) {
     if (s.accounts === "down") return void (keeping.textContent = "Accounts are temporarily unavailable. Drawing still works, and no mini is removed meanwhile.")
     account.replaceChildren(...(s.account ? [el("a", { href: "/gallery" }, "Your gallery"), el("a", { href: "/account" }, "Your account")] : [el("a", { href: signInLink("/") }, "Sign in with GitHub")]))
     keeping.textContent = s.account && !s.account.unlimited && s.account.minis >= s.terms.minis ? `Your gallery is full (${s.account.minis} of ${s.terms.minis}). New minis are removed ${s.terms.anonymousHours} hours after their last change, unless you make room and keep them.`
-      : s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it or save it as a file.`
+      : s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it. You can also save it as a file and open it again later.`
     if (!past.length) return
     const found = await ask<Record<string, Parameters<typeof fate>[0]>>("GET", `/api/minis?ids=${past.map((r) => r.id).join(",")}`).catch(() => null)
     for (const r of past) {

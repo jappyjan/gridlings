@@ -25,8 +25,9 @@ export const site = () => ask<Site>("GET", "/api/site").catch(() => null)
 type Secret = { id: string; secret: string }
 export const secrets = {
   list: () => read<Secret[]>("gridlings.keep", []),
-  of: (id: string) => secrets.list().find((s) => s.id === id)?.secret,
-  add: (id: string, secret: string) => write("gridlings.keep", [{ id, secret }, ...secrets.list().filter((s) => s.id !== id)].slice(0, 200)),
+  /** Usually one. A link with a wrong one must not cost the right one, and nobody here can tell which is which. */
+  of: (id: string) => secrets.list().filter((s) => s.id === id).map((s) => s.secret),
+  add: (id: string, secret: string) => write("gridlings.keep", [{ id, secret }, ...secrets.list().filter((s) => s.id !== id || s.secret !== secret)].slice(0, 200)),
   drop: (id: string) => write("gridlings.keep", secrets.list().filter((s) => s.id !== id)),
 }
 /** From a keep link into this browser, and out of the address bar before anyone copies it. */
@@ -90,11 +91,14 @@ export const DAY = 86_400_000
 export function ownWords(life: Life | null, lockedDays: number): { text: string; urgent: boolean } {
   if (life?.state === "locked") return { text: `Read-only, because its free period has ended. Save it as a file: it is deleted ${when(life.until)}.`, urgent: true }
   if (life?.state !== "kept" || !life.until) return { text: "", urgent: false }
-  return life.until - Date.now() > 30 * DAY ? { text: `Free until ${onDate(life.until)}.`, urgent: false }
-    : { text: `Free until ${onDate(life.until)}, then read-only for ${lockedDays} days, then deleted. Save it as a file if you want to have it for longer.`, urgent: true }
+  const urgent = life.until - Date.now() <= 30 * DAY
+  return { text: `Free until ${onDate(life.until)}, then read-only for ${lockedDays} days, then deleted.${urgent ? " Save it as a file if you want to have it for longer." : ""}`, urgent }
 }
 
 // ---- parts of pages ----
+
+/** Screen readers only read what changes in a status that is already there. */
+export const sayNow = (status: HTMLElement, text: string | null) => { if (text) setTimeout(() => (status.textContent = text), 100) }
 
 export const legalLinks = () => [el("a", { href: "/privacy" }, "Privacy"), el("a", { href: "/imprint" }, "Imprint")]
 export const foot = () => el("footer", { className: "links" }, ...legalLinks())
@@ -104,7 +108,7 @@ export function page(app: HTMLElement, title: string, ...kids: (Node | string | 
   document.body.className = "home page"
   document.title = `${title} · Gridlings`
   app.replaceChildren(
-    el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", {}, title)),
+    el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", { tabIndex: -1 }, title)),
     ...kids.filter((k): k is Node | string => !!k), foot())
 }
 /** Asks before something that cannot be undone. The harmless answer has the focus. */
