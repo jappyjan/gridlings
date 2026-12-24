@@ -169,6 +169,9 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
       return `{"doc":${JSON.stringify(this.doc)},"rev":${this.rev},"entries":${this.#history.json()}}`
     })
   }
+  get historyBytes() { return this.#history.bytes }
+  /** Forgets the oldest history. The drawing stays. */
+  shrink(allowed: number) { this.#history.trim(allowed) }
   /** The room leaves the memory. */
   close() { this.#house.grown(-this.#history.bytes) }
 }
@@ -306,6 +309,13 @@ export class Rooms {
       this.#drop(id, open)
       if (!full()) return
     }
+    // All that is left is in use. A few minis with a long history must not keep everyone else out.
+    const long = [...this.#open.values()].flatMap((o) => (o.room && o.room.historyBytes > LIMITS.historyBytesWhenFull ? [o.room] : []))
+    for (const room of long.sort((a, b) => b.historyBytes - a.historyBytes)) {
+      if (this.#history < LIMITS.history) break
+      room.shrink(LIMITS.historyBytesWhenFull)
+    }
+    if (!full()) return
     throw new Refusal(503, "The server is very busy. Try again in a few minutes.")
   }
   #drop(id: string, open: Open) {

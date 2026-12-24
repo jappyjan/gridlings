@@ -264,6 +264,27 @@ test("a full storage refuses new minis and keeps old ones working with less hist
   await rooms.saveAll()
 })
 
+test("minis with a long history make way for others", async () => {
+  const dir = await temp(), rooms = new Rooms(new Storage(dir, 1e9)), long = []
+  const most = LIMITS.history
+  try {
+    for (let n = 0; n < 2; n++) {
+      const room = await rooms.create(blank(64, 64))
+      room.connections++ // in use, so it cannot leave the memory
+      for (let i = 0; i < 16; i++) room.edit(by, [{ t: "px", cells: Array.from({ length: 4096 }, (_, c) => [c % 64, c >> 6, i % 2 ? "k" : "r"]) }], "Draw")
+      long.push(room)
+    }
+    LIMITS.history = 1.5 * 1024 * 1024
+    const docs = long.map((r) => r.doc), kept = long.map((r) => r.entries.at(-1)!.id)
+    assert.ok(long[0]!.historyBytes + long[1]!.historyBytes >= LIMITS.history)
+    await rooms.create(blank())
+    assert.ok(long[0]!.historyBytes + long[1]!.historyBytes < LIMITS.history)
+    assert.deepEqual(long.map((r) => r.doc), docs)
+    // Not more than needed
+    assert.ok(long.some((r, i) => r.has(kept[i])))
+  } finally { LIMITS.history = most; await rooms.saveAll() }
+})
+
 test("a failing disk: nothing is lost, everyone is told, and it recovers by itself", async () => {
   const dir = await temp(), storage = new Storage(dir, 1e9), rooms = new Rooms(storage), room = await rooms.create(blank())
   const heard: string[] = [], real = console.error
