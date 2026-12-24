@@ -5,24 +5,33 @@ import { pipeline } from "node:stream"
 import { BadEdit, blank } from "../shared/doc.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { fileName, ORCA_PRINTERS } from "../shared/threemf.ts"
+import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
+import { handleApi, start } from "./api.ts"
 import { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { serveLive } from "./live.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
-import { Rooms } from "./rooms.ts"
+import { removeInTime } from "./removal.ts"
+import { isId, Rooms } from "./rooms.ts"
+import { signIn } from "./settings.ts"
+import { CALLBACK, finishSignIn, startSignIn } from "./signin.ts"
 import { Storage } from "./storage.ts"
 
 const PORT = Number(process.env.PORT ?? 4747)
 const HOST = process.env.HOST ?? "127.0.0.1"
 const DIST = join(import.meta.dirname, "../dist")
-const rooms = new Rooms(new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage))
+const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
+const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
 const addresses = new Addresses(process.env), heavy = new Heavy()
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png",
 }
+
+/** All of them are the same file, which looks at the address. */
+const PAGES = new Set(["/", "/gallery", "/account", "/privacy", "/imprint"])
 
 async function readJson(req: IncomingMessage, most: number): Promise<any> {
   if (Number(req.headers["content-length"]) > most) throw new Refusal(413, "Request too large.")
@@ -35,16 +44,16 @@ async function readJson(req: IncomingMessage, most: number): Promise<any> {
   try { return JSON.parse(Buffer.concat(parts).toString() || "{}") } catch { throw new BadEdit("That is not valid JSON.") }
 }
 const send = (res: ServerResponse, code: number, v: unknown) => {
-  res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(v))
+  res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(v))
 }
 
-async function sendFile(res: ServerResponse, path: string, priv = false): Promise<boolean> {
+async function sendFile(res: ServerResponse, path: string, priv = false, status = 200): Promise<boolean> {
   const name = normalize(join(DIST, path))
   if (!name.startsWith(DIST + "/") || name.includes("\0")) return false
   const file = await open(name).catch(() => null)
   if (!file) return false
   if (!(await file.stat().catch(() => null))?.isFile()) { await file.close(); return false }
-  res.writeHead(200, {
+  res.writeHead(status, {
     "content-type": TYPES[extname(name)] ?? "application/octet-stream",
     "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
     "x-content-type-options": "nosniff",
@@ -75,12 +84,15 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (wrong) throw new Refusal(wrong.status, wrong.error)
     return handleMcp({ rooms, heavy, who, origin: addresses.origin(req) }, req, res, body)
   }
+  if (path === "/auth/github") return startSignIn(accounts, who, url, req, res)
+  if (path === CALLBACK) return finishSignIn(accounts, who, url, req, res)
+  const ask = { rooms, accounts, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
   if (path === "/api/minis" && req.method === "POST") {
+    if (addresses.foreign(req)) throw new Refusal(403, "Do this on the page itself.")
     await rooms.mayCreate()
-    if (!creations.take(who)) throw tooManyMinis(who)
-    const start = (await readJson(req, 4096))?.start
-    const doc = typeof start === "string" && Object.hasOwn(STARTERS, start) ? STARTERS[start]! : blank()
-    return send(res, 201, { id: (await rooms.create(doc)).id })
+    if (creations.left(who) < 1) throw tooManyMinis(who)
+    const from = (await readJson(req, 4096))?.start
+    return start(ask, typeof from === "string" && Object.hasOwn(STARTERS, from) ? STARTERS[from]! : blank())
   }
   const file = /^\/api\/minis\/([\w-]+)\/mini\.3mf$/.exec(path)
   if (file) {
@@ -95,11 +107,18 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       "content-disposition": `attachment; filename="${fileName(doc)}"`,
     }).end(data)
   }
-  if (path.startsWith("/api/")) return send(res, 404, { error: "Not found." })
-  if (path.startsWith("/m/") && !(await lookups.find(who, () => rooms.exists(path.slice(3))))) return void res.writeHead(302, { location: "/?missing" }).end()
-  if (path !== "/" && !path.startsWith("/m/") && (await sendFile(res, path))) return
-  if (path === "/" || path.startsWith("/m/")) { if (await sendFile(res, "/index.html", path !== "/")) return }
-  res.writeHead(404, { "content-type": "text/plain" }).end("Not found. If you just installed this, run: pnpm build")
+  if (path.startsWith("/api/")) return (await handleApi(ask)) ? undefined : send(res, 404, { error: "Not found." })
+  if (path.startsWith("/m/")) {
+    let there = true, status = 200
+    try { there = !!(await lookups.find(who, () => rooms.exists(path.slice(3)))) } catch (e) {
+      // The page itself says what became of it.
+      if (!(e instanceof Refusal && e.status === 410)) throw e
+      status = 410
+    }
+    if (!there) return void res.writeHead(302, { location: "/?missing" }).end()
+    if (await sendFile(res, "/index.html", true, status)) return
+  } else if (PAGES.has(path) ? await sendFile(res, "/index.html", path === "/gallery" || path === "/account") : await sendFile(res, path)) return
+  res.writeHead(404, { "content-type": "text/plain" }).end(PAGES.has(path) || path.startsWith("/m/") ? "The pages are missing. Run: pnpm build" : "There is no such page.")
 }
 
 // Whoever sends too slowly is cut off. The time for headers must be the shorter one, or Node swaps the two.
@@ -112,7 +131,7 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
     const status = e instanceof Refusal ? e.status : refused ? 400 : 500, error = refused ? e.message : "The server has a problem. Try again in a few minutes."
     if (e instanceof Refusal && (status === 429 || status === 503)) res.setHeader("retry-after", String(e.retryAfter))
     // A page shows the text itself, not JSON.
-    if (req.url?.startsWith("/m/")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
+    if (/^\/(m|auth)\//.test(req.url ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
     send(res, status, { error })
   })
 })
@@ -120,7 +139,8 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
 http.setTimeout(120_000)
 http.maxConnections = LIMITS.connections + LIMITS.spareConnections
 serveLive(http, rooms, addresses)
+removeInTime(rooms, accounts)
 
 // "0.0.0.0" means everywhere, so include IPv6: Coolify sets it, then asks "localhost", which can be ::1.
 http.listen(PORT, HOST === "0.0.0.0" ? undefined : HOST, () => console.log(`Gridlings: http://${HOST}:${PORT}`))
-for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void rooms.close().finally(() => process.exit(0)))
+for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void rooms.close().finally(() => { accounts.close(); process.exit(0) }))

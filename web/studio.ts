@@ -7,6 +7,8 @@ import { Live, newStroke } from "./live.ts"
 import { Preview, type Pose } from "./preview.ts"
 import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
+import { lifeBar } from "./life.ts"
+import { legalLinks, saveAsFile } from "./site.ts"
 
 const TOOLS: [ToolName, string, string][] = [
   ["pencil", "Pencil", "B"], ["eraser", "Eraser", "E"], ["fill", "Fill", "G"], ["line", "Line", "L"],
@@ -14,14 +16,26 @@ const TOOLS: [ToolName, string, string][] = [
 ]
 const NEW_COLOURS = ["#2f5fb3", "#5f9e3a", "#7a4a2b", "#9aa5b1", "#f08a3c", "#8a4fbf", "#f49ac8", "#27a69a", "#ecd9b0", "#6b7280", "#a3d65c", "#4bb3e6"]
 
+const BOARD = "Drawing board. Arrow keys move the cursor, space draws."
+
 export async function openStudio(app: HTMLElement, id: string) {
   document.body.className = "studio"
   const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
   app.replaceChildren(opening)
   const live = new Live(id)
-  const stop = live.on("status", () => { if (!live.online) tellOnce(opening, live.refusal || "The mini could not be opened yet. This page keeps trying.") })
+  const stop = live.on("status", () => {
+    if (live.online) return
+    if (!opening.previousSibling) {
+      document.body.className = "home page"
+      app.replaceChildren(el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", {}, "This mini cannot be opened")), opening, el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))
+    }
+    tellOnce(opening, live.refusal || "The server could not be reached. This page keeps trying.")
+  })
   await live.connect()
   stop()
+  if (live.removed) return showRemoved(app, live)
+  document.body.className = "studio"
+  live.on("removed", () => showRemoved(app, live))
 
   const say = el("p", { role: "status", className: "toast" })
   let quiet = 0
@@ -31,14 +45,16 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
 
   // ---- drawing board ----
-  const canvas = el("canvas", { className: "board", tabIndex: 0, role: "application", "aria-label": "Drawing board. Arrow keys move the cursor, space draws.", "aria-describedby": "where" })
+  const canvas = el("canvas", { className: "board", tabIndex: 0, role: "application", "aria-label": BOARD, "aria-describedby": "where" })
   const stage = new Stage(live, canvas)
   stage.key = live.doc.palette[0]?.key ?? EMPTY
   const where = el("p", { id: "where", className: "where", "aria-live": "polite" })
-  stage.onHover = (p) => {
-    const k = p && live.doc.cells[p[1] * live.doc.w + p[0]]
-    where.textContent = p ? `Column ${p[0] + 1}, row ${p[1] + 1}: ${swatchOf(live.doc, k!)?.name ?? "empty"}` : ""
+  let at: Parameters<typeof stage.onHover>[0] = null
+  const showWhere = () => {
+    const k = at && live.doc.cells[at[1] * live.doc.w + at[0]]
+    tellOnce(where, at ? `Column ${at[0] + 1}, row ${at[1] + 1}: ${swatchOf(live.doc, k!)?.name ?? "empty"}` : "")
   }
+  stage.onHover = (p) => { at = p; showWhere() }
 
   const toolButtons = new Map<ToolName, HTMLButtonElement>()
   const setTool = (t: ToolName) => {
@@ -211,7 +227,13 @@ export async function openStudio(app: HTMLElement, id: string) {
   const menu = el("div", { id: "more-files", popover: "auto", className: "menu" },
     el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
     el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
-    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer))
+    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
+    el("button", { type: "button", onclick: () => save() }, el("strong", {}, "Save as file"), el("span", {}, "The drawing itself, not for printing. Open it again on the start page to go on.")))
+  const save = () => {
+    menu.hidePopover?.()
+    try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) }
+  }
+  const life = lifeBar(id, live, save, toast)
   const head = el("header", { className: "bar" },
     el("a", { href: "/", className: "wordmark" }, "Gridlings"), title, people,
     el("button", { type: "button", className: "secondary", onclick: () => invite.open() }, "Invite"),
@@ -233,13 +255,14 @@ export async function openStudio(app: HTMLElement, id: string) {
     redo.ariaDisabled = String(!live.redoable)
   }
 
-  app.replaceChildren(head,
+  const settingsBox = el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings), coloursBox = el("section", {}, el("h2", {}, "Colours and heights"), colours, add)
+  app.replaceChildren(head, life,
     el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, foot),
     el("aside", { className: "side", "aria-label": "Print" },
       el("section", { className: "view" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses),
       facts, checks,
-      el("section", {}, el("h2", {}, "Colours and heights"), colours, add),
-      el("details", { className: "print" }, el("summary", {}, "Size and print settings"), settings)),
+      coloursBox, settingsBox,
+      el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks())),
     menu, historyBox, invite.dialog, say)
   placeMenus([["#download", menu], [".log", historyBox]])
 
@@ -250,6 +273,7 @@ export async function openStudio(app: HTMLElement, id: string) {
     if (document.activeElement !== title) title.value = d.name
     document.title = `${d.name} · Gridlings`
     showColours()
+    showWhere()
     for (const f of fields) f()
     if (!wait) wait = requestAnimationFrame(() => {
       wait = 0
@@ -272,10 +296,20 @@ export async function openStudio(app: HTMLElement, id: string) {
   live.on("people", showPeople)
   live.on("refused", toast)
   const showStatus = () => tellOnce(offline,
-    !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : "Offline. Keep drawing, your changes are sent when you are back.")
+    !live.online ? (live.refusal ? live.refusal + (live.settled ? "" : " Your latest changes are only in this page.") : live.life?.state === "locked" ? "Offline. This page connects again by itself." : "Offline. Keep drawing, your changes are sent when you are back.")
     : live.unsaved ? "Not saved: the server has a problem. Keep this page open, it tries again." : "")
   live.on("status", showStatus)
-  show(); showHistory(); showPeople(); showStatus()
+  /** Read-only: everything that would change the drawing is out of reach. Looking and downloading go on. */
+  const showLock = () => {
+    const locked = live.life?.state === "locked"
+    title.readOnly = locked
+    for (const part of [bar, coloursBox, settings, history]) part.inert = locked
+    document.body.classList.toggle("locked", locked)
+    canvas.ariaLabel = locked ? "Drawing, read-only. Arrow keys move the cursor." : BOARD
+    invite.lock(locked)
+  }
+  live.on("life", showLock)
+  show(); showHistory(); showPeople(); showStatus(); showLock()
   recent.add(id, live.doc.name)
   addEventListener("pagehide", () => recent.add(id, live.doc.name))
 
@@ -294,6 +328,23 @@ export async function openStudio(app: HTMLElement, id: string) {
   invite.agent(await offerTools(live, id))
 }
 
+/** Instead of an error, and instead of trying forever */
+function showRemoved(app: HTMLElement, live: Live) {
+  document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close())
+  document.body.className = "home page"
+  document.title = "Removed · Gridlings"
+  const title = el("h1", { tabIndex: -1 }, "This mini is gone")
+  app.replaceChildren(
+    el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title),
+    el("p", {}, live.removed),
+    live.doc ? el("p", {}, "This page still has the drawing as you last saw it. Save it as a file, then open the file on the start page to go on with it under a new link.") : "",
+    el("div", { className: "tools-row" },
+      live.doc ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, "Save as file") : "",
+      el("a", { className: live.doc ? "secondary" : "primary", href: "/" }, "Start a new mini")),
+    el("footer", { className: "links" }, ...legalLinks()))
+  title.focus()
+}
+
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
 const tellOnce = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text }
 
@@ -305,17 +356,25 @@ function inviteDialog(id: string, live: Live, toast: (t: string) => void) {
       el("button", { type: "button", className: "secondary", onclick: async () => toast((await copy(value)) ? "Copied" : "Copying was blocked. Select the text and copy it.") }, "Copy")))
   const name = el("input", { id: "my-name", type: "text", maxLength: 24, value: me.name === "Guest" ? "" : me.name, placeholder: "Guest", autocomplete: "nickname", onchange: () => { me.rename(name.value); live.rename() } })
   const browser = el("p", { className: "webmcp" })
-  const dialog = el("dialog", { closedby: "any", "aria-labelledby": "invite-title" },
-    el("h2", { id: "invite-title" }, "Draw together"),
-    el("div", { className: "copy" }, el("label", { htmlFor: "my-name" }, "Your name"), el("span", {}, name)),
-    row("share", "Link for people. Anyone who has it can draw.", link),
+  const title = el("h2", { id: "invite-title" }), share = row("share", "", link)
+  const agents = el("div", {},
     el("h3", {}, "Bring an agent"),
     row("mcp", "Connect Claude Code once. Other MCP clients: use the address at the end.", command),
     row("ask", "Then ask it", ask),
-    browser,
+    browser)
+  const dialog = el("dialog", { closedby: "any", "aria-labelledby": "invite-title" },
+    title,
+    el("div", { className: "copy" }, el("label", { htmlFor: "my-name" }, "Your name"), el("span", {}, name)),
+    share, agents,
     el("form", { method: "dialog" }, el("button", { className: "primary" }, "Done")))
   return {
     dialog, open: () => dialog.showModal(),
+    /** Nobody can draw in it any more. */
+    lock(locked: boolean) {
+      title.textContent = locked ? "Show this mini" : "Draw together"
+      share.querySelector("label")!.textContent = locked ? "Link for people. Anyone who has it can look at the mini and save it. It is read-only." : "Link for people. Anyone who has it can draw."
+      agents.hidden = locked
+    },
     agent(n: number) {
       browser.textContent = n
         ? `WebMCP is on: an agent in this browser can use ${n} drawing tools on this page.`

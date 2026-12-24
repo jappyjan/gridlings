@@ -5,8 +5,9 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { BadEdit, blank, MAX_SIDE, MIN_SIDE } from "../shared/doc.ts"
 import type { ToClient } from "../shared/protocol.ts"
+import { gone } from "./accounts.ts"
 import { STARTERS } from "../shared/starters.ts"
-import { check, inputSchema, runTool, state, TOOLS, type Workspace } from "../shared/tools.ts"
+import { check, inputSchema, runTool, state, staying, TOOLS, type Workspace } from "../shared/tools.ts"
 import type { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, mayUseName, tooMany, tooManyMinis, traffic, waiting, work } from "./limits.ts"
 import { agentPerson, tooManyNames, type Room, type Rooms } from "./rooms.ts"
@@ -18,7 +19,7 @@ const ANNOTATE = (t: { readOnly?: boolean }) => ({ readOnlyHint: !!t.readOnly, d
 const LIST = [
   {
     name: "create_mini", title: "Start a new mini",
-    description: "Start a new mini and get its link. Give the link to the person you work with so they can watch and draw along live.",
+    description: "Start a new mini and get its link. Give the link to the person you work with so they can watch and draw along live. If the answer has a keep_link, the mini is removed after a while unless a person keeps it: tell your own person when, and give keep_link to them alone. Whoever has it can put the mini into their own gallery, so never post it where others can see it.",
     inputSchema: {
       type: "object" as const, additionalProperties: false,
       properties: {
@@ -61,6 +62,7 @@ function workspace({ heavy, who, origin }: Asker, room: Room, name: unknown): Wo
   return {
     doc: () => room.doc, rev: () => room.rev, people: () => room.people, entries: () => room.entries,
     link: () => `${origin}/m/${room.id}`,
+    life: () => room.life,
     fileLink: (orca) => `${origin}/api/minis/${room.id}/mini.3mf${orca ? `?orca=${orca}` : ""}`,
     report: (d) => heavy.report(who, d),
     warning: () => (room.unsaved ? "The server cannot store the drawing right now. Your work is kept in memory and stored as soon as possible. Tell the people you work with." : undefined),
@@ -75,17 +77,17 @@ function workspace({ heavy, who, origin }: Asker, room: Room, name: unknown): Wo
       const release = waiting.take(who)
       if (release === "visitor") throw new BadEdit(`Your address (${who}) is already waiting for changes ${LIMITS.visitorWaiting} times. Finish one of those first.`)
       if (release === "total") throw new BadEdit("Too many agents are waiting at the moment. Try again in a minute, or call get_mini instead.")
-      return new Promise((done) => {
-        const stop = (r: boolean) => { release(); clearTimeout(timer); clearTimeout(quiet); room.off("message", heard); signal?.removeEventListener("abort", gone); done(r) }
-        const heard = (m: ToClient) => { if (m.t === "edit" && m.by.id !== me.id && m.ops.length) settle() }
+      return new Promise((done, fail) => {
+        const stop = (r: boolean) => { release(); clearTimeout(timer); clearTimeout(quiet); room.off("message", heard); signal?.removeEventListener("abort", left); if (room.gone) fail(gone(room.gone)); else done(r) }
+        const heard = (m: ToClient) => { if (m.t === "removed") stop(false); else if (m.t === "edit" && m.by.id !== me.id && m.ops.length) settle() }
         // Let a brush stroke finish instead of answering on its first pixel.
         let quiet: NodeJS.Timeout | undefined
         const settle = () => { clearTimeout(quiet); quiet = setTimeout(() => stop(true), 1000) }
-        const gone = () => stop(false)
+        const left = () => stop(false)
         const timer = setTimeout(() => stop(false), ms)
         room.on("message", heard)
-        signal?.addEventListener("abort", gone)
-        if (signal?.aborted) gone()
+        signal?.addEventListener("abort", left)
+        if (signal?.aborted) left()
       })
     },
   }
@@ -106,10 +108,14 @@ async function call(asker: Asker, name: string, input: any, signal: AbortSignal)
     if (!mayUseName(who, agentPerson(input.agent_name).id)) throw tooManyNames(who)
     if (traffic.left(who) <= 0) throw new BadEdit(tooMany(who))
     if (!creations.take(who)) throw tooManyMinis(who)
-    const room = await rooms.create(input.start_from ? STARTERS[input.start_from]! : blank(input.width ?? 16, input.height ?? 24))
+    const { room, keep } = await rooms.createFor(input.start_from ? STARTERS[input.start_from]! : blank(input.width ?? 16, input.height ?? 24))
     const w = workspace(asker, room, input.agent_name)
     if (input.name) await w.edit([{ t: "name", name: input.name }], "Named the mini")
-    return json({ mini: room.id, link: w.link(), ...(await state(w)) })
+    return json({
+      mini: room.id, link: w.link(),
+      ...(keep && { keep_link: `${w.link()}#keep=${keep}`, keep_link_note: "Only for the person you work with. It lets them put this mini into their gallery. Never share it with anyone else; to invite people, use link." }),
+      ...staying(w), ...(await state(w)),
+    })
   }
   const code = (input.mini as string).match(/[a-z]+-[a-z]+-[a-z2-9]{6}/)?.[0]
   const room = await lookups.find(who, async () => (code ? rooms.get(code) : null))
@@ -139,7 +145,7 @@ export function refuseMessages(who: string, body: unknown): { status: number; er
 export async function handleMcp(asker: Asker, req: IncomingMessage, res: ServerResponse, body: unknown) {
   const server = new Server({ name: "gridlings", title: "Gridlings", version: "0.1.0" }, {
     capabilities: { tools: {} },
-    instructions: "Gridlings turns pixel art into small 2.5D figures for FDM printers. People and agents draw on the same mini live. Given a mini link, call get_mini with it; otherwise call create_mini and share the link. Draw with draw_rows, check with see_picture, fix every problem in 'check', then call export_3mf. Pass your agent_name so people see who is drawing.",
+    instructions: "Gridlings turns pixel art into small 2.5D figures for FDM printers. People and agents draw on the same mini live. Given a mini link, call get_mini with it; otherwise call create_mini and share the link. Draw with draw_rows, check with see_picture, fix every problem in 'check', then call export_3mf. A new mini may be removed after a while: tell your person what 'staying' says and give keep_link only to them. Pass your agent_name so people see who is drawing.",
   })
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: LIST }))
   server.setRequestHandler(CallToolRequestSchema, async (r, { signal }) => {

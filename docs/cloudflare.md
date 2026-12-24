@@ -18,6 +18,8 @@ A new address changes this:
 - Keep the old address and redirect it, path included, so that shared links go on working. Agents that
   were connected to the old `/mcp` should be connected again under the new address.
 - "Your recent minis" and the name people chose are stored in the browser for the old address. They start empty.
+  With them go the secrets for keeping minis: whoever started one should put it into a gallery before.
+- If sign-in is set up, change the callback URL of the OAuth app on GitHub to the new address. Everybody has to sign in again.
 
 ## Order of steps
 

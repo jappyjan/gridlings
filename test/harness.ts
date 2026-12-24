@@ -1,4 +1,5 @@
 // Starts a real server on a free port, with little memory, and talks to it like visitors do.
+import { SETTINGS } from "./env.ts"
 import { spawn, execFileSync } from "node:child_process"
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { createServer } from "node:net"
@@ -36,14 +37,21 @@ export class Client {
   of<T extends ToClient["t"]>(t: T) { return this.heard.filter((m): m is ToClient & { t: T } => m.t === t) }
 }
 
-export async function startServer(env: Record<string, string> = {}, { heap = 160, data = "" } = {}) {
+type Env = Record<string, string> | ((url: string) => Record<string, string>)
+export async function startServer(env: Env = {}, options: Parameters<typeof launch>[1] = {}) {
+  // Something else may take the free port just before the server does.
+  for (let n = 0; ; n++) try { return await launch(env, options) } catch (e) { if (options.port || n === 4 || !/EADDRINUSE/.test(String(e))) throw e }
+}
+async function launch(env: Env, { heap = 160, data = "", clock = false, port = 0 }: { heap?: number; data?: string; clock?: boolean; port?: number }) {
   const own = !data
   data ||= await tempDir()
-  const port = await freePort(), url = `http://127.0.0.1:${port}`, log: string[] = []
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(PUBLIC_URL|TRUST_PROXY|CLOUDFLARE|MAX_|HOST)/.test(k)))
-  const p = spawn(process.execPath, [`--max-old-space-size=${heap}`, "server/main.ts"], { env: { ...clean, PORT: String(port), DATA_DIR: data, ...env }, stdio: ["ignore", "pipe", "pipe"] })
-  p.stderr.on("data", (d) => log.push(String(d)))
-  await new Promise<void>((ok, fail) => { p.stdout.once("data", () => ok()); p.once("exit", () => fail(new Error(log.join("")))) })
+  port ||= await freePort()
+  const url = `http://127.0.0.1:${port}`, log: string[] = []
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !SETTINGS.test(k)))
+  const p = spawn(process.execPath, [`--max-old-space-size=${heap}`, ...(clock ? ["--import", "./test/clock.ts"] : []), "server/main.ts"],
+    { env: { ...clean, PORT: String(port), DATA_DIR: data, ...(typeof env === "function" ? env(url) : env) }, stdio: ["ignore", "pipe", "pipe", ...(clock ? ["ipc" as const] : [])] })
+  p.stderr!.on("data", (d) => log.push(String(d)))
+  await new Promise<void>((ok, fail) => { p.stdout!.once("data", () => ok()); p.once("exit", () => fail(new Error(log.join("")))) })
   const clients: Client[] = []
   const s = {
     url, data, log, pid: p.pid!,
@@ -60,6 +68,11 @@ export async function startServer(env: Record<string, string> = {}, { heap = 160
       await s.leave()
       await s.end()
       if (own) await rm(data, { recursive: true, force: true })
+    },
+    /** Only with `clock`: time jumps ahead, and whatever is due gets removed. */
+    async advance(ms: number) {
+      await new Promise((ok) => { p.once("message", ok); p.send({ ahead: ms }) })
+      await sleep(250)
     },
     /** One JSON-RPC request with one or more messages */
     rpc: (body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) => fetch(url + "/mcp", {
@@ -112,6 +125,8 @@ export async function startServer(env: Record<string, string> = {}, { heap = 160
   }
   return s
 }
+/** The image is built on the live server while it is busy: SLOW_MACHINE=4 gives everything that is measured four times as long. */
+export const SLOW = Number(process.env.SLOW_MACHINE) || 1
 /** The shortest of up to three tries: other work on this machine slows down one, our own code all of them. */
 export async function quickest(enough: number, f: (n: number) => Promise<number>) {
   let best = Infinity

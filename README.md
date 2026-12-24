@@ -17,7 +17,8 @@ The `Dockerfile` builds everything. Keep `/data` on a volume, set `PUBLIC_URL`, 
 copy at a time: open drawings live in memory, and two copies would overwrite each other's work. In
 Coolify that means **leaving "Consistent container names" on**. `/healthz` answers when the server is up.
 
-There are no accounts: whoever has the link of a mini can draw on it.
+Whoever has the link of a mini can draw on it. Nobody needs an account. Accounts exist only to keep
+minis for longer than a day, and only if you [set them up](#accounts-and-how-long-minis-stay).
 
 Give it 1 GB of memory. At worst it needs six times `MAX_STORAGE_MB` on disk: the data, two snapshots
 while one replaces the other, and up to three archives (which are compressed, so usually far smaller).
@@ -39,6 +40,13 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `MAX_HISTORY_MB` | `128` | history of all minis in memory. Above it, minis nobody has open leave the memory first; then the longest histories lose their oldest changes |
 | `MAX_UNSENT_MB` | `128` | data that slow clients have not picked up yet |
 | `BACKUP_DIR` | `/backup` | where `server/backup.ts` puts its snapshot |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | | sign-in with GitHub, see [accounts](#accounts-and-how-long-minis-stay) |
+| `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `OPERATOR_CONTACT` | | who runs the site, for `/privacy` and `/imprint`. `\n` starts a new line in the address |
+| `ANONYMOUS_HOURS` | `24` | a mini nobody keeps is removed so long after its last change |
+| `FREE_MINIS` | `20` | minis per account |
+| `FREE_DAYS` | `90` | a kept mini can be changed for so long, |
+| `LOCKED_DAYS` | `30` | then only be looked at and saved for so long. After that it is deleted |
+| `BACKUP_DAYS` | `14` | how long your backups are kept. The privacy page says so |
 
 The defaults fit into 1 GB together. The limits per mini and per visitor are in `server/limits.ts`.
 
@@ -58,11 +66,73 @@ It limits what one visitor can use up. Large floods of traffic from many address
 before they arrive: see [Cloudflare's free plan in front of it](docs/cloudflare.md). The host has to
 provide disk space and updates.
 
+## Accounts, and how long minis stay
+
+**Off until you set all of these:** `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `PUBLIC_URL` (with https), `OPERATOR_NAME`,
+`OPERATOR_ADDRESS` and `OPERATOR_CONTACT`. If one is missing, nobody can sign in, no mini is ever removed,
+and the log says at the start which one it is.
+
+### Set up
+
+1. Make a backup and check that it is complete.
+2. On GitHub: **Settings > Developer settings > OAuth Apps > New OAuth app**. Homepage is `PUBLIC_URL`, the
+   **authorization callback URL** is `<PUBLIC_URL>/auth/github/callback`. Create a client secret.
+3. Read the privacy notice and the imprint in `web/legal.ts`. The texts are drafts, not legal advice. Make them fit your site.
+   `/imprint` shows your details as soon as the three `OPERATOR_` variables are set. `/privacy` leaves out everything about
+   accounts until they are on. To read it as a whole before that, start the app on your computer with `node test/github.ts`, see
+   the end of this page.
+4. Set all six variables and start again. **From this moment removal is on:** minis from before
+   stay for 24 hours, unless somebody changes them or puts them into their gallery. Whoever has the link of such a
+   mini can do that. The log says how many there are.
+
+### Rules
+
+- **Nobody keeps it:** removed 24 hours after the last change. Looking at it does not count, but while it is open
+  it stays. Only the browser that started it can put it into a gallery. An agent gets a separate
+  `keep_link` for this from `create_mini`, to hand to its person and nobody else.
+- **In a gallery:** everybody with the link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
+  An account holds 20 minis. The owner can rename, save and delete them there, and delete the account.
+- **After any start, and after the database was away, nothing is removed for one hour.**
+- A mini made while the database does not work gets its 24 hours once it works again. If the server is restarted before that, nothing is known about the mini, and it stays.
+
+Of a person, the server stores a random account ID, the number of the GitHub account, when it was created,
+its plan and its sign-ins. No name, email address or GitHub token.
+
+### Lift the limits for an account
+
+People find their account ID on `/account`. In a terminal of the container:
+
+    node server/plan.ts u-abcdefghjk             # show
+    node server/plan.ts u-abcdefghjk unlimited   # any number of minis, for as long as they like
+    node server/plan.ts u-abcdefghjk free        # back to the limits, with 30 days to save what is over
+
+It works while the server runs.
+
+### Files
+
+*Save as file* gives a `.gridlings.json` with the drawing, its colours and print settings, without its history. *Open a file* on the
+start page makes a new mini from it. Neither needs an account. The gallery can save everything as one ZIP.
+
+### The database
+
+In `DATA_DIR`, next to the drawings:
+
+| | |
+|---|---|
+| `gridlings.db` (and `-wal`, `-shm`) | accounts, sign-ins, who owns what |
+| `gridlings.db.expected` | says that there must be a database. Delete it only to start over without any accounts |
+| `gridlings.db.before-upgrade` | a copy made before an update changed the database |
+| `<mini>.owned` | this mini belongs to somebody. It is never removed as one nobody keeps |
+
+If the database is missing, damaged or from a newer version, the server does not replace it. Drawing goes on, but nobody can
+sign in, and nothing is removed or locked. The log gives the reason. Restore a backup, or start the newer version again.
+
 ## Back up
 
 `node server/backup.ts` copies `DATA_DIR` to `/backup/latest` while the server runs: minis, and SQLite
 databases with SQLite's own backup. A new snapshot replaces the last one only when it is complete. If
-anything goes wrong it keeps the last one, says why and exits with an error. Coolify then uploads the volume.
+anything goes wrong, also if the database of the accounts is missing or damaged, it keeps the last one, says why and
+exits with an error. Coolify then uploads the volume.
 
 Set up once in Coolify, in the application:
 
@@ -105,6 +175,13 @@ Coolify has no button for it. Try this once before you need it.
    It keeps the present data in `data-before-restore.tar.gz`, puts the snapshot in its place and shows when it was made.
 4. Start the application, open a mini you know and draw a pixel.
 
+What was deleted since the backup is back, too:
+
+- **Delete again the accounts that people deleted since then.** Keep a note of requests to delete that reach you.
+- Minis nobody keeps have mostly run out by now. They are removed one hour after the start. To
+  save one, change it or put it into a gallery within that hour.
+- A backup from before accounts were set up holds no database. Minis then get their 24 hours again.
+
 The tests run this script with an archive of a snapshot. Coolify's own upload and download are not part of them.
 
 ## Agents
@@ -132,7 +209,14 @@ Both use the same tools from `shared/tools.ts`.
 | `shared/tools.ts` | what agents can do |
 | `server/` | rooms, WebSocket sync, MCP endpoint, backup |
 | `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
+| `server/accounts.ts`, `server/database.ts` | who owns what and how long it stays, and the file it is in |
+| `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
+| `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
+| `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
+| `web/legal.ts` | drafts of the privacy notice and the imprint |
 | `web/` | the page |
 
     pnpm test             # drawing, geometry, limits and backup; run `pnpm build` first
-    pnpm test:browser     # two people and two agents in real browsers, after `pnpm build`
+    pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
+
+To try sign-in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.

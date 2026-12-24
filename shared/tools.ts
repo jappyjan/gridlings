@@ -6,7 +6,7 @@ import {
 } from "./doc.ts"
 import { report, coreColour, type Report } from "./solid.ts"
 import { ORCA_PRINTERS } from "./threemf.ts"
-import type { Entry, Person } from "./protocol.ts"
+import { lockedText, type Entry, type Life, type Person } from "./protocol.ts"
 
 export type Workspace = {
   doc(): Doc
@@ -23,6 +23,8 @@ export type Workspace = {
   waitForOthers(sinceRev: number, ms: number, signal?: AbortSignal): Promise<boolean>
   /** The printability check, where it is worked out elsewhere or remembered. */
   report?(d: Doc): Promise<Report>
+  /** How long the mini stays, if there is anything to say about it */
+  life?(): Life | null | undefined
   /** Something is wrong that the agent should know, for example that the server cannot save. */
   warning?(): string | undefined
 }
@@ -119,6 +121,21 @@ const needKey = (d: Doc, ops: Op[], key: unknown): string => {
 const UNCHECKED = "The printability check is not available right now. The drawing is up to date, so do not repeat a change. Call get_mini later for the check."
 const reportOf = async (w: Workspace, d: Doc) => (w.report ? w.report(d) : report(d))
 
+/** How long the mini stays, for an agent to pass on. */
+export function staying(w: Workspace): Record<string, unknown> {
+  const life = w.life?.()
+  if (!life) return {}
+  const until = life.until ? new Date(life.until).toISOString() : undefined
+  if (life.state === "locked") return { staying: { status: "locked", deleted_after: until, note: lockedText(life) } }
+  if (life.state === "kept") return { staying: { status: "kept", note: "Somebody keeps this mini in their gallery." } }
+  return { staying: {
+    status: "anonymous", ...(until && { removed_after: until }),
+    note: "Nobody keeps this mini yet. It is removed some time after its last change; every change moves the date. "
+      + (life.open ? "Anyone who opens it can keep it: press Keep this mini on its page and sign in." : "Only the person who started it can keep it: on its page with Keep this mini, or by opening keep_link if an agent started it with create_mini.")
+      + " Anyone can save it as a file there.",
+  } }
+}
+
 export async function state(w: Workspace): Promise<Record<string, unknown>> {
   const d = w.doc(), rev = w.rev()
   // By now a change has been made. Without the check it must not look as if it had failed.
@@ -142,10 +159,10 @@ export async function state(w: Workspace): Promise<Record<string, unknown>> {
 export const TOOLS: Tool[] = [
   {
     name: "get_mini", title: "Look at the mini", readOnly: true,
-    description: "Read the drawing: pixel rows as text ('.' is empty, any other character is a colour key; first row is the top), colours with their heights, print settings, printability check, and who else is here. Call this first, and again before editing if others are drawing.",
+    description: "Read the drawing: pixel rows as text ('.' is empty, any other character is a colour key; first row is the top), colours with their heights, print settings, printability check, how long it stays, and who else is here. Call this first, and again before editing if others are drawing.",
     input: { properties: {} },
     run: async (w) => ({
-      ...(await state(w)), link: w.link(),
+      ...(await state(w)), link: w.link(), ...staying(w),
       people: w.people().map((p) => ({ name: p.name, kind: p.kind })),
       recent_changes: w.entries().filter((e) => !e.undone).slice(-8).map((e) => `${e.by.name}: ${e.label}`),
     }),

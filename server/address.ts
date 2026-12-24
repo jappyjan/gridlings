@@ -50,12 +50,14 @@ export class Addresses {
   #only: boolean
   #ranges: BlockList
   #publicUrl?: string
+  #publicOrigin?: string
 
   constructor(env: Record<string, string | undefined>, warn: (m: string) => void = console.error) {
     const on = (v?: string) => !!v && !/^(0|false|no|off)$/i.test(v.trim())
     this.#proxy = !on(env.TRUST_PROXY) ? "none" : env.TRUST_PROXY!.trim().toLowerCase() === "cloudflare" ? "cloudflare" : "last"
     this.#only = on(env.CLOUDFLARE_ONLY)
     this.#publicUrl = env.PUBLIC_URL?.replace(/\/$/, "")
+    this.#publicOrigin = URL.parse(env.PUBLIC_URL ?? "")?.origin
     const own = env.CLOUDFLARE_IPS ? ranges(env.CLOUDFLARE_IPS) : null
     if (env.CLOUDFLARE_IPS && !own) warn("CLOUDFLARE_IPS is not a list of ranges such as 173.245.48.0/20. Using the built-in list.")
     if (this.#only && this.#proxy !== "cloudflare") warn("CLOUDFLARE_ONLY needs TRUST_PROXY=cloudflare. Without it, visitors behind a proxy may all be refused.")
@@ -87,6 +89,16 @@ export class Addresses {
     const self = plain(req.socket.remoteAddress)
     return req.url === "/healthz" && !req.headers["x-forwarded-for"] && !!self && (self.startsWith("127.") || self === "0:0:0:0:0:0:0:1")
   }
+
+  /** Whether another site's page sends this. Programs that are no browsers do not say where they come from. */
+  foreign(req: IncomingMessage): boolean {
+    const from = req.headers.origin
+    if (from === undefined) return false
+    if (from === this.#publicOrigin) return false
+    const via = this.#proxy !== "none", host = String((via && req.headers["x-forwarded-host"]) || req.headers.host).toLowerCase()
+    return URL.parse(from)?.host !== host
+  }
+  get cloudflare() { return this.#proxy === "cloudflare" }
 
   /** The address of this site, for links. */
   origin(req: IncomingMessage): string {

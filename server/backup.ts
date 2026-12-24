@@ -6,6 +6,7 @@
 import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, statfs, utimes, writeFile } from "node:fs/promises"
 import { dirname, join, relative, resolve } from "node:path"
 import { backup, DatabaseSync } from "node:sqlite"
+import { EXPECTED, FILE, SAFE_COPY } from "./database.ts"
 
 const FROM = resolve(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"))
 const TO = resolve(process.env.BACKUP_DIR ?? "/backup")
@@ -43,7 +44,7 @@ async function list(): Promise<File[]> {
   const files: File[] = []
   for (const f of await readdir(FROM, { recursive: true, withFileTypes: true })) {
     const path = join(f.parentPath, f.name)
-    if (!f.isFile() || f.name.endsWith(".tmp")) continue
+    if (!f.isFile() || f.name.endsWith(".tmp") || f.name === SAFE_COPY) continue // that one would keep deleted accounts for twice as long
     try {
       const file = await open(path)
       try {
@@ -54,7 +55,8 @@ async function list(): Promise<File[]> {
   }
   // These belong to a database and are part of its copy.
   const parts = new Set(files.filter((f) => f.sqlite).flatMap((f) => ["-wal", "-shm", "-journal"].map((x) => f.path + x)))
-  return files.filter((f) => !parts.has(f.path))
+  // Databases last: they know who owns a mini, and must not be older than the drawings.
+  return files.filter((f) => !parts.has(f.path)).sort((a, b) => Number(a.sqlite) - Number(b.sqlite))
 }
 
 async function copyDatabase(from: string, to: string) {
@@ -75,6 +77,8 @@ async function run() {
   try {
     const files = await list(), bytes = files.reduce((n, f) => n + f.size, 0)
     if (!files.length && (await readdir(join(latest, "data")).catch(() => [])).length) throw new Failed(`${FROM} is empty, but the last snapshot is not. The last snapshot was kept. Check the volume at ${FROM}.`)
+    // The last snapshot may be the only one that still knows who owns what.
+    if ((await there(join(FROM, EXPECTED))) && !files.some((f) => f.sqlite && f.path === join(FROM, FILE))) throw new Failed(`${join(FROM, FILE)} is missing or damaged. The last snapshot was kept. Restore the database from it, see README.md.`)
     const disk = await statfs(TO), free = disk.bavail * disk.bsize
     const needed = bytes * 1.1 + 10e6 // some room to spare
     if (free < needed) throw new Failed(`Not enough space in ${TO}: a snapshot needs ${mb(needed)} free, there are ${mb(free)}.`)

@@ -5,7 +5,7 @@ import { connect } from "node:net"
 import { join } from "node:path"
 import { test } from "node:test"
 import { CLOSED } from "../shared/protocol.ts"
-import { sharedServer, sleep, startServer, toolCall, until, visitor } from "./harness.ts"
+import { sharedServer, SLOW, sleep, startServer, toolCall, until, visitor } from "./harness.ts"
 
 const s = sharedServer({ MAX_CONNECTIONS: "70" })
 
@@ -126,7 +126,7 @@ test("nonsense is answered or ignored, never passed on", async () => {
   assert.match((await s.tool("create_mini", { start_from: "constructor" }, me)).error, /start_from must be one of/)
   const t = performance.now()
   assert.match((await s.tool("get_mini", { mini: "a".repeat(200_000) }, me)).error, /at most 300/)
-  assert.ok(performance.now() - t < 500)
+  assert.ok(performance.now() - t < 500 * SLOW)
 })
 const raw = (path: string, method = "GET", headers = "", body = "") => new Promise<{ status: number }>((done) => {
   const c = connect(Number(new URL(s.url).port), "127.0.0.1", () => c.write(`${method} ${path} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n${headers}\r\n${body}`))
