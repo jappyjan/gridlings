@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { BadEdit, blank, MAX_SIDE, MIN_SIDE } from "../shared/doc.ts"
 import type { ToClient } from "../shared/protocol.ts"
-import { gone, type Accounts } from "./accounts.ts"
+import { gone } from "./accounts.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { check, inputSchema, runTool, state, staying, TOOLS, type Workspace } from "../shared/tools.ts"
 import type { Heavy } from "./heavy.ts"
@@ -48,7 +48,7 @@ const costOf = (m: unknown) => { const t = toolOf(m); return t && Object.hasOwn(
 
 const json = (v: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(v, null, 1) }] })
 
-type Asker = { rooms: Rooms; accounts: Accounts; heavy: Heavy; who: string; origin: string }
+type Asker = { rooms: Rooms; heavy: Heavy; who: string; origin: string }
 
 function workspace({ heavy, who, origin }: Asker, room: Room, name: unknown): Workspace {
   const me = agentPerson(name)
@@ -98,7 +98,7 @@ let line: Promise<unknown> = Promise.resolve()
 const turn = () => (line = line.then(() => new Promise((go) => setImmediate(go))))
 
 async function call(asker: Asker, name: string, input: any, signal: AbortSignal): Promise<CallToolResult> {
-  const { rooms, accounts, heavy, who } = asker, offered = LIST.find((t) => t.name === name)
+  const { rooms, heavy, who } = asker, offered = LIST.find((t) => t.name === name)
   if (!offered) throw new BadEdit(`There is no such tool. Use one of: ${LIST.map((t) => t.name).join(", ")}.`)
   check(offered.inputSchema, input)
   await turn()
@@ -111,10 +111,9 @@ async function call(asker: Asker, name: string, input: any, signal: AbortSignal)
     const { room, keep } = await rooms.createFor(input.start_from ? STARTERS[input.start_from]! : blank(input.width ?? 16, input.height ?? 24))
     const w = workspace(asker, room, input.agent_name)
     if (input.name) await w.edit([{ t: "name", name: input.name }], "Named the mini")
-    const secret = accounts.status === "on" && keep
     return json({
       mini: room.id, link: w.link(),
-      ...(secret && { keep_link: `${w.link()}#keep=${secret}`, keep_link_note: "Only for the person you work with. It lets them put this mini into their gallery. Never share it with anyone else; to invite people, use link." }),
+      ...(keep && { keep_link: `${w.link()}#keep=${keep}`, keep_link_note: "Only for the person you work with. It lets them put this mini into their gallery. Never share it with anyone else; to invite people, use link." }),
       ...staying(w), ...(await state(w)),
     })
   }

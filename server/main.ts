@@ -82,7 +82,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (!work.take(who)) throw new Refusal(429, tooMany(who))
     const body = await readJson(req, LIMITS.message), wrong = refuseMessages(who, body)
     if (wrong) throw new Refusal(wrong.status, wrong.error)
-    return handleMcp({ rooms, accounts, heavy, who, origin: addresses.origin(req) }, req, res, body)
+    return handleMcp({ rooms, heavy, who, origin: addresses.origin(req) }, req, res, body)
   }
   if (path === "/auth/github") return startSignIn(accounts, who, url, req, res)
   if (path === CALLBACK) return finishSignIn(accounts, who, url, req, res)

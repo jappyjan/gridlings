@@ -1,4 +1,5 @@
 // The parts of the server that hold its limits, one by one.
+import "./env.ts"
 import assert from "node:assert/strict"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"

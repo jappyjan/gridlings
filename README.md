@@ -77,7 +77,10 @@ and the log says at the start which one it is.
 1. Make a backup and check that it is complete.
 2. On GitHub: **Settings > Developer settings > OAuth Apps > New OAuth app**. Homepage is `PUBLIC_URL`, the
    **authorization callback URL** is `<PUBLIC_URL>/auth/github/callback`. Create a client secret.
-3. Read `/privacy` and `/imprint`. The texts are drafts in `web/legal.ts`, not legal advice. Make them fit your site.
+3. Read the privacy notice and the imprint in `web/legal.ts`. The texts are drafts, not legal advice. Make them fit your site.
+   `/imprint` shows your details as soon as the three `OPERATOR_` variables are set. `/privacy` leaves out everything about
+   accounts until they are on. To read it as a whole before that, start the app on your computer with `node test/github.ts`, see
+   the end of this page.
 4. Set all six variables and start again. **From this moment removal is on:** minis from before
    stay for 24 hours, unless somebody changes them or puts them into their gallery. Whoever has the link of such a
    mini can do that. The log says how many there are.
@@ -89,7 +92,7 @@ and the log says at the start which one it is.
   `keep_link` for this from `create_mini`, to hand to its person and nobody else.
 - **In a gallery:** everybody with the link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
   An account holds 20 minis. The owner can rename, save and delete them there, and delete the account.
-- **After any start, nothing is removed for one hour.**
+- **After any start, and after the database was away, nothing is removed for one hour.**
 - A mini made while the database does not work gets its 24 hours once it works again. If the server is restarted before that, nothing is known about the mini, and it stays.
 
 Of a person, the server stores a random account ID, the number of the GitHub account, when it was created,
@@ -128,7 +131,8 @@ sign in, and nothing is removed or locked. The log gives the reason. Restore a b
 
 `node server/backup.ts` copies `DATA_DIR` to `/backup/latest` while the server runs: minis, and SQLite
 databases with SQLite's own backup. A new snapshot replaces the last one only when it is complete. If
-anything goes wrong it keeps the last one, says why and exits with an error. Coolify then uploads the volume.
+anything goes wrong, also if the database of the accounts is missing or damaged, it keeps the last one, says why and
+exits with an error. Coolify then uploads the volume.
 
 Set up once in Coolify, in the application:
 

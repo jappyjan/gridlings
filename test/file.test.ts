@@ -15,6 +15,11 @@ test("a mini comes back from its file exactly as it was", () => {
     const thin = applyAll(STARTERS.knight!, [{ t: "print", patch: { layer: +layer.toFixed(2), core: 0.4 } }]).doc
     assert.deepEqual(through(thin), thin)
   }
+  // Several times over, as anybody can do it with the print settings
+  for (const from of [0.16, 0.2, 0.32]) for (const to of [0.08, 0.12, 0.28, 0.32]) {
+    const { doc } = applyAll(STARTERS.knight!, [{ t: "print", patch: { layer: from } }, { t: "swatch", swatch: { key: "z", name: "High", hex: "#fff", height: 6 } }, { t: "print", patch: { layer: to } }, { t: "print", patch: { layer: from } }, { t: "print", patch: { layer: to } }])
+    assert.deepEqual(through(doc), doc, `${from} ${to}`)
+  }
   assert.deepEqual(Object.keys(JSON.parse(toFile({ ...blank(), secret: "x" } as Doc)).mini).sort(), ["cells", "h", "name", "palette", "print", "w"])
 })
 

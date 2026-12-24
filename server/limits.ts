@@ -1,5 +1,5 @@
 // Every limit in one place. An account is optional, so visitors are told apart by address.
-import { BadEdit } from "../shared/doc.ts"
+import { BadEdit, LARGEST_FILE } from "../shared/doc.ts"
 
 const MB = 1024 * 1024
 export const setting = (name: string, or: number) => {
@@ -54,8 +54,8 @@ export const LIMITS = {
   /** Messages waiting for their turn. Pages never send so many in one go; tiny ones would fill the memory. */
   queued: 2000,
   batch: 10,
-  /** Largest file with a mini. A full one takes about 8 KB, or twice that when nicely indented. */
-  importBytes: 64 * 1024,
+  /** Largest file with a mini */
+  importBytes: LARGEST_FILE,
 }
 
 /** A refusal with its own HTTP status. The text is meant for people and agents. */
@@ -128,7 +128,7 @@ export class Slots {
   }
 }
 
-/** Requests that cost computing time. How much each takes is in mcp.ts and main.ts. */
+/** Requests that cost computing time. How much each takes is in mcp.ts, api.ts and main.ts. */
 export const work = new Budget(200, 4)
 export const creations = new Budget(30, 1 / 120)
 /** Starting to sign in, and coming back from it */

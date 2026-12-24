@@ -156,6 +156,8 @@ export function cleanOps(ops: unknown): Op[] {
 // ---- a mini as a file ----
 
 const FORMAT = "gridlings-mini", VERSION = 1
+/** In bytes. A full one takes about 8 KB, or twice that when nicely indented. */
+export const LARGEST_FILE = 64 * 1024
 
 /** Without history, names of people or anything else about the mini. */
 export const toFile = (d: Doc) => JSON.stringify({ format: FORMAT, version: VERSION, mini: cleanDoc(d) }, null, 1) + "\n"
@@ -177,8 +179,8 @@ export function cleanDoc(d: any): Doc {
   const w = int(d.w, MIN_SIDE, MAX_SIDE, "Width"), h = int(d.h, MIN_SIDE, MAX_SIDE, "Height")
   if (!d.print || typeof d.print !== "object") bad("The print settings are missing.")
   const print = cleanPrint({ ...d.print, core: Math.max(0.4, Math.min(d.print.core, 6)) }), { layer } = print
-  /** Rounding to layers may have gone a little past what can be entered. */
-  const exact = (v: unknown, lo: number, what: string) => num(v, lo, Math.max(6, snap(6, layer)), what)
+  /** Rounding to layers, also several times, may have gone a little past what can be entered. */
+  const exact = (v: unknown, lo: number, what: string) => num(v, lo, 6.5, what)
   print.core = exact(d.print.core, Math.min(0.4, snap(0.4, layer)), "Plate thickness (mm)")
   if (!Array.isArray(d.palette) || d.palette.length > MAX_COLOURS) bad(`The colours must be a list of at most ${MAX_COLOURS}.`)
   const palette = (d.palette as any[]).map((s): Swatch => ({ ...cleanSwatch({ ...s, height: 1 }, layer), height: exact(s?.height, layer / 2, "Colour height (mm)") }))
@@ -246,7 +248,7 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
     case "print": {
       const patch = op.patch ?? {}, print = cleanPrint({ ...d.print, ...patch })
       const undo = Object.fromEntries(Object.keys(patch).filter((k) => k in d.print).map((k) => [k, d.print[k as keyof Print]]))
-      const palette = print.layer === d.print.layer ? d.palette : d.palette.map((s) => ({ ...s, height: snap(s.height, print.layer) }))
+      const palette = print.layer === d.print.layer ? d.palette : d.palette.map((s) => ({ ...s, height: snap(Math.min(6, s.height), print.layer) }))
       if (JSON.stringify(print) === JSON.stringify(cleanPrint(d.print))) return { doc: d, inverse: [] }
       // A new layer height rounds the colour heights, so undo has to bring those back too.
       const heights = d.palette.filter((s, i) => s.height !== palette[i]!.height).map((swatch): Op => ({ t: "swatch", swatch }))

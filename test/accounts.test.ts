@@ -124,7 +124,18 @@ test("sign-in refuses what was tampered with, replayed or leads elsewhere, and i
   let last = ""
   for (let i = 0; i < 25; i++) last = (await mad.go("GET", "/auth/github")).to!
   assert.equal(last, "/?signin=busy")
+  const back = new Browser(s)
+  for (let i = 0; i < 25; i++) last = (await back.go("GET", "/auth/github/callback?code=x&state=y")).to!
+  assert.equal(last, "/?signin=busy")
 }))
+
+test("over https the cookies are tied to this host, and a page without https is another site", () => withServer(async (s) => {
+  const [cookie] = (await fetch(`${s.url}/auth/github`, { redirect: "manual" })).headers.getSetCookie()
+  assert.match(cookie!, /^__Host-gridlings-signin=/); assert.match(cookie!, /; Secure/)
+  for (const [origin, status] of [["http://gridlings.example", 403], ["https://gridlings.example", 401]] as const)
+    assert.equal((await fetch(`${s.url}/api/gallery/brave-owl-zzzzzz`, { method: "DELETE", headers: { origin, "x-forwarded-host": "gridlings.example", cookie: "__Host-gridlings=x" } })).status, status)
+  assert.deepEqual((await (await fetch(`${s.url}/api/site`)).json() as any).terms, { anonymousHours: 24, minis: 20, freeDays: 90, lockedDays: 30, backupDays: 14 })
+}, { PUBLIC_URL: "https://gridlings.example" }))
 
 test("a gallery belongs to one person, also for hand-made requests and other sites", () => withServer(async (s) => {
   const anna = await new Browser(s).signIn(101), ben = await new Browser(s).signIn(102)
@@ -215,6 +226,10 @@ test("only the creator keeps a mini, once, and with everything drawn before", ()
   const won = all.map((r) => r.status === 200)
   assert.ok((won[0] && won[2] && !won[1] && !won[3]) || (won[1] && won[3] && !won[0] && !won[2]), JSON.stringify(all.map((r) => r.status)))
   assert.equal((await anna.gallery()).length + (await eve.gallery()).length, 2)
+  const third = await new Browser(s).create()
+  let last = 0
+  for (let i = 0; i < 35; i++) last = (await eve.claim(third.id, "x".repeat(43))).status
+  assert.equal(last, 429)
 }))
 
 test("agents get a separate link to pass on, and nothing else ever shows the secret", () => withServer(async (s) => {
@@ -232,10 +247,10 @@ test("agents get a separate link to pass on, and nothing else ever shows the sec
   assert.equal((await s.tool("get_mini", { mini: made.link })).staying.status, "kept")
   assert.ok(!s.log.join("").includes(secret))
   // An agent that waits while the mini is deleted is told so
-  const wait = s.tool("wait_for_changes", { mini: made.mini, since_rev: 999, seconds: 30 })
+  const start = performance.now(), wait = s.tool("wait_for_changes", { mini: made.mini, since_rev: 999, seconds: 30 })
   await new Promise((r) => setTimeout(r, 200))
   await anna.go("DELETE", `/api/gallery/${made.mini}`)
-  assert.match((await wait).error, /deleted by its owner/)
+  assert.match((await wait).error, /deleted by its owner/); assert.ok(performance.now() - start < 20_000, "at once, not when the time is over")
 }))
 
 test("at the limit nothing more can be kept, and drawing goes on", () => withServer(async (s) => {
@@ -326,7 +341,9 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   await s.advance(200 * DAY)
   assert.equal((await files(s, id)).length, 2)
   // Back to free: read-only at once, but there is time left to export
-  const back = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }) // as the script does it, in the test's time
+  assert.match(await plan(account, "free"), /free/)
+  assert.ok(Math.abs(row(s, "SELECT free_since FROM accounts")[0].free_since - Date.now()) < 60_000, "the script says since when")
+  const back = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }) // the same in the test's time
   back.prepare("UPDATE accounts SET plan = 'free', free_since = ?").run(Date.now() + 291 * DAY); back.close()
   await until("locked again", () => c.of("life").at(-1)?.life?.state === "locked")
   await s.advance(29 * DAY)
@@ -344,6 +361,7 @@ test("while the database is away, nobody is told that something worked which did
   assert.equal((await anna.go("GET", "/api/site")).body.accounts, "down")
   const made = await anna.create(), other = await new Browser(s).create()
   assert.match(made.why!, /not in your gallery.*temporarily unavailable/); assert.ok(made.keep && other.keep); assert.equal(other.why, undefined)
+  const agents = await s.tool("create_mini"), secret = agents.keep_link.split("#keep=")[1]
   const everywhere = await anna.go("POST", "/api/sign-out", { everywhere: true })
   assert.equal(everywhere.status, 503); assert.match(everywhere.body.error, /still signed in everywhere/)
   const here = await phone.go("POST", "/api/sign-out", {})
@@ -351,6 +369,7 @@ test("while the database is away, nobody is told that something worked which did
   await rename(file + ".away", file); await s.advance(61_000)
   assert.ok((await anna.go("GET", "/api/site")).body.account, "she is still signed in, as she was told")
   assert.equal((await anna.claim(made.id, made.keep)).status, 200)
+  assert.equal((await anna.claim(agents.mini, secret)).status, 200, "also one an agent made")
   assert.equal((await anna.claim(other.id)).status, 403); assert.equal((await anna.life(other.id)).life.state, "anonymous")
 }))
 
@@ -373,8 +392,11 @@ test("minis from before get 24 hours once, and anyone with the link can keep the
     const plain = await old.tool("get_mini", { mini: ids[0]! }), made: any = await (await fetch(`${old.url}/api/minis`, { method: "POST" })).json()
     assert.equal(plain.staying, undefined); assert.deepEqual(Object.keys(made), ["id"]); assert.equal((await old.tool("create_mini")).keep_link, undefined)
     assert.equal((await fetch(`${old.url}/auth/github`)).status, 404)
-    assert.ok(!(await readdir(data)).some((f) => f.includes(".db")), "no database while nobody wants one")
     await old.stop()
+    const named = await startServer({ OPERATOR_NAME: "A", OPERATOR_ADDRESS: "B", OPERATOR_CONTACT: "C" }, { data })
+    assert.deepEqual((await (await fetch(`${named.url}/api/site`)).json() as any).operator, { name: "A", address: "B", contact: "C" })
+    await named.stop()
+    assert.ok(!(await readdir(data)).some((f) => f.includes(".db")), "no database while nobody wants one")
 
     await withServer(async (s) => {
       const anna = await new Browser(s).signIn(101)

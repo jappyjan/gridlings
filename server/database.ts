@@ -10,6 +10,9 @@ export const EXPECTED = "gridlings.db.expected"
 /** The database as it was before the last upgrade */
 export const SAFE_COPY = "gridlings.db.before-upgrade"
 
+/** How long the whole server waits for the database at most, while people draw */
+export const BUSY_MS = 250
+
 /** One step per version. Never change a step that has been released; add another. */
 export const STEPS: ((db: DatabaseSync) => void)[] = [
   (db) => db.exec(`
@@ -51,12 +54,12 @@ export function inOneGo<T>(db: DatabaseSync, f: () => T): T {
 }
 
 /** Throws, and leaves everything as it is, if there is anything wrong with it. */
-export function openDatabase(dir: string, steps = STEPS): DatabaseSync {
+export function openDatabase(dir: string, steps = STEPS, timeout = 5000): DatabaseSync {
   const file = join(dir, FILE), expected = join(dir, EXPECTED), there = existsSync(file)
   if (!there && existsSync(expected)) throw new Error(`${file} is missing, but there were accounts. Restore it from a backup. ${expected} says more.`)
   if (there && !statSync(file).size && existsSync(expected)) throw new Error(`${file} is empty, but there were accounts. Restore it from a backup.`)
-  // At the start nobody waits yet, so there is time: the container before this one may still be writing.
-  const db = new DatabaseSync(file, { timeout: 5000 })
+  // A step may have to replace a table. With foreign keys on, that would quietly delete whatever belongs to its rows.
+  const db = new DatabaseSync(file, { timeout, enableForeignKeyConstraints: false })
   try {
     if (there) {
       const result = Object.values(db.prepare("PRAGMA quick_check(1)").get() ?? {})[0]
@@ -66,7 +69,7 @@ export function openDatabase(dir: string, steps = STEPS): DatabaseSync {
     if (from > steps.length) throw new Error(`${file} has version ${from}, but this program knows only ${steps.length}. Start the newer program again.`)
     // A database that never got its tables is as good as lost, too.
     if (!from && existsSync(expected)) throw new Error(`${file} holds nothing, but there were accounts. Restore it from a backup.`)
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON")
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON")
     if (from < steps.length) {
       if (from) {
         const copy = join(dir, SAFE_COPY)
@@ -80,11 +83,11 @@ export function openDatabase(dir: string, steps = STEPS): DatabaseSync {
           steps[v]!(db)
           db.exec(`PRAGMA user_version = ${v + 1}`)
         }
+        if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error(`After the upgrade, some records in ${file} belong to nothing.`)
       })
     }
     if (!existsSync(expected)) writeFileSync(expected, `This site has accounts, in ${FILE}. If that file is missing or damaged, restore it from a backup.\nWithout it nobody can sign in, and no mini is removed.\nDelete this file only to start over without any accounts.\n`, { flush: true })
-    // From now on everybody waits while the database does.
-    db.exec("PRAGMA busy_timeout = 250")
+    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ${BUSY_MS}`)
     return db
   } catch (e) {
     db.close()

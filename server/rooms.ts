@@ -12,7 +12,7 @@ const UNLOAD_MS = 5 * 60_000
 const SAVE_MS = 800
 const COLOURS = ["#e4572e", "#3d7ee8", "#a24fd6", "#0e9f8e", "#d63a7a", "#b7791f", "#5b6cf0", "#4c9a2a"]
 
-/** How exact the time of the last change has to be in the database while someone draws. Saving sets it exactly. */
+/** How exact the time of the last change has to be in the database: writing it there holds up everybody. */
 const TOUCH_MS = 60_000
 /** People are told a new date only if it moved by so much. */
 const TELL_MS = 30_000
@@ -170,16 +170,13 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
     this.doc = doc
     this.rev++
     this.changed = Date.now()
-    if (this.changed - this.#touched >= TOUCH_MS) this.#touch()
+    if (this.changed - this.#touched >= TOUCH_MS) {
+      this.#touched = this.changed
+      this.#house.accounts.changed(this.id, this.changed)
+    }
     this.say({ t: "edit", rev: this.rev, ops, entry, by, mid })
     this.tellLife()
     this.#saveLater()
-  }
-
-  #touch() {
-    if (this.changed === this.#touched) return
-    this.#touched = this.changed
-    this.#house.accounts.changed(this.id, this.changed)
   }
 
   /** Lets everyone know that an agent is here, if there is a place for it. */
@@ -209,7 +206,6 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer] }> {
       if (this.gone) return // or a removed file would come back
       try {
         await this.write()
-        this.#touch()
         this.#failures = 0
         if (this.unsaved) { this.unsaved = false; this.say({ t: "saving", ok: true }) }
       } catch (e) {
@@ -348,6 +344,7 @@ export class Rooms {
       if (owned) await this.#mark(id)
       const room = new Room(id, { doc, rev: 1, entries: [], changed: Date.now(), marked: owned }, this.#house)
       await room.write()
+      if (this.#accounts.gone(id)) throw new Error("The account it was for was deleted at the same moment.")
       this.#keep(id, { loading: Promise.resolve(room), room, holds: 0 })
       return { room, keep, why }
     } catch (e) {
@@ -392,8 +389,8 @@ export class Rooms {
       // The mark comes first: a crash in between leaves a mini that stays, not one that is owned and removed.
       if (!marked) await this.#mark(id)
       try { this.#accounts.claim(id, who, secret, marked) } catch (e) {
-        // Only if it was clearly refused. After a failure nobody knows, so it keeps the mark.
-        if (!marked && e instanceof Refusal && e.status !== 503) await this.#storage.remove(id + ".owned")
+        // Only if it was clearly refused, or the database was just busy. After a failure nobody knows, so it keeps the mark.
+        if (!marked && e instanceof Refusal && (e.status !== 503 || this.#accounts.status === "on")) await this.#storage.remove(id + ".owned")
         throw e
       }
       const room = this.#open.get(id)?.room
@@ -421,15 +418,28 @@ export class Rooms {
   /** The only way a mini and everything stored for it goes away. It was decided in the database before. */
   async #remove(id: string) {
     // Everyone who has it open goes first, and nothing may be waited for until then.
-    const open = this.#open.get(id), known = this.#accounts.removing(id, !!open?.room?.marked)
-    if (!known) return
-    const ending = open?.room?.end(known)
-    if (open?.room) this.#drop(id, open)
+    const open = this.#open.get(id), room = open?.room, known = this.#accounts.removing(id, { changed: room?.changed ?? 0, marked: !!room?.marked })
+    // Decided before a crash or an outage, and now somebody is there after all: later.
+    if (!known || (known === "expired" && room && !room.idle)) return
+    const ending = room?.end(known)
+    if (room) this.#drop(id, open!)
     await ending
-    const reason = this.#accounts.removing(id, await this.#marked(id))
+    // Its last save may have come only now, which is no change. Without a room the file knows about the latest one.
+    const changed = room?.changed ?? (await this.#storage.info(id + ".json"))?.mtimeMs ?? 0
+    const reason = this.#accounts.removing(id, { changed, marked: await this.#marked(id) })
     if (!reason) return
     try { await this.#storage.remove(...files(id)) } catch (e) { return complain("remove", `Could not remove ${id}, will try again:`, e) }
     this.#accounts.finished(id, reason)
+  }
+
+  /** Long after its removal. An older server or a restore may have brought its file back, and from now on the link would open it again. */
+  forget(id: string): Promise<void> {
+    return this.#alone(id, async () => {
+      const reason = this.#accounts.gone(id), spare = reason === "expired" && (await this.#marked(id))
+      if (!reason) return // the database is away again
+      try { if (!spare) await this.#storage.remove(...files(id)) } catch (e) { return complain("remove", `Could not remove ${id}, will try again:`, e) }
+      this.#accounts.forgetRemoved(id)
+    })
   }
 
   /** What changes with time alone: open minis become read-only, or a plan was changed. */

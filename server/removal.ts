@@ -10,6 +10,7 @@ export async function tidyUp(rooms: Rooms, accounts: Accounts) {
   accounts.check()
   accounts.purge()
   rooms.tellLives()
+  for (const id of accounts.past()) await rooms.forget(id)
   for (const id of accounts.decided()) await rooms.finishRemoval(id)
   for (const id of accounts.candidates()) await rooms.expire(id)
 }

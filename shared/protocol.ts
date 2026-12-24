@@ -48,7 +48,8 @@ export type ToClient =
 /** Why the server closes a connection right after accepting it. The reason sent along is meant for people. */
 export const CLOSED = { roomFull: 4001, visitorFull: 4002, serverFull: 4003, damaged: 4004, removed: 4005 } as const
 
-const DATE = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+// A page uses the time of its reader, like for every other date there. The server does not know it and says which one it uses.
+const PAGE = "document" in globalThis, DATE = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric", ...(!PAGE && { timeZone: "UTC" }) })
 /** The same text for people and agents. The server decides; the page only says it earlier. */
 export const lockedText = (life: Life & { state: "locked" }) =>
-  `This mini is read-only because its free period has ended. It can still be viewed and exported until ${DATE.format(life.until)}, then it is deleted.`
+  `This mini is read-only because its free period has ended. It can still be viewed and exported until ${DATE.format(life.until)}${PAGE ? "" : " (UTC)"}, then it is deleted.`

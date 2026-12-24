@@ -3,7 +3,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { fromFile, type Doc } from "../shared/doc.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
-import { goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
+import { down, goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
 import { claims, creations, LIMITS, lookups, Refusal, tooMany, tooManyMinis, work } from "./limits.ts"
 import { cleanName, person, type Rooms } from "./rooms.ts"
@@ -13,16 +13,19 @@ import { endSession, sessionOf } from "./signin.ts"
 export type Desk = { rooms: Rooms; accounts: Accounts; addresses: Addresses }
 type Ask = Desk & { req: IncomingMessage; res: ServerResponse; who: string; url: URL; path: string; readJson(most: number): Promise<any>; send(code: number, v: unknown): void }
 
-/** Who is signed in. A page of another site could send the cookie along, so changes must come from ours. */
-function signedIn({ accounts, addresses, req }: Pick<Ask, "accounts" | "addresses" | "req">): Account | null {
+/**
+ * Who is signed in. A page of another site could send the cookie along, so changes must come from exactly ours:
+ * the same host without https counts as another one, because anybody on the way could have written that page.
+ */
+function signedIn({ accounts, req }: Pick<Ask, "accounts" | "req">): Account | null {
   const token = sessionOf(accounts, req)
-  if (token && req.method !== "GET" && (req.headers.origin === undefined || addresses.foreign(req))) throw new Refusal(403, "Do this on the page itself.")
+  if (token && req.method !== "GET" && req.headers.origin !== accounts.config?.url) throw new Refusal(403, "Do this on the page itself.")
   return accounts.who(token)
 }
 function mustBeSignedIn(ask: Ask): Account {
   const me = signedIn(ask)
   if (me) return me
-  if (ask.accounts.status === "down") throw new Refusal(503, "Accounts are temporarily unavailable. Drawing still works. Try again in a few minutes.")
+  if (ask.accounts.status === "down") throw down()
   throw new Refusal(401, "You are not signed in any more. Sign in again.")
 }
 const pay = (who: string, cost: number) => { if (!work.take(who, cost)) throw new Refusal(429, tooMany(who)) }
@@ -39,7 +42,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     const me = signedIn(ask)
     send(200, {
       accounts: accounts.status, ...(me && { account: { id: me.id, minis: accounts.count(me), unlimited: me.plan === "unlimited" } }),
-      ...(accounts.config && { operator: accounts.config.operator }),
+      operator: accounts.operator,
       terms: { anonymousHours: TERMS.anonymous / 3_600_000, minis: TERMS.most, freeDays: TERMS.free / 86_400_000, lockedDays: TERMS.locked / 86_400_000, backupDays: TERMS.backupDays },
       cloudflare: addresses.cloudflare,
     } satisfies Site)

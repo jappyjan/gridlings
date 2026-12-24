@@ -5,13 +5,13 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite"
 import { lockedText, type Life } from "../shared/protocol.ts"
-import { EXPECTED, FILE, identity, inOneGo, openDatabase, SAFE_COPY } from "./database.ts"
+import { BUSY_MS, EXPECTED, FILE, identity, inOneGo, openDatabase, SAFE_COPY } from "./database.ts"
 import { complain, Refusal } from "./limits.ts"
-import { TERMS, type SignIn } from "./settings.ts"
+import { TERMS, type Operator, type SignIn } from "./settings.ts"
 
 const DAY = 86_400_000
 const SESSION_MS = 30 * DAY, SIGN_IN_MS = 10 * 60_000, REMEMBER_MS = 90 * DAY
-/** Nothing expires so soon after a start: after a longer failure people can still react. */
+/** Nothing expires so soon after a start, or after the database was away: people could not keep anything meanwhile. */
 const CALM_MS = 3_600_000
 
 /** expired: nobody kept it. ended: its free period is over. deleted: by its owner. */
@@ -28,7 +28,7 @@ const hash = (secret: string) => createHash("sha256").update(secret).digest("hex
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const random = () => randomBytes(32).toString("base64url")
 const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
-const down = () => new Refusal(503, "Accounts are temporarily unavailable. Drawing still works. Try again in a few minutes.")
+export const down = () => new Refusal(503, "Accounts are temporarily unavailable. Drawing still works. Try again in a few minutes.")
 
 export const NOT_NOW = "This mini is not in your gallery, because accounts are temporarily unavailable. You can keep it once they are back."
 
@@ -43,6 +43,8 @@ const full = () => new Refusal(409, `You already have ${TERMS.most} of ${TERMS.m
 export class Accounts {
   /** Null while anything is missing in the settings. */
   readonly config: SignIn | null
+  /** Who runs the site, also while sign-in is not set up */
+  readonly operator?: Operator
   readonly dir: string
   #isMini: (id: string) => boolean
   #db?: DatabaseSync
@@ -52,49 +54,59 @@ export class Accounts {
   #trouble = ""
   /** Started while the database could not be used: their secrets, until they can be stored. */
   #later = new Map<string, string>()
-  #started = Date.now()
-  /** Of all servers on this data, only the one started last removes minis. */
-  #server = random()
+  #calmSince = Date.now()
+  /** The database was busy just now. Until then nothing is written that can wait. */
+  #busyUntil = 0
+  /** Of all servers on this data, only the one started last removes minis. The name begins with when that was. */
+  #server = `${Date.now()} ${random()}`
 
-  constructor(dir: string, config: SignIn | { missing: string[] }, isMini: (id: string) => boolean) {
+  constructor(dir: string, config: SignIn | { missing: string[]; operator?: Operator }, isMini: (id: string) => boolean) {
     this.dir = dir
     this.#isMini = isMini
     this.config = "missing" in config ? null : config
+    this.operator = config.operator
     if ("missing" in config && config.missing.length) console.error(`Accounts are off, and no mini is ever removed. Not set: ${config.missing.join(", ")}.`)
-    this.#open()
+    this.#open(true)
   }
 
   get status() { return !this.config ? "off" as const : this.#db ? "on" as const : "down" as const }
 
   // ---- the database, and what happens without it ----
 
-  #open() {
+  /** `first`: this server has just started, so any other on this data is an older one about to stop. */
+  #open(first = false) {
     // Never used and not wanted: leave no trace.
     if (!this.config && !existsSync(join(this.dir, FILE)) && !existsSync(join(this.dir, EXPECTED))) return
     try {
       mkdirSync(this.dir, { recursive: true })
-      const db = openDatabase(this.dir)
+      // At the start nobody waits yet, so there is time: the container before this one may still be writing.
+      const db = openDatabase(this.dir, undefined, first ? 5000 : BUSY_MS)
       this.#known.clear()
       this.#db = db
-      try { inOneGo(db, () => this.#begin()) } catch (e) { this.#close(); throw e }
+      try { inOneGo(db, () => this.#begin(first)) } catch (e) { this.#close(); throw e }
       this.#identity = identity(this.dir)
-      if (this.#trouble) console.error("The accounts are available again.")
+      if (this.#trouble) {
+        console.error("The accounts are available again.")
+        this.#calmSince = Date.now()
+      }
       this.#trouble = ""
     } catch (e) { this.#fail(e) }
   }
-  #begin() {
-    this.#set("server", this.#server)
-    if (!this.config) return void this.#q("DELETE FROM meta WHERE key = 'active_since'").run()
+  #begin(first: boolean) {
+    // Whoever only gets the database back may be the older one of two by now. Then the other one decides.
+    const latest = first || parseInt(String(this.#get("server") ?? 0)) <= parseInt(this.#server)
+    if (latest) this.#set("server", this.#server)
+    if (!this.config) return void (latest && this.#q("DELETE FROM meta WHERE key = 'active_since'").run())
     const now = Date.now()
-    if (!this.#get("active_since")) this.#set("active_since", now)
-    this.#activeSince = Number(this.#get("active_since"))
+    if (latest && !this.#get("active_since")) this.#set("active_since", now)
+    this.#activeSince = Number(this.#get("active_since") ?? now)
     if (this.#get("adopted")) return
-    // The first time ever: minis from before start their 24 hours now. One marked as owned is not one of them.
+    // The first time ever: minis from before start their 24 hours now. One marked as owned is not one of them, nor one whose creator holds a secret.
     const files = new Set(readdirSync(this.dir))
     let n = 0
     for (const f of files) {
       const id = f.endsWith(".json") ? f.slice(0, -5) : ""
-      if (id && this.#isMini(id) && !files.has(id + ".owned")) n += Number(this.#q("INSERT OR IGNORE INTO minis (id, changed_at, open) VALUES (?, ?, 1)").run(id, now).changes)
+      if (id && this.#isMini(id) && !files.has(id + ".owned") && !this.#later.has(id)) n += Number(this.#q("INSERT OR IGNORE INTO minis (id, changed_at, open) VALUES (?, ?, 1)").run(id, now).changes)
     }
     this.#set("adopted", now)
     console.error(`Accounts are on. ${n} existing minis are removed in ${TERMS.anonymous / 3_600_000} hours, except for those that somebody changes or keeps.`)
@@ -115,7 +127,8 @@ export class Accounts {
   /** From time to time: is it still there, or there again? */
   check() {
     if (this.#db && identity(this.dir) !== this.#identity) this.#fail(new Error(`${join(this.dir, FILE)} was removed or replaced while the server was running.`))
-    if (!this.#db) this.#open()
+    // Without the settings, and without a database at the start, there is none to wait for: a newer server made it.
+    if (!this.#db && (this.config || this.#trouble)) this.#open()
     if (!this.#db || !this.#later.size) return
     this.#try(null, () => {
       inOneGo(this.#db!, () => {
@@ -144,6 +157,8 @@ export class Accounts {
   #excuse(e: unknown): boolean {
     const code = ((e as { errcode?: number })?.errcode ?? -1) & 0xff
     if (code !== 5 && code !== 6) { this.#fail(e); return false }
+    this.#busyUntil = Date.now() + 10_000
+    this.#calmSince = Date.now() // nobody could keep anything either
     complain("busy", "The database is busy:", e)
     return true
   }
@@ -222,7 +237,8 @@ export class Accounts {
   }
   /** Its file could not be written, so there is no such mini. */
   forget(id: string) { this.#later.delete(id); this.#try(null, () => this.#q("DELETE FROM minis WHERE id = ?").run(id)) }
-  changed(id: string, at: number) { this.#try(null, () => this.#q("UPDATE minis SET changed_at = ?1 WHERE id = ?2 AND changed_at < ?1").run(at, id)) }
+  /** Only helps the timer to find the right ones: the drawing itself knows better, so this may be late or missing. */
+  changed(id: string, at: number) { if (Date.now() >= this.#busyUntil) this.#try(null, () => this.#q("UPDATE minis SET changed_at = ?1 WHERE id = ?2 AND changed_at < ?1").run(at, id)) }
 
   #hasRoom(account: string) {
     const a = this.#q("SELECT plan FROM accounts WHERE id = ?").get(account)
@@ -261,9 +277,12 @@ export class Accounts {
   /** Those the timer has to look at more closely. */
   candidates(): string[] {
     const now = Date.now()
-    if (this.status !== "on" || now < this.#started + CALM_MS) return []
+    if (this.status !== "on" || now < this.#calmSince + CALM_MS) return []
     return this.#try([], () => {
-      if (this.#get("server") !== this.#server) return []
+      if (this.#get("server") !== this.#server) {
+        complain("not the latest", "Another server was started later on this data, so this one removes no minis. If the other one is gone, restart this one.")
+        return []
+      }
       const old = this.#q("SELECT id FROM minis WHERE removing IS NULL AND ((owner IS NULL AND changed_at <= ?) OR kept_at <= ?)").all(now - TERMS.anonymous, now - TERMS.free - TERMS.locked)
       return (old as { id: string }[]).map((r) => r.id)
     })
@@ -283,11 +302,17 @@ export class Accounts {
     return this.#must(() => !!this.#q("UPDATE minis SET removing = 'deleted' WHERE id = ? AND owner = ? AND removing IS NULL").run(id, who.id).changes)
   }
   decided(): string[] { return this.#try([], () => (this.#q("SELECT id FROM minis WHERE removing IS NOT NULL").all() as { id: string }[]).map((r) => r.id)) }
-  /** Why it is being removed, or null. If it is marked as owned after all, for example after a restore, it stays. */
-  removing(id: string, marked: boolean): Reason | null {
+  /**
+   * Why it is being removed, or null. If a crash or a restore came in between, much may have happened since: one that
+   * was changed, is marked as owned after all or has more time now stays. While accounts are off, only what its owner deleted goes.
+   */
+  removing(id: string, seen: Seen): Reason | null {
     return this.#try(null, () => {
-      const r = this.#row(id)
-      if (r?.removing !== "expired" || !marked) return r?.removing ?? null
+      const r = this.#row(id), why = r?.removing
+      // Without an owner, the time of one that had one can only be over for good: the account was deleted.
+      if (!r || !why || why === "deleted" || (why === "ended" && r.owner === null)) return why ?? null
+      if (!this.config) return null
+      if (this.#due({ ...r, removing: null }, seen)) return why
       this.#q("UPDATE minis SET removing = NULL WHERE id = ?").run(id)
       return null
     })
@@ -301,14 +326,16 @@ export class Accounts {
   }
   /** Why there is no such mini any more, for 90 days */
   gone(id: string): Reason | null {
-    return this.#try(null, () => (this.#q("SELECT reason FROM removed WHERE id = ?1 UNION ALL SELECT removing FROM minis WHERE id = ?1 AND removing IS NOT NULL").get(id)?.reason ?? null) as Reason | null)
+    return this.#try(null, () => (this.#q("SELECT reason FROM removed WHERE id = ?1 UNION ALL SELECT removing FROM minis WHERE id = ?1 AND (removing = 'deleted' OR (removing IS NOT NULL AND ?2))").get(id, this.config ? 1 : 0)?.reason ?? null) as Reason | null)
   }
+  /** Removed so long ago that nobody has to be told any more */
+  past(): string[] { return this.#try([], () => (this.#q("SELECT id FROM removed WHERE at <= ?").all(Date.now() - REMEMBER_MS) as { id: string }[]).map((r) => r.id)) }
+  forgetRemoved(id: string) { this.#try(null, () => this.#q("DELETE FROM removed WHERE id = ?").run(id)) }
   purge() {
     const now = Date.now()
     this.#try(null, () => {
       this.#q("DELETE FROM sessions WHERE expires_at <= ?").run(now)
       this.#q("DELETE FROM sign_ins WHERE expires_at <= ?").run(now)
-      this.#q("DELETE FROM removed WHERE at <= ?").run(now - REMEMBER_MS)
     })
     // It still holds accounts deleted since.
     const copy = join(this.dir, SAFE_COPY)

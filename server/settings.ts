@@ -27,14 +27,14 @@ function site(text: string | undefined): URL | null {
 }
 
 /** All of it, or what is missing. Without any one of these nobody could keep a mini, or nobody would answer for the data. */
-export function signIn(env: Record<string, string | undefined>): SignIn | { missing: string[] } {
+export function signIn(env: Record<string, string | undefined>): SignIn | { missing: string[]; operator?: Operator } {
   const has = (k: string) => env[k]?.trim() ?? "", missing = ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "OPERATOR_NAME", "OPERATOR_ADDRESS", "OPERATOR_CONTACT"].filter((k) => !has(k))
   const url = site(env.PUBLIC_URL)
   if (!url) missing.push(env.PUBLIC_URL ? "PUBLIC_URL (it must start with https://)" : "PUBLIC_URL")
-  if (missing.length) return { missing }
+  const operator = { name: has("OPERATOR_NAME"), address: has("OPERATOR_ADDRESS").replaceAll("\\n", "\n"), contact: has("OPERATOR_CONTACT") }
+  if (missing.length) return { missing, ...(operator.name && operator.address && operator.contact && { operator }) }
   return {
-    id: has("GITHUB_CLIENT_ID"), secret: has("GITHUB_CLIENT_SECRET"), url: url!.origin,
-    operator: { name: has("OPERATOR_NAME"), address: has("OPERATOR_ADDRESS").replaceAll("\\n", "\n"), contact: has("OPERATOR_CONTACT") },
+    id: has("GITHUB_CLIENT_ID"), secret: has("GITHUB_CLIENT_SECRET"), url: url!.origin, operator,
     // Only the tests change these: they bring their own stand-in for GitHub.
     github: site(env.GITHUB_URL)?.origin ?? "https://github.com", api: site(env.GITHUB_API_URL)?.origin ?? "https://api.github.com",
   }
