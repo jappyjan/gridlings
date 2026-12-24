@@ -10,7 +10,7 @@ export type Swatch = { key: string; name: string; hex: string; height: number }
 export type Print = {
   /** Side of one pixel, mm */
   pixel: number
-  /** Thickness of the solid plate behind the colours, mm */
+  /** Thickness of everything behind the relief, mm */
   core: number
   /** Layer height, mm. Every height is a whole number of layers. */
   layer: number
@@ -24,9 +24,13 @@ export type Print = {
   gap: number
   stand: "base" | "none"
   baseDiameter: number
-  /** "auto" uses the plate's filament, which saves filament changes. */
+  /** "auto" uses the filament of the plate, or the main colour of the outline if there is none. */
   baseHex: string
-  /** Filament of the plate; "auto" picks the darkest colour in use. */
+  /**
+   * "auto": every colour at the edge of the figure goes all the way through. Behind the others is the main colour
+   * of the outline, because it cannot be seen there. With a plain back it is the same as "darkest".
+   * "darkest", or a colour: a solid plate of it behind the drawing, which needs far fewer filament changes.
+   */
   coreHex: string
 }
 export type Doc = { name: string; w: number; h: number; cells: string; palette: Swatch[]; print: Print }
@@ -103,7 +107,7 @@ const cleanPrint = (p: Print): Print => {
     stand: oneOf(p.stand, ["base", "none"], "Stand"),
     baseDiameter: num(p.baseDiameter, 15, 110, "Base diameter (mm)"),
     baseHex: p.baseHex === "auto" ? "auto" : hexColour(p.baseHex, "Base colour"),
-    coreHex: p.coreHex === "auto" ? "auto" : hexColour(p.coreHex, "Plate colour"),
+    coreHex: p.coreHex === "auto" || p.coreHex === "darkest" ? p.coreHex : hexColour(p.coreHex, "Plate colour"),
   }
 }
 const MOST_PIXELS = MAX_SIDE * MAX_SIDE * 2
@@ -143,7 +147,7 @@ export function cleanOps(ops: unknown): Op[] {
           const v = op.patch != null && Object.hasOwn(op.patch, k) ? op.patch[k] : undefined
           if (v === undefined) continue
           // apply() checks the ranges and choices. Colours are the only values it would tidy up first.
-          patch[k] = (k === "baseHex" || k === "coreHex") && v !== "auto" ? hexColour(v) : typeof v === "string" ? v.slice(0, 20) : num(v, -1e3, 1e3, "A print setting")
+          patch[k] = (k === "baseHex" || k === "coreHex") && v !== "auto" && !(k === "coreHex" && v === "darkest") ? hexColour(v) : typeof v === "string" ? v.slice(0, 20) : num(v, -1e3, 1e3, "A print setting")
         }
         return { t: "print", patch: patch as Partial<Print> }
       }

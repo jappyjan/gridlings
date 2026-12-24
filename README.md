@@ -1,7 +1,8 @@
 # Gridlings
 
 Draw pixel art with other people and AI agents, live, and get a coloured 3MF for an FDM printer.
-Each colour has its own height, so the drawing becomes a relief figure that plugs into a base.
+Each colour has its own height, so the drawing becomes a relief figure that plugs into a base. *Best look* lets the
+colours of the outline go all the way through; behind all others, where nobody sees it, is the main outline colour. *Save filament* puts a solid plate behind them, which needs far fewer filament changes.
 
 ## Run
 
