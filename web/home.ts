@@ -84,7 +84,8 @@ export function openHome(app: HTMLElement) {
     if (!s || s.accounts === "off") return
     if (s.accounts === "down") return void (keeping.textContent = "Accounts are temporarily unavailable. Drawing still works, and no mini is removed meanwhile.")
     account.replaceChildren(...(s.account ? [el("a", { href: "/gallery" }, "Your gallery"), el("a", { href: "/account" }, "Your account")] : [el("a", { href: signInLink("/") }, "Sign in with GitHub")]))
-    keeping.textContent = s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it or save it as a file.`
+    keeping.textContent = s.account && !s.account.unlimited && s.account.minis >= s.terms.minis ? `Your gallery is full (${s.account.minis} of ${s.terms.minis}). New minis are removed ${s.terms.anonymousHours} hours after their last change, unless you make room and keep them.`
+      : s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it or save it as a file.`
     if (!past.length) return
     const found = await ask<Record<string, Parameters<typeof fate>[0]>>("GET", `/api/minis?ids=${past.map((r) => r.id).join(",")}`).catch(() => null)
     for (const r of past) {

@@ -158,6 +158,7 @@ try {
   await cleo.goto(`${site}/m/${old}`)
   await cleo.locator(".board").waitFor()
   await cleo.context().setOffline(true)
+  await says(cleo, ".offline", /Offline\. Keep drawing/)
   await anna.getByRole("button", { name: "Delete Goblin" }).click()
   await anna.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
   await says(anna, ".status", /Goblin was deleted/)

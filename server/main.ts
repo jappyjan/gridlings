@@ -118,7 +118,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (!there) return void res.writeHead(302, { location: "/?missing" }).end()
     if (await sendFile(res, "/index.html", true, status)) return
   } else if (PAGES.has(path) ? await sendFile(res, "/index.html", path === "/gallery" || path === "/account") : await sendFile(res, path)) return
-  res.writeHead(404, { "content-type": "text/plain" }).end("Not found. If you just installed this, run: pnpm build")
+  res.writeHead(404, { "content-type": "text/plain" }).end(PAGES.has(path) || path.startsWith("/m/") ? "The pages are missing. Run: pnpm build" : "There is no such page.")
 }
 
 // Whoever sends too slowly is cut off. The time for headers must be the shorter one, or Node swaps the two.

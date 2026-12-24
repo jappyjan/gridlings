@@ -17,6 +17,8 @@ export async function openAccount(app: HTMLElement) {
       status.scrollIntoView({ block: "nearest" })
     }
   }
+  const used = el("dd", {}), showUsed = (n: number) => { used.textContent = unlimited ? `${n}, without a limit` : `${n} of ${terms.minis}` }
+  showUsed(minis)
   const leave = (everywhere: boolean) => act(async () => { await ask("POST", "/api/sign-out", { everywhere }); location.href = "/" })
   const remove = act(async () => {
     // Counted again now: it may have changed in another tab.
@@ -29,12 +31,15 @@ export async function openAccount(app: HTMLElement) {
       el("p", {}, now ? `This deletes your account and the ${what} in your gallery, for everyone who has their links. It cannot be undone.` : "This deletes your account. You have no minis in your gallery. It cannot be undone."),
       el("p", {}, `Copies stay in backups for up to ${terms.backupDays} days.`), ...(now ? [zip, said] : []))
     if (!sure) return
-    await ask("DELETE", "/api/account", { minis: now })
+    try { await ask("DELETE", "/api/account", { minis: now }) } catch (e) {
+      if (e instanceof Refused && e.status === 409) showUsed((await site())?.account?.minis ?? now)
+      throw e
+    }
     page(app, "Your account was deleted", el("p", { role: "status" }, now ? `Your account and ${what} were deleted.` : "Your account was deleted."), el("a", { className: "primary", href: "/" }, "To the start page"))
   })
   page(app, title, status,
     el("dl", { className: "facts" },
-      el("div", {}, el("dt", {}, "Minis"), el("dd", {}, unlimited ? `${minis}, without a limit` : `${minis} of ${terms.minis}`)),
+      el("div", {}, el("dt", {}, "Minis"), used),
       el("div", {}, el("dt", {}, "Account ID"), el("dd", {}, el("code", {}, id)))),
     el("p", {}, unlimited ? "Your minis stay as long as you want." : `Each mini in your gallery is free for ${terms.freeDays} days from the day you keep it. Then it is read-only for ${terms.lockedDays} days, and after that it is deleted. Save your minis as files if you want to have them for longer.`),
     el("p", {}, "We know your account only by the number GitHub gave it, not by your name or email address. Tell the owner of this site your account ID if you need help."),

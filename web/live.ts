@@ -44,6 +44,7 @@ export class Live {
   #toggles = new Map<string, { entry: Entry; done: () => void; fail: (e: Error) => void }>()
   #ws?: WebSocket
   #retry = 500
+  #timer = 0
   #sent: Promise<void> = Promise.resolve()
   #id: string
   #on: { [K in keyof Events]?: Set<(v: Events[K]) => void> } = {}
@@ -61,23 +62,40 @@ export class Live {
   }
 
   connect(): Promise<void> {
+    // A connection without a network stays silent for minutes before the browser gives it up.
+    addEventListener("offline", () => { if (this.#ws && !this.removed) this.#lost(this.#ws) })
+    addEventListener("online", () => { if (!this.online && !this.removed) { this.#retry = 500; this.#open() } })
     return new Promise((ready) => { this.#ready = ready; this.#open() })
   }
   #open() {
+    clearTimeout(this.#timer)
+    this.#leave()
     const ws = (this.#ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live/${this.#id}`))
     ws.onopen = () => this.#send({ t: "hello", id: me.id, name: me.name })
     ws.onmessage = (e) => this.#hear(JSON.parse(e.data) as ToClient)
-    ws.onclose = (e) => {
-      this.online = false
-      if (e.code === CLOSED.removed) return this.#end(e.reason)
-      // Browsers do not say why there was no connection. It may be that nobody knows this mini.
-      if (++this.#failures % 8 === 2) void this.#ask()
-      if (e.code >= 4000) this.#retry = Math.max(this.#retry, 3000)
-      this.refusal = e.code >= 4000 ? e.reason : ""
-      this.#emit("status")
-      for (const mid of this.#toggles.keys()) this.#untoggle(mid, "The connection dropped.")
-      if (!this.removed) setTimeout(() => { if (!this.removed) this.#open() }, (this.#retry = Math.min(this.#retry * 1.7, 8000)))
-    }
+    ws.onclose = (e) => this.#lost(ws, e.code, e.reason)
+  }
+  /** Nothing the old connection still says counts any more. */
+  #leave() {
+    const ws = this.#ws
+    if (!ws) return
+    ws.onopen = ws.onmessage = ws.onclose = null
+    ws.close()
+    this.#ws = undefined
+  }
+  #lost(ws: WebSocket, code = 0, reason = "") {
+    if (ws !== this.#ws) return
+    this.#leave()
+    this.online = false
+    if (code === CLOSED.removed) return this.#end(reason)
+    // Browsers do not say why there was no connection. It may be that nobody knows this mini.
+    if (++this.#failures % 8 === 2) void this.#ask()
+    if (code >= 4000) this.#retry = Math.max(this.#retry, 3000)
+    this.refusal = code >= 4000 ? reason : ""
+    this.#emit("status")
+    for (const mid of this.#toggles.keys()) this.#untoggle(mid, "The connection dropped.")
+    clearTimeout(this.#timer)
+    this.#timer = window.setTimeout(() => { if (!this.removed) this.#open() }, (this.#retry = Math.min(this.#retry * 1.7, 8000)))
   }
   async #ask() {
     const r = await fetch(`/api/minis/${this.#id}`).catch(() => null), answer = r && !r.ok ? await r.json().catch(() => null) : null

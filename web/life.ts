@@ -15,6 +15,8 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
   let here: Site | null = null
   /** What the server says to the signed-in person alone */
   let own: { life: Live["life"]; mine: boolean } = { life: null, mine: false }
+  /** Until then nobody knows whether it is one's own. */
+  let loaded = false, asked = false
 
   const dialog = el("dialog", { closedby: "any", "aria-labelledby": "keep-title" },
     el("h1", { id: "keep-title" }, "Keep this mini"),
@@ -72,14 +74,16 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
   const again = () => { keepButton.ariaDisabled = null; void keep() }
 
   async function refresh() {
+    const last = loaded
     if (here?.account) own = await ask("GET", `/api/minis/${id}`).catch(() => own)
+    asked ||= last
     show()
   }
 
   let before = live.life?.state
   function show() {
     const life = live.life, mine = own.mine && life?.state !== "anonymous"
-    if (before === "anonymous" && life?.state === "kept" && !keepButton.ariaDisabled) toast("Somebody keeps this mini now. It is no longer removed.")
+    if (before === "anonymous" && life?.state === "kept" && !keepButton.ariaDisabled) toast("Somebody keeps this mini now, so it stays for longer.")
     before = life?.state
     let text = "", urgent = false, mayKeep = false
     if (life?.state === "anonymous") {
@@ -94,7 +98,7 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
       text = `This mini is in your gallery. ${o.text}`
       urgent = o.urgent
     } else if (life?.state === "locked") { text = lockedText(life); urgent = true }
-    else if (life?.state === "kept") text = "Somebody keeps this mini in their gallery."
+    else if (life?.state === "kept") text = asked ? "Somebody keeps this mini in their gallery." : "This mini is in a gallery."
     if (words.textContent !== text) words.textContent = text
     bar.classList.toggle("urgent", urgent)
     keepButton.hidden = !mayKeep
@@ -105,10 +109,13 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
 
   live.on("life", () => { if (live.life?.state === "kept" || live.life?.state === "locked") void refresh(); else show() })
   setInterval(show, 30_000)
+  // What was not sent yet has arrived meanwhile.
+  for (const e of ["status", "entries"] as const) live.on(e, () => { if (said.textContent === UNSENT && live.online && live.settled) say("") })
   const told = cameBack(), wanted = intent.take() === id, left = note.take()
   show()
   void (async () => {
     here = await site()
+    loaded = true
     await refresh()
     if (left) say(left)
     if (told) say(told)

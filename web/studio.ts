@@ -21,10 +21,18 @@ export async function openStudio(app: HTMLElement, id: string) {
   const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
   app.replaceChildren(opening)
   const live = new Live(id)
-  const stop = live.on("status", () => { if (!live.online) tellOnce(opening, live.refusal || "The mini could not be opened yet. This page keeps trying.") })
+  const stop = live.on("status", () => {
+    if (live.online) return
+    if (!opening.previousSibling) {
+      document.body.className = "home page"
+      app.replaceChildren(el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", {}, "This mini cannot be opened")), opening, el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))
+    }
+    tellOnce(opening, live.refusal || "The server could not be reached. This page keeps trying.")
+  })
   await live.connect()
   stop()
   if (live.removed) return showRemoved(app, live)
+  document.body.className = "studio"
   live.on("removed", () => showRemoved(app, live))
 
   const say = el("p", { role: "status", className: "toast" })
@@ -39,10 +47,12 @@ export async function openStudio(app: HTMLElement, id: string) {
   const stage = new Stage(live, canvas)
   stage.key = live.doc.palette[0]?.key ?? EMPTY
   const where = el("p", { id: "where", className: "where", "aria-live": "polite" })
-  stage.onHover = (p) => {
-    const k = p && live.doc.cells[p[1] * live.doc.w + p[0]]
-    where.textContent = p ? `Column ${p[0] + 1}, row ${p[1] + 1}: ${swatchOf(live.doc, k!)?.name ?? "empty"}` : ""
+  let at: Parameters<typeof stage.onHover>[0] = null
+  const showWhere = () => {
+    const k = at && live.doc.cells[at[1] * live.doc.w + at[0]]
+    tellOnce(where, at ? `Column ${at[0] + 1}, row ${at[1] + 1}: ${swatchOf(live.doc, k!)?.name ?? "empty"}` : "")
   }
+  stage.onHover = (p) => { at = p; showWhere() }
 
   const toolButtons = new Map<ToolName, HTMLButtonElement>()
   const setTool = (t: ToolName) => {
@@ -261,6 +271,7 @@ export async function openStudio(app: HTMLElement, id: string) {
     if (document.activeElement !== title) title.value = d.name
     document.title = `${d.name} · Gridlings`
     showColours()
+    showWhere()
     for (const f of fields) f()
     if (!wait) wait = requestAnimationFrame(() => {
       wait = 0
