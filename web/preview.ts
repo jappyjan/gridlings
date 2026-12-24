@@ -41,10 +41,12 @@ function pose(d: Doc, how: Pose): THREE.Group {
     back.position.set(d.w * d.print.pixel - foot.x, sole - foot.y, -apart)
     all.add(back)
   }
-  model.pegs?.at.forEach(([x, y], i) => {
-    const peg = mesh(model.pegs!.body.parts[i]!), own = new THREE.Box3().setFromObject(peg).getCenter(new THREE.Vector3())
-    peg.position.set(x - foot.x - own.x, y + sole - foot.y - own.y, -own.z)
-    all.add(peg)
+  model.clips?.at.forEach(({ x, y, turned }, i) => {
+    const clip = mesh(model.clips!.body.parts[i]!)
+    clip.geometry.center()
+    if (turned) clip.rotateZ(Math.PI / 2)
+    clip.position.set(x - foot.x, y + sole - foot.y, 0)
+    all.add(clip)
   })
   if (model.base) all.add(group(model.base).rotateX(-Math.PI / 2))
   return all

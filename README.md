@@ -31,8 +31,12 @@ Both use the same tools from `shared/tools.ts`.
 ## Printing
 
 - Everything prints lying down, without supports.
-- Back side: *two halves* (relief on both sides, joined with pegs), *flat drawing* or *one colour*.
-- If pegs or base are too tight or loose, change *Fit gap*.
+- Back side: *two halves* (relief on both sides, snapped together with spring clips), *flat drawing* or *one colour*.
+- The clips bend, so they need no tuning for a printer: press them into one half until they snap in, then push the
+  other half on. To take the halves apart, pry them open at the edge.
+- Two spring fingers in the base grip the figure, so it stands without play.
+  If the base is still too tight or loose, change *Fit gap*. It also makes the clips softer (larger) or firmer (smaller).
+  The halves stay the same, so only clips and base have to be printed again.
 - Bambu Studio: Next, Complete All, Confirm. OrcaSlicer: pick your printer before downloading.
 
 ## Code
@@ -40,7 +44,9 @@ Both use the same tools from `shared/tools.ts`.
 | | |
 |---|---|
 | `shared/doc.ts` | the drawing and every possible edit, with undo |
-| `shared/solid.ts` | pixels to solids, pegs, base, printability check |
+| `shared/solid.ts` | pixels to solids, base, printability check |
+| `shared/clip.ts` | the spring clips between two halves, and their sockets |
+| `shared/grip.ts` | the spring fingers in the base that hold the figure |
 | `shared/threemf.ts` | the 3MF file |
 | `shared/tools.ts` | what agents can do |
 | `server/` | rooms, WebSocket sync, MCP endpoint |

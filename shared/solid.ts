@@ -1,5 +1,7 @@
 // Pixels to watertight solids, plus the checks that say whether it will print.
-import { EMPTY, at, snap, type Doc } from "./doc.ts"
+import { CAVITY, centre, clip, findSpots, LIP, lipHeights, minHalf, MOUTH, type Size, type Spot } from "./clip.ts"
+import { grip, inBump, ROOM } from "./grip.ts"
+import { EMPTY, at, type Doc } from "./doc.ts"
 
 export type Mesh = { positions: number[]; triangles: number[] }
 export type Part = Mesh & { name: string; hex: string; z0: number; z1: number; area: number }
@@ -7,14 +9,15 @@ export type Body = { name: string; parts: Part[]; origin: [number, number]; size
 
 export const BASE_THICKNESS = 3
 const MIN_TAB = 6
-/** A half thinner than this has no room for pegs. */
-const MIN_HALF = 2
 /** Distance between things on the print bed */
 const APART = 8
 
 // Point kinds per grid corner: the corner itself, its twin where it is split, bridge ends
 // near either end of the edge going right (H) and up (V), and the cell's middle.
 const CORNER = 0, TWIN = 1, H0 = 2, H1 = 3, V0 = 4, V1 = 5, MID = 6
+
+/** A rectangular opening in the middle of a block of full cells: lower left cell, cells across and up, half its size in mm. */
+export type Hole = { i: number; j: number; w: number; h: number; rx: number; ry: number }
 
 /**
  * Extrudes a set of grid cells between two heights. `inside(i, j)`: j counts up.
@@ -23,7 +26,7 @@ const CORNER = 0, TWIN = 1, H0 = 2, H1 = 3, V0 = 4, V1 = 5, MID = 6
  * triangles so the plastic holds together; otherwise the corner gets two separate
  * points, so no edge is ever shared by four faces.
  */
-export function extrude(xs: number[], ys: number[], inside: (i: number, j: number) => boolean, z0: number, z1: number, bridge: number) {
+export function extrude(xs: number[], ys: number[], inside: (i: number, j: number) => boolean, z0: number, z1: number, bridge: number, holes: Hole[] = []) {
   const nx = xs.length - 1, ny = ys.length - 1
   const full = (i: number, j: number) => i >= 0 && j >= 0 && i < nx && j < ny && inside(i, j)
   const base = (i: number, j: number) => (j * (nx + 1) + i) * 8
@@ -48,12 +51,28 @@ export function extrude(xs: number[], ys: number[], inside: (i: number, j: numbe
   }
 
   let area = polys.length * bridge * bridge / 2
+  const extra = (key: number) => { const n = ids.get(key); return n === undefined ? [] : [n] }
+  holes.forEach((o, k) => {
+    const corner = (i: number, j: number) => point(base(i, j), xs[i]!, ys[j]!)
+    const across = (j: number) => Array.from({ length: o.w }, (_, i) => [corner(o.i + i, j), ...extra(base(o.i + i, j) + H0), ...extra(base(o.i + i, j) + H1)]).flat()
+    const upward = (i: number) => Array.from({ length: o.h }, (_, j) => [corner(i, o.j + j), ...extra(base(i, o.j + j) + V0), ...extra(base(i, o.j + j) + V1)]).flat()
+    const [l, r, b, t] = [o.i, o.i + o.w, o.j, o.j + o.h], cx = (xs[l]! + xs[r]!) / 2, cy = (ys[b]! + ys[t]!) / 2
+    const inner = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([x, y], c) => point(-1 - k * 4 - c, cx + x * o.rx, cy + y * o.ry))
+    const se = corner(r, b), ne = corner(r, t), nw = corner(l, t)
+    const sides = [[...across(b), se], [...upward(r), ne], [...across(t), ne].reverse(), [...upward(l), nw].reverse()]
+    sides.forEach((side, c) => {
+      const a = inner[c]!
+      for (let m = 0; m + 1 < side.length; m++) polys.push([a, side[m]!, side[m + 1]!])
+      polys.push([a, side.at(-1)!, inner[(c + 1) % 4]!])
+    })
+    area += (xs[r]! - xs[l]!) * (ys[t]! - ys[b]!) - 4 * o.rx * o.ry
+  })
+  const cut = (i: number, j: number) => holes.some((o) => i >= o.i && j >= o.j && i < o.i + o.w && j < o.j + o.h)
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    if (!full(i, j)) continue
+    if (!full(i, j) || cut(i, j)) continue
     area += (xs[i + 1]! - xs[i]!) * (ys[j + 1]! - ys[j]!)
     const at = (ci: number, cj: number) =>
       point(base(ci, cj) + (split[cj * (nx + 1) + ci] && j < cj ? TWIN : CORNER), xs[ci]!, ys[cj]!)
-    const extra = (key: number) => { const n = ids.get(key); return n === undefined ? [] : [n] }
     const ring = [
       at(i, j), ...extra(base(i, j) + H0), ...extra(base(i, j) + H1),
       at(i + 1, j), ...extra(base(i + 1, j) + V0), ...extra(base(i + 1, j) + V1),
@@ -105,8 +124,8 @@ export type Model = {
   front: Body
   /** The mirrored half for the other side, printed face up like the front */
   back: Body | null
-  /** All pegs side by side as they are printed, and where each one goes, in front coordinates */
-  pegs: { body: Body; at: Pt[]; length: number } | null
+  /** All clips side by side as they are printed, and where the middle of each one goes, in front coordinates */
+  clips: { body: Body; at: { x: number; y: number; turned: boolean }[]; height: number } | null
   base: Body | null
   /** Where a half stands, in its own print coordinates: x centre, y of the sole */
   foot: { x: number; y: number }
@@ -116,7 +135,7 @@ export type Model = {
 }
 type Pt = [number, number]
 
-export const bodies = (m: Model): Body[] => [m.front, m.back, m.base, m.pegs?.body].filter((b): b is Body => !!b)
+export const bodies = (m: Model): Body[] => [m.front, m.back, m.base, m.clips?.body].filter((b): b is Body => !!b)
 
 function bounds(parts: Part[]) {
   const box = [Infinity, Infinity, 0, -Infinity, -Infinity, 0] as [number, number, number, number, number, number]
@@ -139,24 +158,23 @@ export function build(d: Doc): Model | null {
   const p = d.print, tab = tabSpan(d)
   if (!tab) return null
   const px = p.pixel, core = coreColour(d), double = p.back === "double"
-  const plate = double ? snap(Math.max(p.core, MIN_HALF), p.layer) : p.core
-  const holes = double ? sockets(d) : null
+  const plate = double ? Math.max(p.core, minHalf(p.layer)) : p.core
+  const found = double ? findSpots(d) : null
   // A socket stops two layers below the relief, so nothing shows through.
   const depth = plate - 2 * p.layer
   const thick = double ? 2 * plate : plate + (p.back === "picture" ? 2 * p.layer : 0)
-  const make = (doc: Doc, name: string, at: Pt[]) => half(doc, name, core, plate, holes ? { side: holes.side, at, depth } : null)
-  const W = d.w * px
+  const make = (doc: Doc, name: string, spots: Spot[] = []) => half(doc, name, core, plate, found ? { size: found.size, spots, depth } : null)
   return {
     core, thick,
     foot: { x: ((tab.from + tab.to + 1) / 2) * px, y: (d.h - 1 - tab.row) * px },
-    front: make(d, double ? `${d.name} front` : d.name, holes?.at ?? []),
-    back: double ? make(mirrored(d), `${d.name} back`, holes?.at.map(([x, y]): Pt => [W - x, y]) ?? []) : null,
-    pegs: holes && pegs(d, core, holes, 2 * depth - 0.3),
+    front: make(d, double ? `${d.name} front` : d.name, found?.spots),
+    back: double ? make(mirrored(d), `${d.name} back`, found?.spots.map((s) => ({ ...s, x: d.w - s.x - s.w }))) : null,
+    clips: found && clips(d, core, found.size, found.spots, depth),
     base: p.stand === "base" ? buildBase(d, (tab.to - tab.from + 1) * px, thick, core) : null,
   }
 }
 
-function half(d: Doc, name: string, core: string, plate: number, holes: { side: number; at: Pt[]; depth: number } | null): Body {
+function half(d: Doc, name: string, core: string, plate: number, sockets: { size: Size; spots: Spot[]; depth: number } | null): Body {
   const p = d.print, px = p.pixel, tab = tabSpan(d)!, stand = p.stand === "base"
   const pad = stand ? Math.max(0, -tab.from, tab.to - d.w + 1) : 0
   const sole = d.h - 1 - tab.row
@@ -170,17 +188,19 @@ function half(d: Doc, name: string, core: string, plate: number, holes: { side: 
   const skin = p.back === "picture" ? 2 * p.layer : 0
   const top = skin + plate
   const parts: Part[] = []
-  const add = (label: string, hex: string, z0: number, z1: number, inside: (i: number, j: number) => boolean, b: number, grid: [number[], number[]] = [xs, ys]) => {
-    const m = extrude(...grid, inside, +z0.toFixed(3), +z1.toFixed(3), b)
+  const add = (label: string, hex: string, z0: number, z1: number, inside: (i: number, j: number) => boolean, b: number, holes: Hole[] = []) => {
+    const m = extrude(xs, ys, inside, +z0.toFixed(3), +z1.toFixed(3), b, holes)
     if (m.triangles.length) parts.push({ name: label, hex, z0, z1, ...m })
   }
-  if (holes) {
-    // Sockets sit on half-pixel lines. That keeps clear of the corner bridges, which reach 0.45 of a pixel.
-    const fine = (v: number[]) => v.flatMap((a, i) => (i ? [(v[i - 1]! + a) / 2, a] : [a]))
-    const fx = fine(xs), fy = fine(ys), mid = (v: number[], i: number) => (v[i]! + v[i + 1]!) / 2
-    const inHole = (x: number, y: number) => holes.at.some(([hx, hy]) => Math.abs(x - hx) < holes.side / 2 && Math.abs(y - hy) < holes.side / 2)
-    add("Plate with sockets", core, 0, holes.depth, (i, j) => solid(i >> 1, j >> 1) && !inHole(mid(fx, i), mid(fy, j)), bridge, [fx, fy])
-    add("Plate", core, holes.depth, top, solid, bridge)
+  if (sockets) {
+    const { mouth, lip } = lipHeights(p.layer), long = sockets.size.length / 2
+    const openings = (r: number) => sockets.spots.map((s): Hole => ({
+      i: s.x + pad, j: d.h - sole - s.y - s.h + 1, w: s.w, h: s.h, rx: s.turned ? r : long, ry: s.turned ? long : r,
+    }))
+    add("Plate, socket mouths", core, 0, mouth, solid, bridge, openings(MOUTH))
+    add("Plate, socket lips", core, mouth, lip, solid, bridge, openings(LIP))
+    add("Plate, sockets", core, lip, sockets.depth, solid, bridge, openings(CAVITY))
+    add("Plate", core, sockets.depth, top, solid, bridge)
   } else add("Plate", core, skin, top, solid, bridge)
   if (skin && stand) add("Tab", core, 0, skin, isTab, 0)
   for (const s of usedColours(d)) {
@@ -190,73 +210,41 @@ function half(d: Doc, name: string, core: string, plate: number, holes: { side: 
   return body(name, parts)
 }
 
-/** Up to four places for pegs, as far apart as the figure allows. Smaller pegs where it is slim. */
-function sockets(d: Doc): { side: number; at: Pt[] } | null {
-  const u = d.print.pixel / 2, wall = Math.ceil(0.6 / u - 1e-6)
-  for (const wish of [2.8, 1.5]) {
-    let m = Math.ceil(wish / u - 1e-6)
-    if (m % 2) m++
-    const k = (2 * wall + m) / 2, spots: Pt[] = []
-    if (!Number.isInteger(k)) continue
-    for (let y = 0; y + k <= d.h; y++) for (let x = 0; x + k <= d.w; x++) {
-      let full = true
-      for (let j = 0; full && j < k; j++) for (let i = 0; full && i < k; i++) full = at(d, x + i, y + j) !== EMPTY
-      if (full) spots.push([(x + k / 2) * 2 * u, (d.h - y - k / 2) * 2 * u])
-    }
-    if (!spots.length) continue
-    const far = (a: Pt, b: Pt) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))
-    // Start near the middle of the topmost row, then keep adding the spot farthest from all others.
-    const rowTop = spots.filter((s) => s[1] === spots[0]![1]), chosen: Pt[] = [rowTop[rowTop.length >> 1]!]
-    while (chosen.length < 4) {
-      const gap = (s: Pt) => Math.min(...chosen.map((c) => far(s, c)))
-      const next = spots.reduce((a, b) => (gap(b) > gap(a) + 1e-6 ? b : a))
-      if (gap(next) < k * 2 * u + 2) break
-      chosen.push(next)
-    }
-    return { side: m * u, at: chosen }
-  }
-  return null
+function clips(d: Doc, hex: string, size: Size, spots: Spot[], depth: number) {
+  const one = clip(size, d.print.layer, depth, d.print.gap), dx = one.length + 3, dy = one.width + 3
+  const parts = spots.map((_, i): Part => ({
+    name: `Clip ${i + 1}`, hex, z0: 0, z1: one.height, area: one.area, triangles: one.triangles,
+    positions: one.positions.map((v, k) => (k % 3 === 0 ? v + (i % 2) * dx : k % 3 === 1 ? v + (i >> 1) * dy : v)),
+  }))
+  const at = spots.map((s) => { const [x, y] = centre(d, s); return { x, y, turned: s.turned } })
+  return { body: body(`${d.name} clips`, parts), at, height: one.height }
 }
 
-/**
- * Loose square pegs. The ends are tapered to find the socket, and the waist is a little
- * slimmer because the first layer of a print bulges into the mouth of the socket.
- */
-function pegs(d: Doc, hex: string, holes: { side: number; at: Pt[] }, length: number) {
-  const r = holes.side / 2 - d.print.gap, step = holes.side + 3
-  const rings: Pt[] = [[r - 0.3, 0], [r, 0.4], [r, length / 2 - 0.4], [r - 0.12, length / 2 - 0.2], [r - 0.12, length / 2 + 0.2], [r, length / 2 + 0.4], [r, length - 0.4], [r - 0.3, length]]
-  const parts = holes.at.map((_, i): Part => {
-    const positions: number[] = [], triangles: number[] = []
-    for (const [h, z] of rings) for (const [x, y] of [[-h, -h], [h, -h], [h, h], [-h, h]] as Pt[]) positions.push(x + (i % 2) * step, y + (i >> 1) * step, z)
-    for (let k = 0; k + 1 < rings.length; k++) for (let c = 0; c < 4; c++) {
-      const a = k * 4 + c, b = k * 4 + ((c + 1) % 4)
-      triangles.push(a, b, b + 4, a, b + 4, a + 4)
-    }
-    const t = (rings.length - 1) * 4
-    triangles.push(0, 2, 1, 0, 3, 2, t, t + 1, t + 2, t, t + 2, t + 3)
-    return { name: `Peg ${i + 1}`, hex, z0: 0, z1: length, area: (2 * r) ** 2, positions, triangles }
-  })
-  return { body: body(`${d.name} pegs`, parts), at: holes.at, length }
-}
-
-/** A round base made of pixels, with a slot. Centred on the origin. */
+/** A round base made of pixels, with a slot and the fingers that grip the tab in it. Centred on the origin. */
 function buildBase(d: Doc, tabWidth: number, thick: number, core: string): Body {
   const px = d.print.pixel, r = d.print.baseDiameter / 2, n = Math.max(3, Math.round((2 * r) / px))
-  const sx = tabWidth / 2 + d.print.gap + 0.05, sy = thick / 2 + d.print.gap + 0.05
-  const lines = (slot: number) => {
-    const grid = Array.from({ length: n + 1 }, (_, i) => (i - n / 2) * px)
-    return [...grid.filter((v) => Math.abs(Math.abs(v) - slot) > 1e-3), -slot, slot].sort((a, b) => a - b)
-  }
-  const xs = lines(sx), ys = lines(sy)
-  const mid = (v: number[], i: number) => (v[i]! + v[i + 1]!) / 2
+  const sx = tabWidth / 2 + d.print.gap + ROOM, sy = thick / 2 + d.print.gap + ROOM
   const pixelCentre = (v: number) => (Math.floor(v / px + n / 2) - n / 2 + 0.5) * px
-  const inside = (i: number, j: number) => {
-    const x = mid(xs, i), y = mid(ys, j)
-    if (Math.abs(x) < sx && Math.abs(y) < sy) return false
-    return Math.hypot(pixelCentre(x), pixelCentre(y)) <= r
+  const covers = (x: number, y: number) => Math.hypot(pixelCentre(x), pixelCentre(y)) <= r
+  const g = grip(sx, sy, d.print.gap, d.print.layer, BASE_THICKNESS, covers)
+  const lines = (cuts: number[]) => {
+    const own = cuts.toSorted((a, b) => a - b).filter((v, i, all) => !i || v - all[i - 1]! > 1e-3)
+    const grid = Array.from({ length: n + 1 }, (_, i) => (i - n / 2) * px)
+    return [...grid.filter((v) => own.every((c) => Math.abs(v - c) > 1e-3)), ...own].sort((a, b) => a - b)
   }
-  const m = extrude(xs, ys, inside, 0, BASE_THICKNESS, 0)
-  return body(`${d.name} base`, [{ name: "Base", hex: d.print.baseHex === "auto" ? core : d.print.baseHex, z0: 0, z1: BASE_THICKNESS, ...m }])
+  const both = (cuts: number[]) => lines(cuts.flatMap((v) => [-v, v]))
+  const xs = both([sx, ...(g?.xs ?? [])])
+  const mid = (v: number[], i: number) => (v[i]! + v[i + 1]!) / 2
+  const parts = (g?.levels ?? [{ z0: 0, z1: BASE_THICKNESS, bump: 0 }]).filter((l) => l.z1 - l.z0 > 1e-3).map(({ z0, z1, bump }, k): Part => {
+    const ys = both([sy, sy - bump, ...(g?.ys ?? [])])
+    const inside = (i: number, j: number) => {
+      const x = mid(xs, i), y = mid(ys, j)
+      if (Math.abs(x) < sx && Math.abs(y) < sy) return inBump(x, y, sy, bump)
+      return !g?.empty(x, y) && covers(x, y)
+    }
+    return { name: k ? `Base, step ${k + 1}` : "Base", hex: d.print.baseHex === "auto" ? core : d.print.baseHex, z0, z1, ...extrude(xs, ys, inside, z0, z1, 0) }
+  })
+  return body(`${d.name} base`, parts)
 }
 
 /** Side by side in rows, lower left corner at 0, 0. A row is as wide as a 180 mm bed allows. */
@@ -340,9 +328,9 @@ export function report(d: Doc, m: Model | null = build(d)): Report {
   if (cornerOnly) notes.push(`${cornerOnly} ${cornerOnly === 1 ? "corner joint gets" : "corner joints get"} a small bridge so pixels that touch only diagonally hold together.`)
   if (filaments.length > 4) notes.push(`${filaments.length} filaments: more than one 4-slot AMS holds.`)
   if (usedColours(d).some((s) => s.height < 2 * p.layer - 1e-6 && s.hex !== m.core)) notes.push("A colour only one layer high may let the plate colour show through.")
-  if (p.back === "double") notes.push(m.pegs
-    ? `Two halves: press the ${m.pegs.at.length === 1 ? "peg" : `${m.pegs.at.length} pegs`} into one half, then push the other half on.`
-    : "The figure is too slim for pegs. Glue the two halves together, or choose a one-piece back.")
+  if (p.back === "double") notes.push(m.clips
+    ? `Two halves: press ${m.clips.at.length === 1 ? "the clip" : `each of the ${m.clips.at.length} clips`} into one half until it snaps in, then push the other half on.`
+    : "The figure is too slim for clips. Glue the two halves together, or choose a one-piece back.")
   if (Math.max(...layout(m).size) > 175) notes.push("This needs a print bed larger than 180 mm.")
   const relief = m.front.size[2] - (p.back === "double" ? m.thick / 2 : m.thick)
   const tabDepth = m.base ? BASE_THICKNESS - p.layer : 0
