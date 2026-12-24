@@ -125,6 +125,25 @@ try {
   await until("height", async () => (await call("get_mini")).colors.find((c: any) => c.key === "e").height_mm === 2)
   step("a height slider changes the model")
 
+  // The 3D preview, enlarged
+  const scene = anna.locator(".scene canvas"), small = (await scene.boundingBox())!
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  const big = (await scene.boundingBox())!
+  assert.ok(big.width > 1300 && big.height > 800, `${big.width} x ${big.height}`)
+  await until("the picture is as sharp as it is large", () => scene.evaluate((c: HTMLCanvasElement) => c.width === c.clientWidth && c.height === c.clientHeight))
+  await anna.getByRole("dialog").getByRole("button", { name: "Taken apart" }).click()
+  await anna.keyboard.press("e") // no tool keys while the drawing is covered
+  assert.equal(await anna.locator(".board").getAttribute("data-tool"), "pencil")
+  await shot(anna, "preview-enlarged")
+  await anna.getByRole("dialog").getByRole("button", { name: "Close" }).click()
+  await until("the preview is back in its place", async () => JSON.stringify(await scene.boundingBox()) === JSON.stringify(small))
+  assert.equal(await anna.evaluate(() => document.activeElement?.ariaLabel), "Enlarge the 3D preview")
+  assert.equal(await anna.locator(".view").getByRole("button", { name: "Taken apart" }).getAttribute("aria-pressed"), "true")
+  await anna.getByRole("button", { name: "Enlarge the 3D preview" }).click()
+  await anna.keyboard.press("Escape")
+  await until("Escape closes it too", async () => (await anna.locator(".view .scene").count()) === 1)
+  step("the 3D preview can be enlarged and put back")
+
   // Connection loss: nothing drawn meanwhile is lost
   const known = await call("get_mini"), size = [known.width, known.height], third = known.colors[2].key
   server.kill("SIGTERM")

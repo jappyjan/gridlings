@@ -88,6 +88,12 @@ export async function openStudio(app: HTMLElement, id: string) {
       if (preview) preview.pose = p
     } }, label))
   if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = "3D preview of the printed mini. Drag to turn it." }
+  const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses)
+  // There is one 3D scene: it moves into the dialog and back, and keeps its angle.
+  const large = el("dialog", { closedby: "any", className: "large", "aria-label": "3D preview", onclose: () => view.prepend(scene) },
+    el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": "Close", title: "Close (Esc)" }, icon("close"))))
+  const view = el("section", { className: "view" }, scene,
+    preview && el("button", { type: "button", className: "corner", "aria-label": "Enlarge the 3D preview", title: "Enlarge", onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
 
   // ---- facts, colours, settings ----
   const facts = el("dl", { className: "facts" }), checks = el("ul", { className: "checks" })
@@ -260,11 +266,11 @@ export async function openStudio(app: HTMLElement, id: string) {
   app.replaceChildren(head, life,
     el("section", { className: "mat", "aria-label": "Drawing" }, bar, canvas, foot),
     el("aside", { className: "side", "aria-label": "Print" },
-      el("section", { className: "view" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Drawing and download still work."), poses),
+      view,
       facts, checks,
       coloursBox, settingsBox,
       el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks())),
-    menu, historyBox, invite.dialog, say)
+    menu, historyBox, invite.dialog, large, say)
   placeMenus([["#download", menu], [".log", historyBox]])
 
   // ---- keep everything in step ----
