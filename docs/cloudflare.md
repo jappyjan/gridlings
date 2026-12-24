@@ -27,9 +27,12 @@ Nothing breaks on the way if you keep to it.
 2. Add the domain to Cloudflare. Check that all records were copied. Keep the record for Gridlings on "DNS only".
 3. Change the nameservers. Once the domain is active, open the site: it works as before, still without Cloudflare.
 4. Set up everything under *Settings* below.
-5. Turn the record for Gridlings to "Proxied".
-6. Check, as under *Check* below.
-7. Only then set `CLOUDFLARE_ONLY=1` and redeploy. From now on, requests that go around Cloudflare get a 403.
+5. Wait until Cloudflare's own certificate for the name is active, under *SSL/TLS > Edge Certificates*. It
+   [takes from 15 minutes to 24 hours](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/enable-universal-ssl/).
+   Before that, visitors would get a certificate error.
+6. Turn the record for Gridlings to "Proxied".
+7. Check, as under *Check* below.
+8. Only then set `CLOUDFLARE_ONLY=1` and redeploy. From now on, requests that go around Cloudflare get a 403.
    The container's own health check still works.
 
 To go back: remove `CLOUDFLARE_ONLY` first, then set the record to "DNS only".
@@ -53,7 +56,7 @@ To go back: remove `CLOUDFLARE_ONLY` first, then set the record to "DNS only".
 - **Turn off, because they change the page or stop agents:**
   - *Bot Fight Mode*. It may challenge agents on `/mcp`, and the free plan
     [cannot make exceptions](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/).
-  - blocking of AI bots (now "AI Crawler and Agent access policies"): allow them, they are guests here.
+  - blocking of AI bots (now "AI Crawler and Agent access policies"): set *Agent* to allow, they are guests here.
   - *Rocket Loader*, and the automatic setup of *Web Analytics*: the page's security policy does not allow their scripts.
 - **Keep agents on `/mcp` working:** *Browser Integrity Check* is on by default and may refuse clients that are not
   browsers. Add a custom rule: URI path equals `/mcp`, action "Skip", Browser Integrity Check. Do not use "Under Attack"
