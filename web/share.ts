@@ -45,10 +45,12 @@ export function shareDialog(id: string, live: Live, life: LifeBar) {
 
   // ---- replacing a link, for the owner ----
   const replaceView = el("button", { type: "button", className: "quiet", onclick: async () => {
+    if (!live.online) return say("You are offline. Replace the link once you are reconnected.")
     if (!(await confirm("Replace the view-only link?", "Replace view-only link", el("p", {}, "The present view-only link stops working at once, for everybody who has it. Where you posted it, you have to post the new one."), el("p", {}, "The edit link and the drawing stay as they are.")))) return
     try { await ask("POST", `/api/minis/${id}/links`, { replace: "view" }); say("The view-only link was replaced. The old one no longer works.") } catch (e) { say((e as Error).message) }
   } }, "Replace view-only link")
   const replaceEdit = el("button", { type: "button", className: "quiet", onclick: async () => {
+    if (!live.online) return say("You are offline. Replace the link once you are reconnected.")
     if (!(await confirm("Replace the edit link?", "Replace edit link", el("p", {}, "The present edit link stops working at once. Everybody who is drawing with it now has to leave, and agents lose it, too. Send the new link to the people you trust."), el("p", {}, "The drawing, its history, its earlier versions and the view-only link stay as they are.")))) return
     if (!live.online) return say("You are offline. Replace the link once you are reconnected.")
     if (!live.settled) return say("Your latest changes are not on the server yet. Try again in a moment.")

@@ -1,11 +1,11 @@
 import { createHmac, randomBytes } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { applyAll, BadEdit, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, type Doc, type Op } from "../shared/doc.ts"
+import { applyAll, at, BadEdit, changedPixels, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, type Doc, type Op, type Px } from "../shared/doc.ts"
 import type { Entry, Life, Person, ToClient, ToViewer } from "../shared/protocol.ts"
 import { Accounts, gone, goneText, type Account, type Reason, type Seen } from "./accounts.ts"
 import { History, tidy } from "./history.ts"
-import { complain, computing, LIMITS, mayUseName, Refusal } from "./limits.ts"
-import { isId, isView, LinkBook, newEditLink, newViewLink, type Access, type Links, type Role } from "./links.ts"
+import { complain, computing, LIMITS, mayUseName, Refusal, Slots } from "./limits.ts"
+import { isId, isView, LinkBook, newEditLink, newViewLink, replaced, type Access, type Links, type Role } from "./links.ts"
 import { sameDoc, Snapshots } from "./snapshots.ts"
 import { Gate, type Storage } from "./storage.ts"
 
@@ -22,13 +22,13 @@ const TELL_MS = 30_000
 /** Numbers of people are told at most so often. */
 const COUNT_MS = 2_000
 const RESTORES_MS = 10 * 60_000
-/** Edits remembered per person, and for how many people */
-const SEEN = 1000, SEEN_PEOPLE = 20
+/** Edits remembered per person, for how many people (more than can be in a mini), and for all together */
+const SEEN = 1000, SEEN_PEOPLE = 100, SEEN_ALL = 4000
 
 type Stored = { doc: Doc; rev: number; entries: unknown; changed: number; marked: boolean; links: Links; snapshots: Snapshots }
 
-export const cleanName = (v: unknown, fallback: string) =>
-  (typeof v === "string" ? shorten(v, 24) : "") || fallback
+const cleanName = (v: unknown, fallback: string) =>
+  (typeof v === "string" && looksLike(v) ? shorten(v, 24) : "") || fallback
 const colourFor = (id: string) => COLOURS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLOURS.length]!
 export const person = (id: string, name: string, kind: Person["kind"]): Person => ({ id, name, kind, colour: colourFor(id) })
 /** An agent without a page is known only by the name it gives. */
@@ -37,6 +37,8 @@ export const agentPerson = (name: unknown) => {
   return person("agent:" + n.toLowerCase(), n, "agent")
 }
 /** Without a number at the end: that is for telling people of the same name apart. */
+/** What a name looks like. Characters that nobody can see do not make it another one. */
+const looksLike = (name: string) => name.normalize("NFKC").replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().toLowerCase()
 const plain = (name: unknown, fallback: string) => cleanName(name, "").replace(/(\s*\(\d*\)?)+$/, "") || fallback
 
 /**
@@ -89,6 +91,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   connections = 0
   /** Of these, the ones that may only look */
   viewers = 0
+  readonly seats = new Slots(LIMITS.visitorViewers, LIMITS.roomViewers)
   /** Bytes sent to people so far */
   sent = 0
   /** The latest attempt to save failed. The work is safe in memory only. */
@@ -111,7 +114,9 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   #saving = Promise.resolve()
   /** Edits already applied, so one resent after a dropped connection is not applied twice. For each person alone, or one could block another's. */
   #seen = new Map<string, Set<string>>()
+  #marks = 0
   #keeping = Promise.resolve()
+  #storing = false
   #keepTimer?: NodeJS.Timeout
   #restores: number[] = []
   #counted = { at: 0, text: "" }
@@ -130,6 +135,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     this.marked = s.marked
     this.#told = this.life
     this.#history = new History(s.entries, house.grown)
+    // The limit counts on after a restart.
+    this.#restores = this.#history.entries.flatMap((e) => (e.restored && Date.now() - e.at < RESTORES_MS ? [e.at] : []))
     // From before there were numbers: the same name twice for different people
     const named = new Map<string, Person>()
     for (const e of this.#history.entries) {
@@ -193,8 +200,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   /** The name under which somebody is shown here: a number tells people of the same name apart. Whoever was first has none. */
   #apart(p: Person, others: Iterable<Person>): string {
     const taken = new Set<string>()
-    for (const o of others) if (o.id !== p.id) taken.add(o.name.toLowerCase())
-    const free = (name: string) => !taken.has(name.toLowerCase())
+    for (const o of others) if (o.id !== p.id) taken.add(looksLike(o.name))
+    const free = (name: string) => !taken.has(looksLike(name))
     for (let n = 1; ; n++) { const name = n > 1 ? `${p.name} (${n})` : p.name; if (free(name)) return name }
   }
   /** Somebody comes in or changes their name. */
@@ -244,18 +251,14 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
    */
   async restore(by: Person, id: unknown, still: () => boolean): Promise<Entry | null> {
     this.#mayChange()
+    this.#mayRestore() // before anything is read
     const shot = this.snapshots.list.find((s) => s.id === id), doc = shot && (await this.snapshots.read([shot.id])).get(shot.id)
     if (!shot || !doc) throw new BadEdit(shot ? "This version is damaged and cannot be restored." : "This version is not kept any more. Open the list again.")
     if (!still()) return null
     this.#mayChange()
     if (sameDoc(this.doc, doc)) throw new BadEdit("The drawing already looks like this version.")
-    const now = Date.now()
-    this.#restores = this.#restores.filter((t) => now - t < RESTORES_MS && t <= now)
-    if (this.#restores.length >= LIMITS.restores) {
-      const minutes = Math.ceil((this.#restores[0]! + RESTORES_MS - now) / 60_000)
-      throw new BadEdit(`This mini was restored ${LIMITS.restores} times in the last 10 minutes. Try again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`)
-    }
-    const { ops, back } = change(this.doc, doc)
+    this.#mayRestore()
+    const now = Date.now(), { ops, back } = change(this.doc, doc)
     const entry = this.#history.add({ by, label: `Restored the version from ${UTC.format(shot.at)} (UTC)`, at: now, undone: false, restored: shot.at }, back)
     if (!entry) throw new BadEdit("That is too much for one change.") // cannot happen: a whole drawing is far smaller
     this.#restores.push(now)
@@ -265,16 +268,34 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     return entry
   }
 
-  #commit(doc: Doc, ops: Op[], entry: Entry, by: Person, mid?: string) {
-    if (mid) {
-      const mine = this.#seen.get(by.id) ?? new Set()
-      this.#seen.delete(by.id)
-      this.#seen.set(by.id, mine.add(mid))
-      if (mine.size > SEEN) mine.delete(mine.values().next().value!)
-      if (this.#seen.size > SEEN_PEOPLE) this.#seen.delete(this.#seen.keys().next().value!)
+  #mayRestore() {
+    const now = Date.now()
+    this.#restores = this.#restores.filter((t) => now - t < RESTORES_MS && t <= now)
+    if (this.#restores.length < LIMITS.restores) return
+    const minutes = Math.ceil((this.#restores[0]! + RESTORES_MS - now) / 60_000)
+    throw new BadEdit(`This mini was restored ${LIMITS.restores} times in the last 10 minutes. Try again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`)
+  }
+
+  #remember(id: string, mid: string) {
+    const mine = this.#seen.get(id) ?? new Set<string>()
+    if (!mine.has(mid)) this.#marks++
+    this.#seen.delete(id)
+    this.#seen.set(id, mine.add(mid))
+    if (this.#seen.size > SEEN_PEOPLE) {
+      const [oldest, marks] = this.#seen.entries().next().value!
+      this.#seen.delete(oldest)
+      this.#marks -= marks.size
     }
+    // Whoever has the most loses the oldest, so nobody can make the others' be forgotten.
+    const most = mine.size > SEEN ? mine : this.#marks > SEEN_ALL ? [...this.#seen.values()].reduce((a, b) => (b.size > a.size ? b : a)) : null
+    if (most) { most.delete(most.values().next().value!); this.#marks-- }
+  }
+
+  #commit(doc: Doc, ops: Op[], entry: Entry, by: Person, mid?: string) {
+    if (mid) this.#remember(by.id, mid)
     if (doc !== this.doc) this.snapshots.beforeChange(this.doc)
-    if (!this.snapshots.stored) void this.#keep()
+    // While it is being stored, or waits after a failure, that will do: the drawing itself waits for it.
+    if (!this.snapshots.stored && !this.#storing && !this.#keepTimer) void this.#keep()
     this.#dirty = true
     this.#history.trim(this.#house.allowance())
     this.doc = doc
@@ -307,6 +328,12 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   announce() { this.say({ t: "people", people: this.people }); this.count() }
   /** How many draw and how many look, for both. Not for every single one who comes or goes. */
   get counts() { return { drawing: this.people.length, watching: this.viewers } }
+  /** For somebody who just came in. If the others were told something else, all are told again even if that is still right for them. */
+  countsNow() {
+    const now = this.counts
+    if (JSON.stringify(now) !== this.#counted.text) this.#counted.text = ""
+    return now
+  }
   count() {
     if (this.#countTimer) return
     this.#countTimer = setTimeout(() => {
@@ -329,12 +356,14 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   #keep() {
     clearTimeout(this.#keepTimer)
     this.#keepTimer = undefined
+    this.#storing = true
     return (this.#keeping = this.#keeping.then(async () => {
-      if (this.gone || this.snapshots.stored) return
-      try { await this.snapshots.store() } catch (e) {
+      try { if (!this.gone) await this.snapshots.store() } catch (e) {
         complain("snapshots", `Could not store the earlier versions of ${this.id}, will try again:`, e)
         this.#keepTimer ??= setTimeout(() => void this.#keep(), 30_000).unref()
       }
+      this.#storing = false
+      if (!this.gone && !this.snapshots.stored && !this.#keepTimer) void this.#keep() // one that came in the last moment
     }))
   }
   /** Soon, or after a failure later and later. */
@@ -412,11 +441,14 @@ export function change(from: Doc, to: Doc): { ops: Op[]; back: Op[] } {
     const ops = setTo(from, to), there = applyAll(from, ops), back = tidy(there.inverse)
     if (sameDoc(there.doc, to) && sameDoc(applyAll(to, back).doc, from)) return { ops, back }
   } catch (e) { if (!(e instanceof BadEdit)) throw e }
-  // A drawing from a file can have heights that no edit could give it.
-  return { ops: [{ t: "doc", doc: to }], back: [{ t: "doc", doc: from }] }
+  // A drawing from a file, or one whose heights were rounded, can have heights that no edit could give it. The pixels
+  // are still changed one by one, so undoing this leaves alone what was drawn since.
+  const ops: Op[] = from.w === to.w && from.h === to.h ? [] : [{ t: "size", w: to.w, h: to.h, ox: 0, oy: 0 }]
+  ops.push({ t: "look", name: to.name, palette: to.palette, print: to.print, drop: from.palette.map((s) => s.key).filter((k) => !to.palette.some((s) => s.key === k)) })
+  const cells = changedPixels(applyAll(from, ops).doc, to).map(([x, y]): Px => [x, y, at(to, x, y)])
+  if (cells.length) ops.push({ t: "px", cells })
+  return { ops, back: tidy(applyAll(from, ops).inverse) }
 }
-
-export { isId }
 
 /** A drawing that everything else can work with, whatever is in the file. */
 function isDoc(d: any): d is Doc {
@@ -511,16 +543,22 @@ export class Rooms {
     return room && room.links[found.role] === link ? { room, role: found.role } : null
   }
   /** The links of a mini, for its owner */
-  async linksOf(id: string): Promise<Links> {
-    const links = this.#open.get(id)?.room?.links ?? (await this.#links.of(id))
-    await this.#links.heal(id, links).catch((e) => complain("links", "Could not store the links of a mini, will try again:", e))
-    return links
+  linksOf(id: string): Promise<Links> {
+    return this.#alone(id, async () => {
+      const links = await this.#links.of(id)
+      await this.#links.heal(id, links).catch((e) => complain("links", "Could not store the links of a mini, will try again:", e))
+      return links
+    })
   }
-  /** Gives a mini another link. The old one stops working at once, for everybody. Whoever calls this has made sure that it is the owner. */
-  replaceLink(id: string, role: Role, mayStill: () => boolean): Promise<Links> {
+  /**
+   * Gives a mini another link. The old one stops working at once, for everybody. Whoever calls this has made sure that
+   * it is the owner. `used`: the edit link they came with, which may have been replaced just before.
+   */
+  replaceLink(id: string, role: Role, used: string, mayStill: () => boolean): Promise<Links> {
     return this.#alone(id, async () => {
       this.mustBeThere(id)
       const now = await this.#links.of(id)
+      if (now.edit !== used) throw replaced()
       if (!mayStill()) throw new Refusal(403, "Only the owner of this mini can replace its links.")
       let links: Links
       try { links = await this.#links.set(id, { ...now, [role]: role === "edit" ? newEditLink() : newViewLink() }) } catch (e) {
@@ -724,8 +762,10 @@ export class Rooms {
       this.#damaged.set(id, info.mtimeMs)
       throw damaged()
     }
-    const room = new Room(id, { ...stored, changed: info.mtimeMs, marked: await this.#marked(id), links: await this.#links.complete(id), snapshots: await Snapshots.open(this.#storage, id) }, this.#house)
-    if (who) computing.spend(who, performance.now() - start)
+    // Waiting for the disk is not computing.
+    const parsed = performance.now() - start, more = { marked: await this.#marked(id), links: await this.#links.complete(id), snapshots: await Snapshots.open(this.#storage, id) }, then = performance.now()
+    const room = new Room(id, { ...stored, changed: info.mtimeMs, ...more }, this.#house)
+    if (who) computing.spend(who, parsed + performance.now() - then)
     return room
   }
 
@@ -764,6 +804,8 @@ export class Rooms {
 
   async #unload() {
     for (const [id, open] of this.#open) {
+      // Its link for looking only could not be stored when it was opened.
+      if (open.room && !open.room.links.view) await this.#alone(id, async () => { if (!open.room!.gone) open.room!.relink(await this.#links.complete(id)) }).catch((e) => complain("links", "Could not store the links of a mini, will try again:", e))
       if (!open.room?.idle) continue
       await open.room.saveIfChanged()
       if (open.room.idle && open.room.saved && !open.holds && this.#open.get(id) === open) this.#drop(id, open)

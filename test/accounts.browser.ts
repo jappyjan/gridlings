@@ -210,6 +210,10 @@ try {
   await dora.goto(url1); await dora.locator(".board").waitFor(); await viewer.goto(view1); await viewer.locator(".board").waitFor()
   await dora.getByRole("button", { name: "Share" }).click(); assert.equal(await dora.getByRole("button", { name: /^Replace/ }).count(), 0, "only for the owner"); await dora.keyboard.press("Escape")
   await shot(anna, "14-share-owner")
+  // One was away, and one is the owner's own second tab
+  const away = await page(await context()), tab = await annas.newPage()
+  for (const p of [away, tab]) { await p.goto(url1); await p.locator(".board").waitFor() }
+  await away.context().setOffline(true); await says(away, ".offline", /Offline/); await away.waitForTimeout(3000)
   await anna.getByRole("button", { name: "Replace edit link" }).click()
   await says(anna, "dialog[open]", /stops working at once\. Everybody who is drawing with it/); await readable(anna); await shot(anna, "14-replace-edit")
   await anna.getByRole("dialog", { name: "Replace the edit link?" }).getByRole("button", { name: "Replace edit link" }).click()
@@ -218,6 +222,10 @@ try {
   await dora.getByRole("heading", { name: "This link no longer works" }).waitFor(); await says(dora, "main", /The owner replaced this link\./); assert.ok(!(await dora.content()).includes(url2.split("/").at(-1)!))
   await shot(dora, "14-replaced"); let tries = 0; dora.on("websocket", () => tries++); await dora.waitForTimeout(2500); assert.equal(tries, 0, "it does not try for ever")
   assert.ok(await viewer.locator(".board").isVisible())
+  await tab.getByRole("link", { name: "your gallery" }).waitFor(); assert.ok(await tab.getByRole("link", { name: "your gallery" }).evaluate((a) => getComputedStyle(a).color === getComputedStyle(a.parentElement!).color), "readable"); await shot(tab, "14-replaced-owner"); await tab.close()
+  assert.equal(await dora.getByRole("link", { name: "your gallery" }).count(), 0)
+  await away.context().setOffline(false)
+  await away.getByRole("heading", { name: "This link no longer works" }).waitFor({ timeout: 5000 }); await says(away, "main", /Maybe the owner replaced it\. Ask the owner/); await shot(away, "14-replaced-away"); await away.close()
   await anna.getByRole("button", { name: "Share" }).click(); assert.equal(await anna.locator("#share-view").inputValue(), view1)
   await anna.getByRole("button", { name: "Replace view-only link" }).click()
   await anna.getByRole("dialog", { name: "Replace the view-only link?" }).getByRole("button", { name: "Replace view-only link" }).click()

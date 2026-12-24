@@ -30,6 +30,10 @@ try {
     return p
   }
   const anna = await open(), ben = await open()
+  // What Anna's page sends, and what Ben's hears. The number from before there were secrets was shown to everyone.
+  const sent: string[] = [], shown: string[] = [], got: string[] = []
+  await anna.addInitScript(() => localStorage.setItem("gridlings.id", '"0123456789abcdef"'))
+  anna.on("websocket", (ws) => { ws.on("framesent", (f) => sent.push(String(f.payload))); ws.on("framereceived", (f) => shown.push(String(f.payload))) }); ben.on("websocket", (ws) => ws.on("framereceived", (f) => got.push(String(f.payload))))
   await anna.goto(URL_)
   await anna.getByRole("button", { name: "Start with an empty canvas" }).click()
   await anna.waitForURL("**/m/**")
@@ -310,7 +314,6 @@ try {
   step("the view-only page shows everything live and lets nobody draw")
 
   // Earlier versions
-  const whole = (await call("get_mini")).rows
   await call("draw_rows", { clear_first: true, rows: ["k"] })
   await until("wiped", async () => (await call("get_mini")).rows.join("").replace(/\./g, "") === "k")
   for (const p of [anna, phone]) {
@@ -334,10 +337,13 @@ try {
   lost = false; await cut.context().setOffline(false)
   await cut.locator(".shots .small:not(:empty)").first().waitFor(); await cut.locator(".chosen .frame:not(:empty)").waitFor(); assert.ok(await cut.getByRole("button", { name: "Restore this version" }).isEnabled())
   await cut.context().close()
+  const chosen = await anna.locator('.shots [aria-pressed="true"]').getAttribute("data-id"), { doc } = shown.map((f) => JSON.parse(f)).find((m) => m.t === "version" && String(m.id) === chosen)
+  const picked = Array.from({ length: doc.h }, (_, y) => doc.cells.slice(y * doc.w, (y + 1) * doc.w)); assert.notDeepEqual(picked, (await call("get_mini")).rows)
   await anna.getByRole("button", { name: "Restore this version" }).click()
   await anna.getByRole("dialog", { name: "Restore this version?" }).getByRole("button", { name: "Restore this version" }).click()
   await until("a new line in the history", async () => /restored the version from today at/.test((await ben.locator(".log").textContent())!))
-  assert.notDeepEqual((await call("get_mini")).rows, whole.map(() => ".".repeat(whole[0].length)))
+  assert.deepEqual((await call("get_mini")).rows, picked, "exactly the version that was chosen")
+  await anna.getByText("Restored. You can undo it under “Changes”.").waitFor()
   // Ben takes it back, and everyone sees that it was Ben
   await ben.locator(".log").click(); await ben.locator(".history li").first().getByRole("button", { name: "Undo" }).click()
   await until("undone", async () => (await call("get_mini")).rows.join("").replace(/\./g, "") === "k")
@@ -345,6 +351,11 @@ try {
   await shot(anna, "history-undone"); await anna.keyboard.press("Escape")
   assert.ok(count >= 1)
   step("an earlier version can be looked at, restored and taken back")
+  const secret: string = JSON.parse((await anna.evaluate(() => localStorage.getItem("gridlings.secret")))!), hellos = sent.filter((f) => f.includes('"t":"hello"'))
+  assert.ok(secret.length >= 22 && !secret.includes("0123456789abcdef")); assert.ok(hellos.length && hellos.every((f) => f.includes(secret)))
+  assert.ok(sent.some((f) => f.includes('"stroke"')) && got.some((f) => f.includes('"stroke"')))
+  for (const f of [...sent.filter((f) => !hellos.includes(f)), ...got]) assert.ok(!f.includes(secret) && !f.includes("0123456789abcdef"))
+  step("the page tells its secret to the server only, and only when it says hello")
   await anna.getByText("Size and print settings").click()
   await anna.getByRole("button", { name: "Print bed" }).click()
   await anna.locator(".log").click()

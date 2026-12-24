@@ -6,12 +6,12 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { deflateRawSync } from "node:zlib"
 import { after, afterEach, beforeEach, test } from "node:test"
-import { blank, DEFAULT_PRINT, setTo, type Doc, type Op } from "../shared/doc.ts"
+import { applyAll, blank, DEFAULT_PRINT, setTo, type Doc, type Op } from "../shared/doc.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { LIMITS } from "../server/limits.ts"
 import { change, person, Rooms, type Room } from "../server/rooms.ts"
 import { EVERY_MS, MOST, sameDoc, sizeOf, Snapshots, thin, type Shot } from "../server/snapshots.ts"
-import { Storage } from "../server/storage.ts"
+import { onDisk, Storage } from "../server/storage.ts"
 import { startServer, tempDir, until, visitor } from "./harness.ts"
 import { Browser, withServer } from "./visit.ts"
 
@@ -88,6 +88,66 @@ test("restoring now and then does not stop the regular versions", async () => {
   await room.saveIfChanged(); room.close()
 })
 
+test("a copy made by restoring does not stand in for the regular version", async () => {
+  const rooms = new Rooms(new Storage(await temp(), 1e9)), room = await rooms.create(STARTERS.knight!)
+  room.edit(anna, dot(1), "Draw"); const first = room.snapshots.list[0]!.id, good = room.doc
+  // Somebody looks at the first version and goes back at once. So far only the copy has the finished drawing.
+  ahead += 5 * MINUTE
+  room.setUndone(anna, (await room.restore(anna, first, yes))!.id, true); assert.deepEqual(room.doc, good)
+  // Hours later it is wiped, and then all copies are pushed out.
+  ahead += 6 * HOUR
+  room.edit(ben, wipe(good), "Wipe")
+  for (let i = 0; i < 24; i++) { ahead += 2 * MINUTE; room.edit(ben, [{ t: "name", name: `Name ${i}` }], "Renamed"); await room.restore(ben, first, yes) }
+  const docs = await room.snapshots.read(room.snapshots.list.map((s) => s.id))
+  assert.ok([...docs.values()].some((d) => sameDoc(d, good)))
+  await room.saveIfChanged(); room.close()
+})
+
+test("a clock that is set back neither stops new versions nor lets every edit make one", async () => {
+  const rooms = new Rooms(new Storage(await temp(), 1e9)), room = await rooms.create(STARTERS.knight!)
+  for (let i = 0; i < 30; i++) { room.edit(anna, dot(i), "Draw"); ahead += 16 * MINUTE }
+  room.edit(anna, dot(31), "Draw"); const before = room.snapshots.list.length
+  ahead -= 3 * MINUTE; for (let i = 0; i < 100; i++) { ahead += 500; room.edit(ben, dot(i + 40), "Tiny") }
+  assert.equal(room.snapshots.list.length, before)
+  ahead -= 40 * DAY; for (let i = 0; i < 100; i++) { ahead += 500; room.edit(ben, dot(i + 90), "Tiny") }
+  assert.equal(room.snapshots.list.length, before + 1)
+  await room.saveIfChanged(); room.close()
+})
+
+test("of a day, its first version stays, and of 30 days the first of those", () => {
+  const start = Math.floor(real() / (30 * DAY)) * 30 * DAY, shots = Array.from({ length: 75 * 4 }, (_, i): Shot => ({ id: i, at: start + i * 6 * HOUR + 1000, hash: "h" + i, bytes: 100 }))
+  // Seen at the end of day 75: all of the last day, the first of each day before it, and the first of the first period
+  let kept: Shot[] = []
+  for (const s of shots) kept = thin([...kept, s], s.at)
+  const now = shots.at(-1)!.at, ids = kept.map((s) => s.id), recent = shots.filter((s) => now - s.at < DAY).map((s) => s.id)
+  assert.deepEqual(ids.slice(-recent.length), recent)
+  assert.ok(ids.slice(0, -recent.length).every((id) => id % 4 === 0), "the first of its day")
+  assert.equal(ids[0], 0, "the very first"); assert.ok(ids.includes(30 * 4), "the first of the second period")
+})
+
+test("undoing a restore that no edit could make leaves alone what others drew since", async () => {
+  const rooms = new Rooms(new Storage(await temp(), 1e9)), room = await rooms.create(STARTERS.knight!)
+  const high = (height: number): Op[] => [{ t: "swatch", swatch: { ...STARTERS.knight!.palette[0]!, height } }]
+  room.edit(anna, [{ t: "print", patch: { layer: 0.32 } }], "Layer"); room.edit(anna, high(6), "Height")
+  const odd = room.doc, { w, h } = odd; assert.equal(odd.palette[0]!.height, 6.08, "rounded to layers, and more than can be entered")
+  ahead += 20 * MINUTE; room.edit(anna, high(1), "Height"); room.edit(anna, dot(0), "Draw")
+  const later = room.doc, entry = (await room.restore(ben, room.snapshots.list[0]!.id, yes))!
+  assert.ok(sameDoc(room.doc, odd))
+  room.edit(anna, [{ t: "swatch", swatch: { key: "z", name: "New", hex: "#123456", height: 0.56 } }, { t: "px", cells: [[w - 1, h - 1, "z"], [w - 2, h - 1, "r"]] }], "Later")
+  room.setUndone(ben, entry.id, true)
+  assert.equal(room.doc.cells.at(-1), "z"); assert.equal(room.doc.cells.at(-2), "r"); assert.equal(room.doc.cells[0], later.cells[0]); assert.deepEqual(room.doc.palette.slice(0, later.palette.length), later.palette)
+  await room.saveIfChanged(); room.close()
+})
+
+test("while the versions cannot be stored, not every edit tries again", async () => {
+  const storage = new Storage(await temp(), 1e9), rooms = new Rooms(storage), room = await rooms.create(STARTERS.knight!), replace = storage.replace
+  let tries = 0
+  storage.replace = async () => { tries++; throw new Error("ENOSPC") }
+  for (let i = 0; i < 50; i++) { room.edit(anna, dot(i), "Draw"); await new Promise((r) => setImmediate(r)) }
+  assert.equal(tries, 1); await room.save(); assert.equal(room.unsaved, false)
+  storage.replace = replace; await room.saveIfChanged(); assert.ok(room.saved); room.close()
+})
+
 test("all of them fit, even of the largest drawings, and above the limit the one missed least goes", async () => {
   const at = Date.now(), dir = await temp(), storage = new Storage(dir, 1e9), id = "brave-owl-abcdef", s = await Snapshots.open(storage, id)
   // As full as it gets: a year of days, one busy day, and ten restores
@@ -114,16 +174,20 @@ test("any two drawings lead to each other exactly, also with 16 colours in anoth
     if (sameDoc(a, b)) continue
     const { ops, back } = change(a, b)
     assert.ok(ops.length && back.length)
+    assert.ok(sameDoc(applyAll(a, ops).doc, b) && sameDoc(applyAll(b, back).doc, a))
   }
-  for (const [a, b] of [[full, turned], [knight, full], [full, knight]] as const) assert.ok(!change(a, b).ops.some((o) => o.t === "doc"), "with edits that open pages know already")
+  for (const [a, b] of [[full, turned], [knight, full], [full, knight]] as const) assert.ok(!change(a, b).ops.some((o) => o.t === "look"), "with edits that open pages know already")
   assert.ok(setTo(full, turned).length)
 })
 
 test("six restores in ten minutes, for everyone together", async () => {
-  const rooms = new Rooms(new Storage(await temp(), 1e9)), room = await rooms.create(STARTERS.knight!)
+  const dir = await temp(), rooms = new Rooms(new Storage(dir, 1e9)), room = await rooms.create(STARTERS.knight!)
   room.edit(anna, dot(1), "Draw"); const { id } = room.snapshots.list[0]!
   for (let i = 0; i < LIMITS.restores; i++) { await room.restore(i % 2 ? anna : ben, id, yes); room.edit(anna, dot(i + 2), "Draw") }
   await assert.rejects(room.restore(ben, id, yes), /restored 6 times in the last 10 minutes\. Try again in 10 minutes/)
+  await rooms.saveAll()
+  const next = (await new Rooms(new Storage(dir, 1e9)).get(room.id))!
+  await assert.rejects(next.restore(ben, id, yes), /restored 6 times/, "also after a restart"); next.close()
   ahead += 10 * MINUTE + 1000
   assert.ok(await room.restore(ben, id, yes))
   await assert.rejects(room.restore(ben, id, yes), /already looks like this/)
@@ -137,14 +201,15 @@ test("when the storage is full, drawing goes on and the versions that are there 
   const dir = await temp(), storage = new Storage(dir, 1e9), rooms = new Rooms(storage), room = await rooms.create(STARTERS.knight!)
   for (let i = 0; i < 4; i++) { room.edit(anna, dot(i), "Draw"); ahead += 20 * MINUTE }
   await rooms.saveAll()
-  const before = room.snapshots.list.map((s) => s.id), used = storage.used
-  assert.ok(used >= (await stat(join(dir, room.id + ".snaps"))).size, "they count")
+  const before = room.snapshots.list.map((s) => s.id), size = async () => (await stat(join(dir, room.id + ".snaps"))).size, was = await size()
+  const all = await Promise.all((await readdir(dir)).map(async (f) => onDisk((await stat(join(dir, f))).size)))
+  assert.equal(storage.used, all.reduce((a, b) => a + b, 0), "they count, like every other file")
   Object.defineProperty(storage, "full", { get: () => true })
   for (let i = 0; i < 60; i++) { room.edit(anna, dot(i + 9), "Draw"); ahead += 20 * MINUTE }
   await rooms.saveAll()
   const now = new Set(room.snapshots.list.map((s) => s.id))
   assert.ok(before.every((id) => now.has(id))); assert.equal(room.unsaved, false); assert.equal(room.rev > 50, true)
-  assert.ok((await stat(join(dir, room.id + ".snaps"))).size <= 4096 * Math.ceil(sizeOf(room.snapshots.list as Shot[]) / 4096))
+  assert.ok(onDisk(await size()) <= onDisk(was), "they take no more room than before")
   // One can still be restored
   assert.ok(await room.restore(ben, before.at(-1)!, yes))
   await room.saveIfChanged(); room.close()

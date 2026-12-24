@@ -1,11 +1,11 @@
 // What the drawing page and the page for looking only have in common.
-import type { Doc } from "../shared/doc.ts"
+import { swatchOf, type Doc, type Print, type Pt } from "../shared/doc.ts"
 import { build, coreColour, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { el, icon, prefs } from "./dom.ts"
 import { Live } from "./live.ts"
 import { Preview, type Pose } from "./preview.ts"
-import { legalLinks, saveAsFile } from "./site.ts"
+import { legalLinks, saveAsFile, site } from "./site.ts"
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
 export const tellOnce = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text }
@@ -36,11 +36,14 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
 function showRemoved(app: HTMLElement, live: Live) {
   document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close())
   document.body.className = "home page"
-  document.title = `${live.replaced ? "Link replaced" : "Removed"} · Gridlings`
+  document.title = `${live.replaced ? "Link no longer works" : "Removed"} · Gridlings`
   const title = el("h1", { tabIndex: -1 }, live.replaced ? "This link no longer works" : "This mini is gone"), maySave = !!live.doc && !live.looks
+  const why = el("p", {}, live.replaced ? `${live.removed} Ask the owner for the new one.` : live.removed)
+  // It may be the owner's own other tab.
+  if (live.replaced) void site().then((s) => { if (s?.account) why.append(" If the mini is yours, open it from ", el("a", { href: "/gallery" }, "your gallery"), ".") })
   app.replaceChildren(
     el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title),
-    el("p", {}, live.replaced ? `${live.removed} Ask the owner for the new one.` : live.removed),
+    why,
     maySave ? el("p", {}, "This page still has the drawing as you last saw it. Save it as a file, then open the file on the start page to go on with it under a new link.") : "",
     el("div", { className: "tools-row" },
       maySave ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, "Save as file") : "",
@@ -48,6 +51,11 @@ function showRemoved(app: HTMLElement, live: Live) {
     el("footer", { className: "links" }, ...legalLinks()))
   title.focus()
 }
+
+export const BACKS: [Print["back"], string][] = [["double", "Relief, two halves"], ["picture", "Flat drawing"], ["plain", "One colour"]]
+/** By diameter in mm */
+export const BASES: [string, string][] = [["25.6", "1 inch grid"], ["51.2", "2 inch grid"], ["32", "32 mm round"], ["40", "40 mm round"]]
+export const whereText = (d: Doc, at: Pt | null) => (at ? `Column ${at[0] + 1}, row ${at[1] + 1}: ${swatchOf(d, d.cells[at[1] * d.w + at[0]]!)?.name ?? "empty"}` : "")
 
 export function toaster() {
   const say = el("p", { role: "status", className: "toast" })

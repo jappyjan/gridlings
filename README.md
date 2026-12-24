@@ -108,7 +108,7 @@ and the log says at the start which one it is.
    accounts until they are on. To read it as a whole before that, start the app on your computer with `node test/github.ts`, see
    the end of this page.
 4. Set all six variables and start again. **From this moment removal is on:** minis from before
-   stay for 24 hours, unless somebody changes them or puts them into their gallery. Whoever has the link of such a
+   stay for 24 hours, unless somebody changes them or puts them into their gallery. Whoever has the edit link of such a
    mini can do that. The log says how many there are.
 
 ### Rules
@@ -155,8 +155,8 @@ And for each mini. `<mini>` is the code of its first edit link, for good, also a
 | | |
 |---|---|
 | `<mini>.json` | the drawing and its history |
-| `<mini>.links` | which links count. If it is damaged, the mini does not open until you restore this file, because an old link could work again otherwise |
-| `<code>.link` | leads from a link to its mini. The server makes a missing one again when the mini is opened with its other link or shown in the gallery |
+| `<mini>.links` | which links count. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
+| `<code>.link` | leads from a link to its mini, or says that this first link was replaced. The server makes a missing one again when the mini is opened with its other link or shown in the gallery |
 | `<mini>.snaps` | the earlier versions. If it cannot be read, the mini opens without them, and the log says so |
 | `<mini>.snaps.damaged` | an unreadable one that was put aside. Move it away once you have looked at it |
 

@@ -35,6 +35,8 @@ export const LIMITS = {
   roomConnections: 50,
   /** Of these, so many may only look. The others are always free for people who draw. */
   roomViewers: 40,
+  /** And of those, so many from one address: a link in a public post must not be blocked by one visitor. */
+  visitorViewers: 20,
   roomAgents: 20,
   historyLines: 200,
   historyBytes: MB,
@@ -151,6 +153,8 @@ export const connections = new Slots(LIMITS.visitorConnections, LIMITS.connectio
 /** Whoever only looks never takes the last places on the server. */
 export const viewing = new Slots(LIMITS.visitorConnections, Math.ceil(LIMITS.connections * 0.8))
 export const waiting = new Slots(LIMITS.visitorWaiting, LIMITS.waiting)
+/** Of these, the agents that may only look */
+export const watching = new Slots(LIMITS.visitorWaiting, Math.ceil(LIMITS.waiting * 0.8))
 export const requests = new Slots(LIMITS.visitorRequests, Infinity)
 
 export const tooMany = (who: string) => `Too many requests from your address (${who}). Wait a minute and try again.`

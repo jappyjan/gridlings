@@ -5,14 +5,13 @@ import { readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
 import { strFromU8, unzipSync } from "fflate"
-import { blank } from "../shared/doc.ts"
 import { CLOSED } from "../shared/protocol.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { Refusal } from "../server/limits.ts"
 import { codeIn, isId, isView, newEditLink, newViewLink, REPLACED, VIEW_ONLY } from "../server/links.ts"
 import { person, Rooms } from "../server/rooms.ts"
 import { Storage } from "../server/storage.ts"
-import { secretOf, sleep, startServer, tempDir, until, visitor, type Client, type TestServer } from "./harness.ts"
+import { secretOf, SLOW, sleep, startServer, tempDir, until, visitor, type Client, type TestServer } from "./harness.ts"
 import { Browser, withServer } from "./visit.ts"
 
 const px = (x: number, key = "r", more: object = {}) => ({ t: "edit", mid: `p${x}${key}-${Math.random()}`, ops: [{ t: "px", cells: [[x, 0, key]] }], label: "Draw", ...more })
@@ -147,9 +146,9 @@ test("a viewer sees changes live, gets the same file, and is only a number to th
   // An agent with that link looks, and nobody sees it
   const m = await s.tool("get_mini", { mini: `${s.url}/v/${view}`, agent_name: "Watcher" })
   assert.match(m.access, /view-only/); assert.equal(m.view_link, `${s.url}/v/${view}`)
-  for (const k of ["link", "people", "recent_changes"]) assert.equal(k in m, false, k)
+  for (const k of ["link", "people", "recent_changes", "staying", "keep_link", "warning"]) assert.equal(k in m, false, k)
   assert.ok(m.rows.length); assert.ok((await s.tool("export_3mf", { mini: view })).file.includes(view)); assert.equal((await s.tool("see_picture", { mini: view })).mimeType, "image/png")
-  const waiting = s.tool("wait_for_changes", { mini: view, since_rev: m.rev, seconds: 10 }); await sleep(100)
+  const waiting = s.tool("wait_for_changes", { mini: view, since_rev: m.rev, seconds: 10 }); await sleep(100 * SLOW)
   c.send(px(4)); assert.equal((await waiting).changed, true)
   assert.deepEqual(c.of("people").at(-1)!.people.map((p) => p.name), ["Anna"])
   second.ws.close(); await until("one less", () => c.of("here").at(-1)?.watching === 1)
@@ -170,6 +169,15 @@ test("wrong view-only links are guessed as slowly as others", () => withServer(a
   const me = visitor(), codes: number[] = []
   for (let i = 0; i < 80; i++) codes.push((await fetch(`${s.url}/v/${newViewLink()}`, { redirect: "manual", headers: me })).status)
   assert.equal(codes.at(-1), 429)
+  // Every other way in counts as well
+  const live = async (who: Record<string, string>) => { const c = s.open(newViewLink(), who); await until("an answer", () => c.closed); return c.closed!.code }
+  const file = async (who: Record<string, string>) => (await fetch(`${s.url}/api/minis/${newViewLink()}/mini.3mf`, { headers: who })).status
+  const agent = async (who: Record<string, string>) => (await s.tool("get_mini", { mini: newViewLink() }, who)).status
+  for (const way of [live, file, agent]) {
+    const who = visitor(), seen: unknown[] = []
+    for (let i = 0; i < 40; i++) seen.push(await way(who))
+    assert.notEqual(seen[0], 429); assert.equal(seen.at(-1), 429, way.name)
+  }
 }))
 
 test("viewers cannot keep people out who draw", () => withServer(async (s) => {
@@ -177,10 +185,20 @@ test("viewers cannot keep people out who draw", () => withServer(async (s) => {
   const many = Array.from({ length: 45 }, () => s.open(view, visitor()))
   await until("everyone has an answer", () => many.every((v) => v.closed || v.ws.readyState === 1))
   await until("five are refused", () => many.filter((v) => v.closed).length === 5)
-  assert.equal(many.find((v) => v.closed)!.closed!.code, CLOSED.roomFull)
+  const full = many.find((v) => v.closed)!.closed!
+  assert.equal(full.code, CLOSED.roomFull); assert.ok(!full.reason.includes(mini))
   for (let i = 0; i < 5; i++) await s.join(mini, `Ben ${i}`, visitor())
   await until("the numbers", () => c.of("here").at(-1)?.watching === 40 && c.of("here").at(-1)?.drawing === 6)
   assert.ok(c.of("here").length <= 5, "not one message per viewer")
+}))
+
+test("one visitor cannot take all places for looking", () => withServer(async (s) => {
+  const mini = await s.create(), view = viewOf(await s.join(mini)), eve = visitor(), many = Array.from({ length: 40 }, () => s.open(view, eve))
+  await until("half are refused", () => many.filter((v) => v.closed).length === 20 && many.every((v) => v.closed || v.ws.readyState === 1))
+  assert.match(many.find((v) => v.closed)!.closed!.reason, /from your address/)
+  await look(s, view)
+  many.find((v) => !v.closed)!.ws.close()
+  await until("a place is free again", async () => { const c = s.open(view, eve); await until("an answer", () => c.closed || c.ws.readyState === 1); return !c.closed })
 }))
 
 test("looking does not keep a mini that nobody owns", () => withServer(async (s) => {
@@ -205,11 +223,13 @@ test("only the owner replaces a link, and the old one stops everywhere at once",
   assert.equal((await replace(anna, loose.id, "edit")).status, 403, "nobody owns it")
   assert.equal((await fetch(`${s.url}/m/${id}`)).status, 200)
 
-  const v = await look(s, view), other = await s.join(id, "Ben", visitor()), waiting = s.tool("wait_for_changes", { mini: id, since_rev: 2, seconds: 20 }, visitor())
-  await sleep(100)
+  const v = await look(s, view), other = await s.join(id, "Ben", visitor()), waiting = s.tool("wait_for_changes", { mini: id, since_rev: 2, seconds: 20, agent_name: "Waiter" }, visitor())
+  await until("the agent waits", () => c.of("people").at(-1)?.people.some((p) => p.name === "Waiter"))
+  // This one does not hang up when it is told to
+  const deaf = await s.join(id, "Deaf", visitor()); (deaf.ws as any)._receiver.removeAllListeners("conclude")
   const { body } = await replace(anna, id, "edit"), next = body.edit
   assert.ok(isId(next) && next !== id && next.length > 22); assert.equal(body.view, view)
-  other.send(px(9, "k"), { t: "undo", entry: 1, undone: true })
+  other.send(px(9, "k"), { t: "undo", entry: 1, undone: true }); deaf.send(px(8, "k"), { t: "undo", entry: 1, undone: true })
   await until("both have to leave", () => c.closed && other.closed)
   assert.deepEqual(c.closed, { code: CLOSED.replaced, reason: REPLACED })
   assert.equal((await waiting).error, REPLACED)
@@ -232,7 +252,7 @@ test("only the owner replaces a link, and the old one stops everywhere at once",
   // The other link, on its own
   const again = (await replace(anna, next, "view")).body
   assert.equal(again.edit, next); assert.ok(isView(again.view) && again.view !== view)
-  await until("the viewer has to leave", () => v.closed); assert.equal(v.closed!.code, CLOSED.replaced)
+  await until("the viewer has to leave", () => v.closed); assert.deepEqual(v.closed, { code: CLOSED.replaced, reason: REPLACED })
   assert.notEqual((await fetch(`${s.url}/v/${view}`, { redirect: "manual" })).status, 200)
   assert.equal(d.closed, undefined); assert.deepEqual(d.of("links").at(-1), { t: "links", view: again.view })
   assert.ok(await look(s, again.view))
@@ -241,6 +261,38 @@ test("only the owner replaces a link, and the old one stops everywhere at once",
   for (const path of [`/m/${next}`, `/v/${again.view}`]) assert.equal((await fetch(s.url + path)).status, 410, path)
   assert.deepEqual((await readdir(s.data)).filter((f) => [id, next, view, again.view].some((l) => f.startsWith(l))), [])
 }))
+
+test("without its list of links, a mini stays shut instead of opening with a replaced one", async () => {
+  const dir = await tempDir(), real = console.error
+  console.error = () => {}
+  try {
+    for (const spoil of [(f: string) => writeFile(f, "{"), (f: string) => rm(f)]) {
+      const first = new Rooms(new Storage(dir, 1e9)), { id } = await first.create(STARTERS.knight!), { edit, view } = await first.replaceLink(id, "edit", id, () => true)
+      await assert.rejects(first.replaceLink(id, "edit", id, () => true), new RegExp(REPLACED), "the second of two at the same time")
+      const file = join(dir, id + ".links"), was = await readFile(file)
+      await spoil(file)
+      const rooms = new Rooms(new Storage(dir, 1e9))
+      for (const l of [id, edit, view!]) assert.equal(await rooms.enter(l).catch((e) => { assert.ok(e instanceof Refusal); return null }), null, l)
+      await writeFile(file, was)
+      assert.equal((await rooms.enter(edit))!.role, "edit"); assert.equal(await rooms.enter(id), null)
+    }
+    // One that could not be replaced leaves nothing behind
+    const storage = new Storage(dir, 1e9), rooms = new Rooms(storage), { id } = await rooms.create(STARTERS.knight!), before = (await readdir(dir)).sort(), write = storage.write
+    storage.write = async (name, make) => { if (name.endsWith(".links")) throw new Error("ENOSPC"); return write.call(storage, name, make) }
+    await assert.rejects(rooms.replaceLink(id, "edit", id, () => true), /could not be stored/)
+    assert.deepEqual((await readdir(dir)).sort(), before)
+  } finally { console.error = real; await rm(dir, { recursive: true, force: true }) }
+})
+
+test("a mini with damaged links does not hide what is known about the others", async () => {
+  const s = await startServer({ TRUST_PROXY: "1" })
+  try {
+    const good = await s.create(), bad = await s.create()
+    await writeFile(join(s.data, bad + ".links"), "{")
+    const r = await fetch(`${s.url}/api/minis?ids=${good},${bad}`)
+    assert.equal(r.status, 200); assert.ok(good in ((await r.json()) as object))
+  } finally { await s.stop() }
+})
 
 test("a crash at any moment while a link is replaced leaves exactly one that works", async () => {
   const dir = await tempDir(), real = console.error
@@ -255,7 +307,7 @@ test("a crash at any moment while a link is replaced leaves exactly one that wor
       const write = storage.write, remove = storage.remove, dead = () => { if (n++ >= step) off = true; if (off) throw new Error("off") }
       storage.write = async (...a) => { dead(); return write.apply(storage, a) }
       storage.remove = async (...a) => { dead(); return remove.apply(storage, a) }
-      const answer = await rooms.replaceLink(id, role, () => true).catch((e) => { assert.ok(e instanceof Refusal); return null })
+      const answer = await rooms.replaceLink(id, role, id, () => true).catch((e) => { assert.ok(e instanceof Refusal); return null })
       done = !off
       // Whatever is on the disk now, a new server starts with it.
       rooms = new Rooms(storage = new Storage(dir, 1e9))
@@ -305,5 +357,4 @@ test("new links cannot be guessed, and a code is read whole or not at all", () =
     for (const text of [link, ` ${link}\n`, `https://my-mini-abcdef.brave-owl-x7k2mq.example/m/${link}`, `http://localhost:8080/v/${link}?x#keep=abc`]) assert.equal(codeIn(text), link, text)
     for (const text of [link + "a", link.slice(0, -1), "x" + link + "-y", `my ${link}`, `https://example.com/${link}`, `https://example.com/m/${link}abc`]) assert.equal(codeIn(text), null, text)
   }
-  assert.ok(blank())
 })

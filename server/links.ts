@@ -3,6 +3,7 @@
 //
 // <name>.links says which links a mini has, and is the only thing that counts. <link>.link leads
 // from a link to the name; it is written first, so a crash in between leaves the old link working.
+// <name>.link says that the first link was replaced, so it never counts again should <name>.links get lost.
 import { randomInt } from "node:crypto"
 import { complain, Refusal } from "./limits.ts"
 import type { Storage } from "./storage.ts"
@@ -47,13 +48,13 @@ export class LinkBook {
   /** The links of a mini. One from before has only the link it was made with. */
   async of(id: string): Promise<Links> {
     const text = await this.#storage.read(id + ".links").catch(absent)
-    if (text === null) return { edit: id }
-    try {
+    if (text === null && !(await this.#storage.info(id + ".link"))) return { edit: id }
+    if (text !== null) try {
       const { edit, view } = JSON.parse(text)
       if (isId(edit) && (view === undefined || isView(view))) return { edit, view }
     } catch { /* the same as nonsense */ }
     // Guessing could bring a replaced link back.
-    complain(id + ".links", `${id}.links is damaged. The mini cannot be opened until it is restored from a backup.`)
+    complain(id + ".links", `${id}.links is damaged or missing. The mini cannot be opened until it is restored from a backup.`)
     throw new Refusal(500, "The links of this mini are damaged, so it cannot be opened. Ask the owner of this site for a backup.")
   }
 
@@ -76,17 +77,31 @@ export class LinkBook {
   }
   /** A backup made at the wrong moment may lack the way from a link to its mini. */
   async heal(id: string, links: Links) {
-    for (const l of [links.edit, links.view]) if (l && l !== id && !(await this.#storage.info(l + ".link"))) await this.#lead(l, id)
+    await this.#lead(id, links)
+    await this.#retire(id, links)
   }
-  #lead(link: string, id: string) { return this.#storage.write(link + ".link", () => id) }
+  async #lead(id: string, links: Links) {
+    for (const l of [links.edit, links.view]) if (l && l !== id && !(await this.#storage.info(l + ".link"))) await this.#storage.write(l + ".link", () => id)
+  }
+  /** Only once `.links` is there: from then on the mini does not open without it. */
+  async #retire(id: string, links: Links) {
+    if (links.edit !== id && !(await this.#storage.info(id + ".link"))) await this.#storage.write(id + ".link", () => "replaced")
+  }
 
   /** From the moment the second file is there, the new links count and the old ones do not. */
   async set(id: string, links: Links): Promise<Links> {
-    const before = await this.of(id)
-    await this.heal(id, links)
-    await this.#storage.write(id + ".links", () => JSON.stringify(links))
-    const old = [before.edit, before.view].filter((l) => l && l !== links.edit && l !== links.view)
-    await this.#storage.remove(...old.map((l) => l + ".link")).catch((e) => complain("old link", "Could not remove an old link. It opens nothing any more:", e))
+    const before = await this.of(id), only = (a: Links, b: Links) => [a.edit, a.view].filter((l) => l && l !== id && l !== b.edit && l !== b.view).map((l) => l + ".link")
+    try {
+      await this.#lead(id, links)
+      await this.#storage.write(id + ".links", () => JSON.stringify(links))
+    } catch (e) {
+      await this.#storage.remove(...only(links, before)).catch(() => {}) // it leads to a mini that does not know it
+      throw e
+    }
+    try {
+      await this.#storage.remove(...only(before, links))
+      await this.#retire(id, links)
+    } catch (e) { complain("old link", "Could not clean up after an old link. It opens nothing any more:", e) }
     return links
   }
 }

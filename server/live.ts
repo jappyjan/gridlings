@@ -31,6 +31,9 @@ function explain(req: IncomingMessage, socket: Duplex, head: Buffer, code: numbe
 }
 
 const FULL = "The server is full at the moment. Keep this page open, it tries again."
+const MANY = "Many people are looking at this mini. Keep this page open, it opens when someone leaves."
+/** Reading earlier versions goes on after handle() has returned, so it has a price in ms: several times what it takes. */
+const READING_MS = 3
 
 export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
   http.on("upgrade", async (req, socket, head) => {
@@ -51,13 +54,16 @@ export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
       const found = await lookups.find(who, async () => (id ? rooms.enter(id, who) : null))
       if (!found) return answer(socket, "404 Not Found")
       const { room, role } = found, looks = role === "view"
-      if (room.connections >= LIMITS.roomConnections || (looks && room.viewers >= LIMITS.roomViewers))
-        return explain(req, socket, head, CLOSED.roomFull, looks ? "Many people are looking at this mini. Keep this page open, it opens when someone leaves." : "This mini is full. Keep this page open, it joins when someone leaves.")
+      if (room.connections >= LIMITS.roomConnections)
+        return explain(req, socket, head, CLOSED.roomFull, looks ? MANY : "This mini is full. Keep this page open, it joins when someone leaves.")
+      const place = looks ? room.seats.take(who) : () => {}
+      if (typeof place === "string") return explain(req, socket, head, CLOSED.roomFull, place === "visitor" ? "This mini is open too often from your address. Close some of the tabs." : MANY)
+      socket.once("close", () => { if (!hold.inUse) place() })
       const seat = looks ? viewing.take(who) : () => {}
       if (typeof seat === "string") return explain(req, socket, head, CLOSED.serverFull, FULL)
       socket.once("close", () => { if (!hold.inUse) seat() })
       const link = { role, current: () => room.links[role] === id }
-      wss.handleUpgrade(req, socket, head, (ws) => { hold.inUse = true; join(ws, room, link, who, () => { slot(); seat() }) })
+      wss.handleUpgrade(req, socket, head, (ws) => { hold.inUse = true; join(ws, room, link, who, () => { slot(); place(); seat() }) })
     } catch (e) {
       if (!(e instanceof Refusal)) complain("upgrade", "Could not open a connection:", e)
       if (!(e instanceof Refusal)) answer(socket, "500 Internal Server Error")
@@ -129,7 +135,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
   if (looks) { room.viewers++; room.count() }
   const hear = (m: ToClient | ToViewer, data: Buffer) => {
     // It would not understand this one. Connected again, it gets the whole drawing.
-    if (old && m.t === "edit" && m.ops.some((o: Op) => o.t === "doc")) return drop(ws)
+    if (old && m.t === "edit" && m.ops.some((o: Op) => o.t === "look")) return drop(ws)
     sendTo(ws, data)
     if (m.t === "removed") ws.close(CLOSED.removed, m.reason)
   }
@@ -154,7 +160,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
       const sent = room.sent, start = performance.now()
       const later = handle(queue.shift()!)
       // It has to read a file first. What came after it waits.
-      if (later) { reading = true; void later.finally(() => { reading = false; plan(step) }) }
+      if (later) { computing.spend(who, READING_MS); reading = true; void later.finally(() => { reading = false; plan(step) }) }
       traffic.spend(who, room.sent - sent)
       computing.spend(who, performance.now() - start)
     }
@@ -211,7 +217,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     room.humans.set(ws, me)
     tell({
       t: "welcome", doc: room.doc, rev: room.rev, entries: room.entries, people: room.people, you: me, agent: pageAgent(key, "").id,
-      view: room.links.view, counts: room.counts, life: room.life, ...(room.unsaved && { unsaved: true }),
+      view: room.links.view, counts: room.countsNow(), life: room.life, ...(room.unsaved && { unsaved: true }),
     })
     room.announce()
   }
@@ -224,7 +230,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     if (shows || gone) return
     shows = true
     room.on("view", hear)
-    show({ t: "show", doc: room.doc, rev: room.rev, ...room.counts })
+    show({ t: "show", doc: room.doc, rev: room.rev, ...room.countsNow() })
   }
 
   const versions = () => tell({ t: "versions", list: room.snapshots.list.map(({ id, at, before }) => ({ id, at, before })) })

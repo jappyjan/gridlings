@@ -40,8 +40,12 @@ export type Op =
   | { t: "size"; w: number; h: number; ox: number; oy: number }
   | { t: "print"; patch: Partial<Print> }
   | { t: "name"; name: string }
-  /** The whole drawing at once. Only the server makes these, see setTo(). */
-  | { t: "doc"; doc: Doc }
+  /**
+   * Name, colours and print settings exactly as given, also with heights that no other edit could give. `drop`: the
+   * colours that go. Any others that are there stay, or undoing would take what was drawn since. Only the server makes
+   * these, see change() in server/rooms.ts; cleanOps() refuses them.
+   */
+  | { t: "look"; name: string; palette: Swatch[]; print: Print; drop: string[] }
 
 export const DEFAULT_PRINT: Print = {
   pixel: 1.6, core: 1.6, layer: 0.2, back: "double", gap: 0.1, stand: "base",
@@ -262,7 +266,13 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       const name = text(op.name, "Name") || "Untitled mini"
       return name === d.name ? { doc: d, inverse: [] } : { doc: { ...d, name }, inverse: [{ t: "name", name: d.name }] }
     }
-    case "doc": return { doc: op.doc, inverse: [{ t: "doc", doc: d }] }
+    case "look": {
+      const mine = new Set(op.palette.map((s) => s.key)), others = d.palette.filter((s) => !mine.has(s.key) && !op.drop.includes(s.key))
+      const palette = [...op.palette, ...others].slice(0, MAX_COLOURS), keys = new Set(palette.map((s) => s.key)), back: Px[] = []
+      const cells = [...d.cells].map((c, i) => { if (c === EMPTY || keys.has(c)) return c; back.push([i % d.w, (i / d.w) | 0, c, EMPTY]); return EMPTY }).join("")
+      const drop = palette.filter((s) => !swatchOf(d, s.key)).map((s) => s.key)
+      return { doc: { ...d, name: op.name, palette, print: op.print, cells }, inverse: [{ t: "look", name: d.name, palette: d.palette, print: d.print, drop }, ...(back.length ? [{ t: "px", cells: back } as Op] : [])] }
+    }
     default:
       return bad("Unknown edit.")
   }

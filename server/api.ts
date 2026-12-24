@@ -1,6 +1,5 @@
 // What the pages ask for: keeping minis, the gallery and the account. Everything here is
 // checked again on the server, whatever the page showed.
-import { randomBytes } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { fromFile, type Doc } from "../shared/doc.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
@@ -33,8 +32,8 @@ function mustBeSignedIn(ask: Ask): Account {
 const pay = (who: string, cost: number) => { if (!work.take(who, cost)) throw new Refusal(429, tooMany(who)) }
 /** The same answer whether it belongs to somebody else or does not exist. */
 const notYours = () => new Refusal(404, "There is no such mini in your gallery.")
-/** For names of people that the gallery shows in a history. Nobody can tell from them whose account it is. */
-const SALT = randomBytes(24).toString("hex")
+/** Who renames a mini in the gallery, which must not send the browser's secret. The same after a restart, and nobody can tell from it whose account it is. */
+const renamer = (me: Account) => ({ secret: `gallery-of-account-${me.id}` })
 
 /** The mini behind a link that may be used to change it. */
 async function toChange(rooms: Rooms, who: string, link: string): Promise<string | null> {
@@ -76,7 +75,10 @@ export async function handleApi(ask: Ask): Promise<boolean> {
         const a = await rooms.access(link), s = a && (await rooms.look(a.id))
         if (!s || "gone" in s) return s && { gone: goneText(s.gone) }
         return { life: a.role === "edit" ? accounts.life(a.id, s) : null }
-      } catch (e) { if (e instanceof Refusal && e.status === 410) return { gone: e.message }; throw e }
+      } catch (e) {
+        if (!(e instanceof Refusal)) throw e
+        return e.status === 410 ? { gone: e.message } : { life: null } // one that is damaged must not cost the others
+      }
     }
     let found: Awaited<ReturnType<typeof look>>[] = []
     // A page asks for all its recent minis at once. Old ones nobody remembers count as one wrong link, or a few visits would use up the limit.
@@ -109,7 +111,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     if (!id) throw new Refusal(404, "That mini does not exist.")
     const owns = () => accounts.owns(me, id)
     if (!owns()) throw new Refusal(403, "Only the owner of this mini can replace its links.")
-    const { edit, view } = await rooms.replaceLink(id, replace, owns)
+    const { edit, view } = await rooms.replaceLink(id, replace, link, owns)
     send(200, { edit, view })
     return true
   }
@@ -176,7 +178,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     const room = accounts.owns(me, mine) ? await rooms.get(mine, who) : null
     if (!room) throw notYours()
     // Like in the drawing itself: everyone there sees it, and it can be undone.
-    room.edit(room.named(humanPerson(whoIs({ secret: `${SALT}${me.id}` }, room.id), by?.name)), [{ t: "name", name }], "Renamed the mini")
+    room.edit(room.named(humanPerson(whoIs(renamer(me), room.id), by?.name)), [{ t: "name", name }], "Renamed the mini")
     send(200, { name: room.doc.name })
     return true
   }

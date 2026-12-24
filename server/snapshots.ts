@@ -17,16 +17,17 @@ export type Shot = { id: number; at: number; hash: string; bytes: number; before
 
 // ---- one drawing ----
 
-const PRINT = Object.keys(DEFAULT_PRINT) as (keyof Print)[]
+/** Print settings are stored with their names, so there can be other ones later. */
+const PRINT = (Object.keys(DEFAULT_PRINT) as (keyof Print)[]).sort()
 /** The same text for the same drawing, whatever order its fields are in. */
-const text = (d: Doc) => JSON.stringify([d.name, d.w, d.h, d.cells, d.palette.map((s) => [s.key, s.name, s.hex, s.height]), PRINT.map((k) => d.print[k])])
+const text = (d: Doc) => JSON.stringify([d.name, d.w, d.h, d.cells, d.palette.map((s) => [s.key, s.name, s.hex, s.height]), PRINT.filter((k) => d.print[k] != null).map((k) => [k, d.print[k]])])
 const hashOf = (text: string) => createHash("sha256").update(text).digest("base64url").slice(0, 16)
 export const sameDoc = (a: Doc, b: Doc) => a === b || text(a) === text(b)
 function parse(t: string): Doc {
   const [name, w, h, cells, palette, print] = JSON.parse(t)
   return {
     name, w, h, cells, palette: palette.map(([key, name, hex, height]: any[]): Swatch => ({ key, name, hex, height })),
-    print: Object.fromEntries(PRINT.map((k, i) => [k, print[i]]).filter(([, v]) => v !== null)) as Print,
+    print: Object.fromEntries(print) as Print,
   }
 }
 
@@ -34,7 +35,8 @@ function parse(t: string): Doc {
 
 /** The first of every period of so many ms */
 const firsts = (shots: Shot[], ms: number) => [...new Map(shots.toReversed().map((s) => [Math.floor(s.at / ms), s])).values()].reverse()
-const headOf = (shots: Shot[]) => Buffer.from(JSON.stringify({ version: 1, shots }) + "\n")
+const VERSION = 1
+const headOf = (shots: Shot[]) => Buffer.from(JSON.stringify({ version: VERSION, shots }) + "\n")
 export const sizeOf = (shots: Shot[]) => headOf(shots).length + shots.reduce((n, s) => n + s.bytes, 0)
 
 /** Everything of the last 24 hours, then one per day, then one per 30 days. What is too much in one group may still stay in the next. */
@@ -60,9 +62,9 @@ class Damaged extends Error {}
 /** The list at the start of the file, and where the drawings begin */
 function readHead(start: Buffer, size: number): { shots: Shot[]; from: number } {
   const end = start.indexOf(10)
-  let shots: Shot[] | undefined
-  try { ({ shots } = JSON.parse(start.toString("utf8", 0, Math.max(0, end)))) } catch { /* damaged */ }
-  const fine = Array.isArray(shots) && shots.every((s) => s && [s.id, s.at, s.bytes].every(Number.isSafeInteger) && s.bytes >= 0 && typeof s.hash === "string")
+  let shots: Shot[] | undefined, version: unknown
+  try { ({ shots, version } = JSON.parse(start.toString("utf8", 0, Math.max(0, end)))) } catch { /* damaged */ }
+  const fine = version === VERSION && Array.isArray(shots) && shots.every((s) => s && [s.id, s.at, s.bytes].every(Number.isSafeInteger) && s.bytes >= 0 && typeof s.hash === "string")
   if (!fine || end + 1 + shots!.reduce((n, s) => n + s.bytes, 0) !== size) throw new Damaged("the list does not match the file")
   return { shots: shots!, from: end + 1 }
 }
@@ -110,12 +112,13 @@ export class Snapshots {
 
   /** Before every change: keeps the drawing as it is, if the last time was long enough ago. */
   beforeChange(doc: Doc, now = Date.now()) {
-    const auto = this.#shots.findLast((s) => !s.before)
-    // Copies made by restoring do not count, or restoring now and then would prevent all others. A clock set back must not, either.
-    if (auto && now - auto.at < EVERY_MS && now >= auto.at) return
+    // Copies made by restoring do not count, or restoring now and then would prevent all others. After the clock was set
+    // back, the newest may be in the future: that must neither prevent others nor let every change make one.
+    if (this.#shots.some((s) => !s.before && Math.abs(now - s.at) < EVERY_MS)) return
     if (now - this.#skippedAt < MINUTE && now >= this.#skippedAt) return
-    const t = text(doc), hash = hashOf(t)
-    if (this.#shots.at(-1)?.hash !== hash) this.#add(t, hash, now)
+    const t = text(doc), hash = hashOf(t), last = this.#shots.at(-1)
+    // A copy made by restoring goes after ten more of them, so it does not count as this one.
+    if (last?.hash !== hash || last.before) this.#add(t, hash, now)
   }
   /** Before going back to an earlier one, so that this can be taken back, too. */
   beforeRestore(doc: Doc, now = Date.now()) {

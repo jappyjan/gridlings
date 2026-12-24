@@ -10,19 +10,31 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
   const frame = el("div", { className: "frame" }), title = el("h3", { "aria-live": "polite" })
   const restore = el("button", { type: "button", className: "primary", onclick: async () => {
     const v = chosen
-    if (!v || !(await confirm("Restore this version?", "Restore this version", el("p", {}, `The drawing goes back to how it was ${since(v.at)}, for everyone.`), el("p", {}, "The present drawing is kept as an earlier version, and you can undo this under “Changes”.")))) return
+    if (!v) return
+    if (!live.online) return offline()
+    if (!(await confirm("Restore this version?", "Restore this version", el("p", {}, `The drawing goes back to how it was ${since(v.at)}, for everyone.`), el("p", {}, "The present drawing is kept as an earlier version, and you can undo this under “Changes”.")))) return
     dialog.close()
     if (!live.online) return toast("You are offline. Restore it once you are reconnected.")
+    restoring = v
     live.restore(v.id)
   } }, "Restore this version")
   const large = el("section", { className: "chosen", hidden: true, "aria-label": "The chosen version" }, frame, title, restore)
   const dialog = el("dialog", { closedby: "any", className: "versions", "aria-labelledby": "versions-title" },
     el("h2", { id: "versions-title", tabIndex: -1, autofocus: true }, "Earlier versions"),
-    el("p", {}, "Kept by themselves while people draw, at most every 15 minutes. The older they are, the fewer stay. Only you see what you select here."),
+    el("p", {}, "Saved automatically while people draw, at most every 15 minutes. The older they are, the fewer stay. Only you see what you select here."),
     status, el("div", { className: "both" }, list, large),
     el("form", { method: "dialog" }, el("button", { className: "secondary" }, "Close")))
 
   let chosen: Version | null = null
+  /** Asked for by this page, without an answer so far */
+  let restoring: Version | null = null
+  live.on("entries", () => {
+    const last = live.entries.at(-1)
+    if (!restoring || last?.restored !== restoring.at || last.by.id !== live.you.id) return
+    restoring = null
+    toast("Restored. You can undo it under “Changes”.")
+  })
+  live.on("refused", () => (restoring = null))
   const docs = new Map<number, Doc | null>(), tiles = new Map<number, HTMLButtonElement>()
   // Pictures are asked for when they come into sight, some at a time.
   let wanted: number[] = [], asking = 0
@@ -77,7 +89,7 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
   // What was asked for while the connection dropped is never answered, so it is asked for again.
   let cut = false
   const load = () => { status.textContent = "Loading…"; live.askVersions() }
-  const offline = () => { cut = true; status.textContent = `You are offline. ${tiles.size ? "Missing pictures" : "The versions"} appear once you are reconnected.` }
+  const offline = () => { cut = true; status.textContent = `You are offline. ${!tiles.size ? "The versions appear" : [...tiles.keys()].every((id) => docs.has(id)) ? "You can restore a version" : "Missing pictures appear"} once you are reconnected.` }
   live.on("status", () => {
     if (!dialog.open || live.online !== cut) return
     if (!live.online) return offline()

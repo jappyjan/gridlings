@@ -9,7 +9,7 @@ import { gone } from "./accounts.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { check, inputSchema, links, runTool, state, staying, TOOLS, type Workspace } from "../shared/tools.ts"
 import type { Heavy } from "./heavy.ts"
-import { complain, creations, LIMITS, lookups, mayUseName, tooMany, tooManyMinis, traffic, waiting, work } from "./limits.ts"
+import { complain, creations, LIMITS, lookups, mayUseName, tooMany, tooManyMinis, traffic, waiting, watching, work } from "./limits.ts"
 import { codeIn, replaced, viewOnly, type Role } from "./links.ts"
 import { agentPerson, tooManyNames, type Room, type Rooms } from "./rooms.ts"
 
@@ -85,8 +85,10 @@ function workspace({ heavy, who, origin }: Asker, room: Room, role: Role, name: 
       const release = waiting.take(who)
       if (release === "visitor") throw new BadEdit(`Your address (${who}) is already waiting for changes ${LIMITS.visitorWaiting} times. Finish one of those first.`)
       if (release === "total") throw new BadEdit("Too many agents are waiting at the moment. Try again in a minute, or call get_mini instead.")
+      const seat = draws ? () => {} : watching.take(who)
+      if (typeof seat === "string") { release(); throw new BadEdit("Too many agents are waiting at the moment. Try again in a minute, or call get_mini instead.") }
       return new Promise((done, fail) => {
-        const stop = (r: boolean) => { release(); clearTimeout(timer); clearTimeout(quiet); room.off("message", heard); room.off("view", heard); room.off("replaced", moved); signal?.removeEventListener("abort", left); if (room.gone) fail(gone(room.gone)); else if (room.links[role] !== mine) fail(replaced()); else done(r) }
+        const stop = (r: boolean) => { release(); seat(); clearTimeout(timer); clearTimeout(quiet); room.off("message", heard); room.off("view", heard); room.off("replaced", moved); signal?.removeEventListener("abort", left); if (room.gone) fail(gone(room.gone)); else if (room.links[role] !== mine) fail(replaced()); else done(r) }
         const heard = (m: ToClient | ToViewer) => { if (m.t === "removed") stop(false); else if ((m.t === "change" || (m.t === "edit" && m.by.id !== me?.id)) && m.ops.length) settle() }
         const moved = () => { if (room.links[role] !== mine) stop(false) }
         // Let a brush stroke finish instead of answering on its first pixel.

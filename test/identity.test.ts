@@ -3,6 +3,9 @@ import assert from "node:assert/strict"
 import { readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { STARTERS } from "../shared/starters.ts"
+import { person, Rooms } from "../server/rooms.ts"
+import { Storage } from "../server/storage.ts"
 import { secretOf, sharedServer, sleep, startServer, tempDir, until, visitor, type Client, type TestServer } from "./harness.ts"
 
 const s = sharedServer()
@@ -67,6 +70,24 @@ test("the same person in several tabs, after a reconnect and after a restart", a
     const said = JSON.stringify([a.heard, c.heard, first.log, second.log]) + files.join()
     assert.ok(said.includes(id)); assert.ok(!said.includes(secretOf("Anna")))
   } finally { await second?.stop(); await first.stop(); await rm(data, { recursive: true, force: true }) }
+})
+
+test("an edit sent again is known however many others drew meanwhile", async () => {
+  const dir = await tempDir()
+  try {
+    const room = await new Rooms(new Storage(dir, 1e9)).create(STARTERS.knight!), anna = person("human:a", "Anna", "human"), grow = [{ t: "size", w: room.doc.w + 1, h: room.doc.h, ox: 1, oy: 0 }]
+    assert.ok(room.edit(anna, grow, "Size", { mid: "m" }))
+    for (let i = 0; i < 69; i++) for (let k = 0; k < 80; k++) room.edit(person(`human:${i}`, `P${i}`, "human"), [{ t: "name", name: `${i} ${k}` }], "Name", { mid: `m${k}` })
+    assert.equal(room.edit(anna, grow, "Size", { mid: "m" }), null)
+    await room.saveIfChanged(); room.close()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test("letters that nobody can see do not make a name another one", async () => {
+  const mini = await s.create(), a = await s.join(mini)
+  for (const [i, name] of ["Anna\u200b", "An\u200dna", "\u2060Anna", "Anna\u3164", "\uff21nna"].entries()) assert.match(me(await hello(s, mini, { name, secret: secretOf("e" + i) })).name, /\(\d\)$/, JSON.stringify(name))
+  assert.match(me(await hello(s, mini, { name: "\u200b", secret: secretOf("nobody") })).name, /^Guest/)
+  assert.equal(me(a).name, "Anna")
 })
 
 test("people of the same name are shown apart, and undoing for others names who did it", async () => {

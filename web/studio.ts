@@ -3,7 +3,7 @@ import type { Entry } from "../shared/protocol.ts"
 import { resize } from "../shared/tools.ts"
 import { el, icon, recent } from "./dom.ts"
 import { newStroke, type Live } from "./live.ts"
-import { connect, downloadButton, downloadMenu, placeMenus, printBox, tellOnce, toaster } from "./parts.ts"
+import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, tellOnce, toaster, whereText } from "./parts.ts"
 import { shareDialog } from "./share.ts"
 import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
@@ -34,10 +34,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   stage.key = live.doc.palette[0]?.key ?? EMPTY
   const where = el("p", { id: "where", className: "where", "aria-live": "polite" })
   let at: Parameters<typeof stage.onHover>[0] = null
-  const showWhere = () => {
-    const k = at && live.doc.cells[at[1] * live.doc.w + at[0]]
-    tellOnce(where, at ? `Column ${at[0] + 1}, row ${at[1] + 1}: ${swatchOf(live.doc, k!)?.name ?? "empty"}` : "")
-  }
+  const showWhere = () => tellOnce(where, whereText(live.doc, at))
   stage.onHover = (p) => { at = p; showWhere() }
 
   const toolButtons = new Map<ToolName, HTMLButtonElement>()
@@ -156,9 +153,9 @@ export async function openStudio(app: HTMLElement, id: string) {
     field("Plate thickness", number("core", 0.4, 6, 0.2, () => live.doc.print.core, (v) => setPrint({ core: v }, "Changed the plate")), "mm"),
     field("Layer height", number("layer", 0.08, 0.32, 0.04, () => live.doc.print.layer, (v) => setPrint({ layer: v }, "Changed the layer height")), "mm"),
     field("Fit gap", number("gap", 0, 0.5, 0.05, () => live.doc.print.gap, (v) => setPrint({ gap: v }, "Changed the fit")), "mm"),
-    field("Back side", choice("back", [["double", "Relief, two halves"], ["picture", "Flat drawing"], ["plain", "One colour"]], () => live.doc.print.back, (v) => setPrint({ back: v as Print["back"] }, "Changed the back"))),
-    field("Base", choice("stand", [["none", "No base"], ["25.6", "1 inch grid"], ["51.2", "2 inch grid"], ["32", "32 mm round"], ["40", "40 mm round"]],
-      () => { const p = live.doc.print; return p.stand === "none" ? "none" : ["25.6", "51.2", "32", "40"].includes(String(p.baseDiameter)) ? String(p.baseDiameter) : "25.6" },
+    field("Back side", choice("back", BACKS, () => live.doc.print.back, (v) => setPrint({ back: v as Print["back"] }, "Changed the back"))),
+    field("Base", choice("stand", [["none", "No base"], ...BASES],
+      () => { const p = live.doc.print; return p.stand === "none" ? "none" : BASES.some(([k]) => k === String(p.baseDiameter)) ? String(p.baseDiameter) : "25.6" },
       (v) => setPrint(v === "none" ? { stand: "none" } : { stand: "base", baseDiameter: Number(v) }, "Changed the base"))),
     field("Plate colour", colourChoice("coreHex", "Darkest in use")),
     field("Base colour", colourChoice("baseHex", "Same as plate")),
@@ -193,7 +190,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   const historyBox = el("div", { id: "history", popover: "auto", className: "history-box" },
     el("div", { className: "history-head" }, el("h2", {}, "Changes"), el("button", { type: "button", className: "secondary", onclick: () => { historyBox.hidePopover?.(); versions.open() } }, "Earlier versions")), history)
   const offline = el("p", { className: "offline", role: "status" })
-  const foot = el("div", { className: "foot" }, where, offline, el("button", { type: "button", className: "log", popovertarget: "history" }, lastChange))
+  const foot = el("div", { className: "foot" }, where, offline, el("button", { type: "button", className: "log", popovertarget: "history" }, el("strong", {}, "Changes"), lastChange))
   const what = (e: Entry) => (e.restored ? `restored the version from ${since(e.restored).replace(/^on /, "")}` : e.label)
   const showHistory = () => {
     const last = live.entries.at(-1)
@@ -260,7 +257,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   live.on("life", showLock)
   show(); showHistory(); showPeople(); showWatching(); showStatus(); showLock()
   recent.add(id, live.doc.name)
-  addEventListener("pagehide", () => { if (!live.moving) recent.add(id, live.doc.name) })
+  addEventListener("pagehide", () => { if (!live.moving && !live.removed) recent.add(id, live.doc.name) })
 
   addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement

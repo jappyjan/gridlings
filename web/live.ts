@@ -46,7 +46,7 @@ export class Live {
   life: Life | null = null
   /** Why this link opens nothing any more, in words for the person. This page then stops trying. */
   removed = ""
-  /** The mini is still there, but the owner gave it another link. */
+  /** Only this link opens nothing any more. The mini may still be there under another one. */
   replaced = false
   /** This page is replacing its own link and goes to the new one by itself. */
   moving = false
@@ -81,7 +81,7 @@ export class Live {
   connect(): Promise<void> {
     // A connection without a network stays silent for minutes before the browser gives it up.
     addEventListener("offline", () => { if (this.#ws && !this.removed) this.#lost(this.#ws) })
-    addEventListener("online", () => { if (!this.online && !this.removed) { this.#retry = 500; this.#open() } })
+    addEventListener("online", () => { if (!this.online && !this.removed) { this.#retry = 500; this.#failures = 1; this.#open() } }) // ask at once why, should it not work
     return new Promise((ready) => { this.#ready = ready; this.#open() })
   }
   #open() {
@@ -118,7 +118,9 @@ export class Live {
   }
   async #ask() {
     const r = await fetch(`/api/minis/${this.#id}`).catch(() => null), answer = r && !r.ok ? await r.json().catch(() => null) : null
-    if (answer?.gone) this.#end(answer.error)
+    if (!answer?.gone || this.online || this.removed) return
+    // 410: the mini was removed. Otherwise nobody can tell from here what became of it.
+    if (r!.status !== 410) { this.replaced = true; this.#end("This link opens no mini any more. Maybe the owner replaced it.") } else this.#end(answer.error)
   }
   #end(reason: string) {
     if (this.removed) return
@@ -154,7 +156,7 @@ export class Live {
       this.counts = m
       this.#arrived()
       this.#rebuild()
-      this.#emit("counts"); this.#emit("status")
+      this.#emit("entries"); this.#emit("counts"); this.#emit("status")
       this.#ready?.()
     } else if (m.t === "change") {
       this.#server = applyAll(this.#server, m.ops).doc
