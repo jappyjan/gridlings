@@ -19,7 +19,12 @@ test("7: downloads that are broken off leave no files open", async (t) => {
     c.once("data", () => { c.destroy(); done() })
     c.on("error", () => done())
   })))
-  await until("the files are closed", async () => (await s.openFiles()) <= before + 3)
+  // And whoever leaves before the answer has even begun
+  await Promise.all(Array.from({ length: 60 }, () => new Promise<void>((done) => {
+    const c = connect(Number(new URL(s.url).port), "127.0.0.1", () => c.write("GET / HTTP/1.1\r\nhost: x\r\n\r\n", () => { c.resetAndDestroy(); done() }))
+    c.on("error", () => done())
+  })))
+  await until("the files are closed", async () => (await s.openFiles()) <= before)
 })
 
 test("8: wrong links share one limit on every way in, right ones do not count", async () => {

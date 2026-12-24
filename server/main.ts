@@ -54,6 +54,8 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
   const file = await open(name).catch(() => null)
   if (!file) return false
   if (!(await file.stat().catch(() => null))?.isFile()) { await file.close(); return false }
+  // Whoever has left meanwhile gets nothing, and pipeline() would not close the file.
+  if (res.destroyed) { await file.close(); return true }
   res.writeHead(status, {
     "content-type": TYPES[extname(name)] ?? "application/octet-stream",
     "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
