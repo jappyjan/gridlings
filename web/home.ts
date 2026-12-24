@@ -1,9 +1,11 @@
+import "@fontsource-variable/archivo/wdth.css" // the wide headlines, only needed here
 import { STARTERS } from "../shared/starters.ts"
-import { fromFile, LARGEST_FILE } from "../shared/doc.ts"
+import { fromFile, LARGEST_FILE, type Doc } from "../shared/doc.ts"
+import { report } from "../shared/solid.ts"
 import { el, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
-import { portraits } from "./preview.ts"
 import { ask, cameBack, foot, goTo, intent, sayNow, signInLink, site, when, type Started } from "./site.ts"
+import { together } from "./together.ts"
 
 async function start(button: HTMLButtonElement, status: HTMLElement, path: string, body: () => Promise<unknown>) {
   button.ariaDisabled = "true"
@@ -13,8 +15,6 @@ async function start(button: HTMLButtonElement, status: HTMLElement, path: strin
     status.textContent = (e as Error).message
   }
   button.ariaDisabled = null
-  // On a phone the button may be far below it.
-  status.scrollIntoView({ block: "nearest" })
 }
 
 async function readFile(file: File): Promise<string> {
@@ -36,48 +36,119 @@ function fate(s: { life: Life | null } | { gone: string } | null | undefined): {
   return { text: s.life.until > Date.now() ? `will be removed ${when(s.life.until)}` : "will be removed soon" }
 }
 
+/** The drawing itself, without 3D: at once, and for good where there is no WebGL. */
+function flat(c: CanvasRenderingContext2D, d: Doc, x0: number, y0: number, cell: number) {
+  const hex = Object.fromEntries(d.palette.map((s) => [s.key, s.hex]))
+  for (let i = 0; i < d.cells.length; i++) {
+    const colour = hex[d.cells[i]!], x = i % d.w, y = Math.floor(i / d.w)
+    if (!colour) continue
+    // From edge to edge of whole pixels of the screen, or hairlines show between the colours.
+    const l = Math.round(x0 + x * cell), t = Math.round(y0 + y * cell)
+    c.fillStyle = colour
+    c.fillRect(l, t, Math.round(x0 + (x + 1) * cell) - l, Math.round(y0 + (y + 1) * cell) - t)
+  }
+}
+function picture(d: Doc): string {
+  const canvas = el("canvas", { width: 440, height: 440 }), cell = 13
+  flat(canvas.getContext("2d")!, d, (440 - d.w * cell) / 2, (440 - d.h * cell) / 2, cell)
+  return canvas.toDataURL()
+}
+
+/** Where the film shows the drawing first, as parts of the room it has. Measured: see film() in film.ts. */
+const FLAT = { cell: 0.0317, down: -0.029 }
+/** Text that scrolls past a mini, which is made meanwhile */
+function film(d: Doc, steps: HTMLElement[]) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)"), wide = matchMedia("(min-width: 861px)")
+  const drawing = el("canvas", {}), solid = el("canvas", { className: "solid" })
+  const scene = el("div", { className: "scene3d", role: "img", "aria-label": `The ${d.name.toLowerCase()} on its way from a drawing to a finished figure` }, drawing, solid)
+  const left = () => (wide.matches ? scene.clientWidth * 0.46 : 0)
+  const at = () => {
+    const middle = innerHeight * (wide.matches ? 0.5 : 0.72), y = steps.map((s) => { const b = s.getBoundingClientRect(); return b.top + b.height / 2 - middle })
+    const next = y.findIndex((v) => v > 0)
+    if (next < 1) return next ? steps.length - 1 : 0
+    const part = -y[next - 1]! / (y[next]! - y[next - 1]!), p = Math.min(1, Math.max(0, (part - 0.1) / 0.8)) // rests at every step
+    return next - 1 + (still.matches ? Math.round(part) : p * p * p * (p * (p * 6 - 15) + 10))
+  }
+  new ResizeObserver(() => {
+    const { clientWidth: w, clientHeight: h } = scene, r = Math.min(devicePixelRatio, 2), c = drawing.getContext("2d")!, room = Math.min(w - left(), h)
+    drawing.width = w * r
+    drawing.height = h * r
+    c.scale(r, r)
+    // As large and in the same place as the film starts
+    const cell = room * FLAT.cell
+    flat(c, d, left() + (w - left() - d.w * cell) / 2, h / 2 - d.h * cell / 2 + room * FLAT.down, cell)
+  }).observe(scene)
+  return { scene, at, left, solid, still: () => still.matches }
+}
 export function openHome(app: HTMLElement) {
   // Whoever took too long at GitHub comes back here instead of to the mini they want to keep.
   const how = new URLSearchParams(location.search).get("signin"), wanted = intent.take()
   if (wanted && how && how !== "ok") return location.replace(`/m/${wanted}?signin=${how}`)
-  document.body.className = "home"
+  document.body.className = "start"
   const names = Object.keys(STARTERS).filter((k) => k !== "empty")
   const status = el("p", { role: "status", className: "status" })
   if (location.search === "?missing") status.textContent = "That mini does not exist. Check the link, or start a new one here."
   sayNow(status, cameBack())
   const create = (b: HTMLButtonElement, k: string) => start(b, status, "/api/minis", async () => ({ start: k }))
+  const starting = (k: string, className: string, ...kids: (Node | string)[]) => { const b: HTMLButtonElement = el("button", { type: "button", className, onclick: () => create(b, k) }, ...kids); return b }
   const cards = names.map((k) => {
     const d = STARTERS[k]!
-    const img = el("img", { alt: "", width: 440, height: 440 })
-    const b: HTMLButtonElement = el("button", { type: "button", className: "starter", onclick: () => create(b, k) },
-      img, el("span", { className: "starter-name" }, d.name),
-      el("span", { className: "starter-size" }, `${d.w} × ${d.h} px, ${new Set(d.palette.map((s) => s.hex)).size} filaments`))
-    return { b, img }
+    const img = el("img", { alt: "", width: 440, height: 440, src: picture(d) })
+    return { b: starting(k, "starter", img, d.name), img }
   })
-  const blank: HTMLButtonElement = el("button", { type: "button", className: "primary", onclick: () => create(blank, "empty") }, "Start with an empty canvas")
   const chooser = el("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => {
     const file = chooser.files?.[0]
     chooser.value = "" // so the same file can be chosen again
     if (file) void start(open, status, "/api/minis/from-file", () => readFile(file))
   } })
-  const open: HTMLButtonElement = el("button", { type: "button", className: "secondary", onclick: () => chooser.click() }, "Open a file")
+  const open: HTMLButtonElement = el("button", { type: "button", className: "link", onclick: () => chooser.click() }, "Open a file")
   const past = recent.list().map((r) => ({ ...r, fate: el("span", { className: "fate" }) }))
   const account = el("nav", { className: "account", "aria-label": "Account" })
   const keeping = el("p", { className: "keeping" })
 
+  const d = STARTERS.axolotl!, facts = report(d)
+  const both = () => el("div", { className: "tools-row" }, starting("empty", "primary", "Start drawing"), starting("axolotl", "secondary", "Change this axolotl"))
+  const steps = [
+    el("div", { className: "step" }, el("h1", {}, "Draw it in pixels.", el("br"), " Print it in colour."),
+      el("p", {}, "Gridlings turns pixel art into small figures for your 3D printer. Scroll to see how this axolotl is made."), both()),
+    el("div", { className: "step" }, el("h2", {}, "Every colour gets its own height"),
+      el("p", {}, "That is all it takes to turn a flat drawing into a relief. Set each height yourself, or leave it as it is."),
+      el("ul", { className: "heights" }, ...d.palette.map((s) => {
+        const li = el("li", {}, el("span", {}, s.name), el("i", {}), el("b", {}, `${s.height} mm`))
+        li.style.setProperty("--c", s.hex)
+        li.style.setProperty("--h", String(s.height))
+        return li
+      })),
+      el("p", { className: "small" }, "The picture shows them three times as high as they are printed.")),
+    el("div", { className: "step" }, el("h2", {}, "It prints lying down, without supports"),
+      el("p", {}, "Download one 3MF and open it in Bambu Studio or OrcaSlicer. The colours are already set."),
+      el("dl", { className: "numbers" }, ...([["Layers", facts.layers], ["Filaments", facts.filaments.length], ["Weight", `${Math.round(facts.grams)} g`], ["Filament changes, at least", facts.filament_changes]] as const)
+        .map(([what, n]) => el("div", {}, el("dt", {}, what), el("dd", {}, String(n)))))),
+    el("div", { className: "step long" }, el("h2", {}, "The halves snap together"),
+      el("p", {}, "Printed spring clips hold the front and the back. Two spring fingers in the base grip the feet. No glue.")),
+    el("div", { className: "step" }, el("h2", {}, `${Math.round(facts.size_mm[1])} millimetres of axolotl`),
+      el("p", {}, "Coloured on both sides, standing on its own base. Now draw yours."), both()),
+  ]
+  const { scene, at, left, solid, still } = film(d, steps)
+
   app.replaceChildren(
-    el("header", { className: "home-head" },
-      el("div", { className: "top" }, el("p", { className: "wordmark" }, "Gridlings"), account),
-      el("h1", {}, "Draw it in pixels. Print it in colour."),
-      el("p", { className: "lead" }, "Every colour becomes its own height, so a flat drawing turns into a small relief figure that prints lying down, without supports, and plugs into a base. Draw alone, with friends, or with an AI agent on the same canvas."),
-      el("div", { className: "tools-row" }, blank, open, chooser), status, keeping),
+    el("header", { className: "top" }, el("p", { className: "wordmark" }, "Gridlings"),
+      el("div", { className: "ways-in" }, past.length > 0 && el("a", { href: "#past" }, "Recent minis"), open, chooser, account)),
+    el("section", { className: "film" }, scene, el("div", { className: "steps-text" }, ...steps)),
+    el("section", { className: "with" },
+      el("div", {}, el("h2", {}, "Draw with friends, or with an AI agent"),
+        el("p", {}, "Send the link. Everyone draws on the same canvas at the same time, and you see who is where."),
+        el("p", {}, "Agents join over MCP. For Claude Code:"),
+        el("code", { tabIndex: 0 }, `claude mcp add --transport http gridlings ${location.origin}/mcp`)),
+      together()),
     el("section", { className: "shelf", "aria-labelledby": "shelf-title" },
       el("h2", { id: "shelf-title" }, "Or start from one of these"),
-      el("div", { className: "starters" }, ...cards.map((c) => c.b))),
-    ...(past.length ? [el("section", { className: "past", "aria-labelledby": "past-title" },
+      el("div", { className: "starters" }, ...cards.map((c) => c.b), starting("empty", "starter blank", el("span", { className: "sheet" }), "Start with an empty canvas"))),
+    ...(past.length ? [el("section", { className: "past", id: "past", "aria-labelledby": "past-title" },
       el("h2", { id: "past-title" }, "Your recent minis"),
       el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: `/m/${r.id}` }, r.name), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
-    foot(),
+    el("div", { className: "end" }, keeping, foot()),
+    el("div", { className: "notice" }, status, el("button", { type: "button", className: "link", onclick: () => (status.textContent = "") }, "Close")),
   )
   void showKeeping()
   async function showKeeping() {
@@ -95,8 +166,19 @@ export function openHome(app: HTMLElement) {
       r.fate.closest("li")!.classList.toggle("gone", !!f.gone)
     }
   }
-  requestAnimationFrame(() => {
-    try { portraits(names.map((k) => STARTERS[k]!), 440, 440).forEach((src, i) => (cards[i]!.img.src = src)) }
-    catch { for (const c of cards) c.img.remove() } // no WebGL: the names still work
-  })
+
+  // Three.js is by far the largest part of this page, and nobody needs it before they scroll.
+  let asked = false
+  const more = () => {
+    if (asked || !scrollY) return
+    asked = true
+    removeEventListener("scroll", more)
+    void Promise.all([import("./film.ts"), import("./preview.ts")]).then(([film, preview]) => {
+      film.play(d, solid, at, left, still)
+      scene.classList.add("on")
+      setTimeout(() => preview.portraits(names.map((k) => STARTERS[k]!), 440, 440).forEach((src, i) => (cards[i]!.img.src = src)), 300)
+    }).catch(() => {}) // no WebGL or no connection: the drawings stay
+  }
+  addEventListener("scroll", more, { passive: true })
+  more()
 }
