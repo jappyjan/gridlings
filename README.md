@@ -90,7 +90,7 @@ and the log says at the start which one it is.
 - **In a gallery:** everybody with the link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
   An account holds 20 minis. The owner can rename, save and delete them there, and delete the account.
 - **After any start, nothing is removed for one hour.**
-- A mini about which nothing is known, for example because the database did not work when it was made, stays.
+- A mini made while the database does not work gets its 24 hours once it works again. If the server is restarted before that, nothing is known about the mini, and it stays.
 
 Of a person, the server stores a random account ID, the number of the GitHub account, when it was created,
 its plan and its sign-ins. No name, email address or GitHub token.

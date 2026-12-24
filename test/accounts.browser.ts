@@ -12,7 +12,7 @@ import { startServer } from "./harness.ts"
 const DAY = 86_400_000, github = await startGitHub(), env = (url: string) => settings(github, url.replace("127.0.0.1", "localhost"))
 let s = await startServer(env)
 const port = Number(new URL(s.url).port), site = s.url.replace("127.0.0.1", "localhost")
-const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] })
+const browser = await chromium.launch({ args: ["--enable-features=WebMCP,WebMCPTesting", "--enable-experimental-web-platform-features", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] })
 const step = (t: string) => console.log("✔", t), errors: string[] = []
 const shot = async (p: Page, name: string, fullPage = false) => { if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, name + ".png"), fullPage }) }
 const context = async (width = 1280, height = 860) => browser.newContext({ viewport: { width, height }, acceptDownloads: true })
@@ -159,12 +159,18 @@ try {
   await cleo.locator(".board").waitFor()
   await cleo.context().setOffline(true)
   await says(cleo, ".offline", /Offline\. Keep drawing/)
+  const agent = (tool: string, args: object) => cleo.evaluate(async ([n, a]) => {
+    const c = (document as any).modelContext, r = await c.executeTool((await c.getTools()).find((x: any) => x.name === n), a)
+    return typeof r === "string" ? JSON.parse(r) : r
+  }, [tool, args] as const)
+  const waiting = agent("wait_for_changes", { since_rev: 1000, seconds: 50 })
   await anna.getByRole("button", { name: "Delete Goblin" }).click()
   await anna.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
   await says(anna, ".status", /Goblin was deleted/)
   await cleo.context().setOffline(false)
   await cleo.getByRole("heading", { name: "This mini is gone" }).waitFor({ timeout: 15_000 })
-  step("a page that was offline finds out too")
+  assert.match((await waiting).error, /deleted by its owner/); assert.match((await agent("set_mini", { name: "x" })).error, /deleted by its owner/)
+  step("a page that was offline finds out too, and so does an agent waiting in it")
 
   // A keep link from an agent
   const made = await s.tool("create_mini", { name: "Agent's ghost", start_from: "knight" })
@@ -224,12 +230,15 @@ try {
   step("deleting the account names what goes with it")
 
   // The database is broken: drawing goes on
+  await anna.goto(site); await anna.getByRole("link", { name: "Sign in with GitHub" }).click(); await anna.getByRole("link", { name: "Continue as user 101" }).click(); await says(anna, ".keeping", /straight into your gallery/)
   await s.end()
   const { writeFile, rm } = await import("node:fs/promises")
   await writeFile(join(s.data, "gridlings.db"), "nonsense".repeat(1000))
   for (const x of ["-wal", "-shm"]) await rm(join(s.data, "gridlings.db" + x), { force: true })
   s = await startServer(env, { data: s.data, port })
   await anna.goto(site + "/gallery"); await says(anna, "main", /temporarily unavailable/); await shot(anna, "20-accounts-down")
+  await anna.goto(site); await anna.getByRole("button", { name: /Knight/ }).click()
+  await says(anna, ".life", /not in your gallery, because accounts are temporarily unavailable/); await shot(anna, "20-started-while-down")
   await ben.goto(`${site}/m/${bens}`); await ben.locator(".board").waitFor(); assert.equal(await ben.locator(".life").isVisible(), false)
   await s.end()
   for (const f of ["gridlings.db", "gridlings.db.expected"]) await rm(join(s.data, f))

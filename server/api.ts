@@ -3,7 +3,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { fromFile, type Doc } from "../shared/doc.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
-import { goneText, type Account, type Accounts } from "./accounts.ts"
+import { goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
 import { claims, creations, LIMITS, lookups, Refusal, tooMany, tooManyMinis, work } from "./limits.ts"
 import { cleanName, person, type Rooms } from "./rooms.ts"
@@ -57,8 +57,10 @@ export async function handleApi(ask: Ask): Promise<boolean> {
   }
   if (does === "GET /api/minis") {
     const ids = [...new Set((url.searchParams.get("ids") ?? "").split(","))].filter(Boolean).slice(0, 12)
-    const found = await Promise.all(ids.map((id) => lookups.find(who, () => rooms.look(id)).then((s) => [id, !s ? null : "gone" in s ? { gone: goneText(s.gone) } : { life: accounts.life(id, s) }] as const)))
-    send(200, Object.fromEntries(found))
+    let found: Awaited<ReturnType<Rooms["look"]>>[] = []
+    // A page asks for all its recent minis at once. Old ones nobody remembers count as one wrong link, or a few visits would use up the limit.
+    await lookups.find(who, async () => { found = await Promise.all(ids.map((id) => rooms.look(id))); return found.includes(null) ? null : true })
+    send(200, Object.fromEntries(ids.map((id, i) => { const s = found[i]; return [id, !s ? null : "gone" in s ? { gone: goneText(s.gone) } : { life: accounts.life(id, s) }] })))
     return true
   }
   const one = /^\/api\/minis\/([\w-]{1,100})(\/claim)?$/.exec(path), id = one?.[1]
@@ -85,7 +87,12 @@ export async function handleApi(ask: Ask): Promise<boolean> {
 
   if (does === "POST /api/sign-out") {
     const token = sessionOf(accounts, req), { everywhere } = (await readJson(4096)) ?? {}
-    if (signedIn(ask)) accounts.signOut(token!, everywhere === true)
+    signedIn(ask) // refuses other sites
+    if (token) try { accounts.signOut(token, everywhere === true) } catch (e) {
+      // This browser can still forget who it was. The others cannot be reached.
+      if (everywhere === true) throw new Refusal(503, "Accounts are temporarily unavailable, so you are still signed in everywhere. Try again in a few minutes.")
+      if (!(e instanceof Refusal)) throw e
+    }
     if (accounts.config) endSession(accounts, res)
     send(200, { ok: true })
     return true
@@ -134,5 +141,6 @@ export async function start(ask: Ask, doc: Doc) {
   const me = signedIn(ask)
   if (!creations.take(ask.who)) throw tooManyMinis(ask.who)
   const { room, keep, why } = await ask.rooms.createFor(doc, me ?? undefined)
-  ask.send(201, { id: room.id, keep, why })
+  const unsure = !me && ask.accounts.status === "down" && !!sessionOf(ask.accounts, ask.req)
+  ask.send(201, { id: room.id, keep, why: why ?? (unsure ? NOT_NOW : undefined) })
 }

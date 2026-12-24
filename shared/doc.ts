@@ -69,8 +69,11 @@ const num = (v: unknown, lo: number, hi: number, what: string) =>
   typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : bad(`${what} must be a number from ${lo} to ${hi}.`)
 const int = (v: unknown, lo: number, hi: number, what: string) =>
   Number.isInteger(num(v, lo, hi, what)) ? (v as number) : bad(`${what} must be a whole number.`)
+/** At most `most` characters, none cut in half, and none that turn the text around them. */
+export const shorten = (v: string, most: number) =>
+  v.slice(0, 1000).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, most).replace(/[\ud800-\udbff]$/, "")
 const text = (v: unknown, what: string) =>
-  typeof v === "string" ? v.slice(0, 1000).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 60) : bad(`${what} must be text.`)
+  typeof v === "string" ? shorten(v, 60) : bad(`${what} must be text.`)
 const oneOf = <T extends string>(v: unknown, all: readonly T[], what: string): T =>
   all.includes(v as T) ? (v as T) : bad(`${what} must be one of: ${all.join(", ")}.`)
 

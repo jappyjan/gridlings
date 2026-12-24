@@ -30,6 +30,8 @@ const random = () => randomBytes(32).toString("base64url")
 const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
 const down = () => new Refusal(503, "Accounts are temporarily unavailable. Drawing still works. Try again in a few minutes.")
 
+export const NOT_NOW = "It is not in your gallery, because accounts are temporarily unavailable. You can keep it once they are back."
+
 export const goneText = (reason: Reason) => ({
   expired: `This mini was removed after ${TERMS.anonymous / 3_600_000} hours without changes.`,
   ended: "This mini was deleted because its free period had ended.",
@@ -48,6 +50,8 @@ export class Accounts {
   #identity = ""
   #activeSince = 0
   #trouble = ""
+  /** Started while the database could not be used: their secrets, until they can be stored. */
+  #later = new Map<string, string>()
   #started = Date.now()
   /** Of all servers on this data, only the one started last removes minis. */
   #server = random()
@@ -93,7 +97,7 @@ export class Accounts {
       if (id && this.#isMini(id) && !files.has(id + ".owned")) n += Number(this.#q("INSERT OR IGNORE INTO minis (id, changed_at, open) VALUES (?, ?, 1)").run(id, now).changes)
     }
     this.#set("adopted", now)
-    console.error(`Accounts are on. ${n} existing minis stay for ${TERMS.anonymous / 3_600_000} hours from now, unless somebody changes or keeps them.`)
+    console.error(`Accounts are on. ${n} existing minis are removed in ${TERMS.anonymous / 3_600_000} hours, except for those that somebody changes or keeps.`)
   }
   #close() {
     const db = this.#db
@@ -112,6 +116,20 @@ export class Accounts {
   check() {
     if (this.#db && identity(this.dir) !== this.#identity) this.#fail(new Error(`${join(this.dir, FILE)} was removed or replaced while the server was running.`))
     if (!this.#db) this.#open()
+    if (!this.#db || !this.#later.size) return
+    this.#try(null, () => {
+      inOneGo(this.#db!, () => {
+        for (const [id, secret] of this.#later) this.#q("INSERT OR IGNORE INTO minis (id, changed_at, secret) VALUES (?, ?, ?)").run(id, Date.now(), secret)
+      })
+      this.#later.clear()
+    })
+  }
+  /** Nobody owns it, and its 24 hours start once it can be stored. After a restart nothing is known about it, so it stays. */
+  #postpone(id: string, owner?: Account): { owned: false; keep?: string; why?: string } {
+    if (!this.config) return { owned: false }
+    const keep = random()
+    if (this.#later.size < 10_000) this.#later.set(id, hash(keep))
+    return { owned: false, keep, ...(owner && { why: NOT_NOW }) }
   }
 
   #q(sql: string): StatementSync {
@@ -184,7 +202,7 @@ export class Accounts {
 
   /** Before its file is written. `owner` counts only if there is room; `why` says so if not. */
   record(id: string, owner?: Account): { owned: boolean; keep?: string; why?: string } {
-    if (!this.#db) return { owned: false, ...(owner && { why: "It could not be put into your gallery: accounts are temporarily unavailable." }) }
+    if (!this.#db) return this.#postpone(id, owner)
     try {
       return inOneGo(this.#db, () => {
         const now = Date.now(), room = !!owner && this.#hasRoom(owner.id)
@@ -199,11 +217,11 @@ export class Accounts {
       })
     } catch (e) {
       this.#excuse(e)
-      return { owned: false, ...(owner && { why: "It could not be put into your gallery: accounts are temporarily unavailable." }) }
+      return this.#postpone(id, owner)
     }
   }
   /** Its file could not be written, so there is no such mini. */
-  forget(id: string) { this.#try(null, () => this.#q("DELETE FROM minis WHERE id = ?").run(id)) }
+  forget(id: string) { this.#later.delete(id); this.#try(null, () => this.#q("DELETE FROM minis WHERE id = ?").run(id)) }
   changed(id: string, at: number) { this.#try(null, () => this.#q("UPDATE minis SET changed_at = ?1 WHERE id = ?2 AND changed_at < ?1").run(at, id)) }
 
   #hasRoom(account: string) {
@@ -216,6 +234,7 @@ export class Accounts {
     const r = this.#row(id)
     const reason = r?.removing ?? this.gone(id)
     if (reason) throw gone(reason)
+    if (!r && this.#later.has(id)) throw down()
     if (!r) throw new Refusal(409, "This mini cannot be put into a gallery, because nothing is known about who started it. Save it as a file instead.")
     if (r.owner === who.id) return "already"
     if (r.owner !== null) throw new Refusal(409, "Somebody already keeps this mini.")

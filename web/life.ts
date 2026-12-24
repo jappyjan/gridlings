@@ -90,7 +90,7 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
       mayKeep = !!life.open || !!secrets.of(id)
       const left = (life.until ?? Infinity) - Date.now()
       urgent = left < URGENT_MS
-      text = !life.until ? "" : left > 0 ? `Nobody keeps this mini yet. It will be removed ${when(life.until)} unless somebody changes it. ` : "The time of this mini is over. It will be removed as soon as nobody has it open. "
+      text = !life.until ? "" : left > 0 ? `Nobody keeps this mini yet. It will be removed ${when(life.until)} unless somebody changes it. ` : "The time of this mini is over. It will be removed as soon as nobody has it open. Any change keeps it for longer. "
       if (life.open && !secrets.of(id)) text += "Whoever has the link can keep it: the first one gets it."
       if (!mayKeep) text += "Only the person who started it can keep it. You can save it as a file."
     } else if (mine) {

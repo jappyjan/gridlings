@@ -26,7 +26,7 @@ export function saveAll(minis: Kept[]): number {
   return minis.length - whole.length
 }
 export const loadGallery = () => ask<{ minis: Kept[] }>("GET", "/api/gallery").then((r) => r.minis)
-export const DOWN = "Accounts are temporarily unavailable, so your gallery cannot be shown. Nothing in it is lost, and nothing is removed meanwhile. Try again in a few minutes."
+export const DOWN = "Accounts are temporarily unavailable, so your gallery and your account cannot be shown. None of your minis is lost, and nothing is removed meanwhile. Try again in a few minutes."
 
 /** What to show instead if nobody is signed in or nobody can tell. Null if everything is fine. */
 export function notIn(s: Site | null, back: string, what: string): Node[] | null {
@@ -59,7 +59,7 @@ export async function openGallery(app: HTMLElement) {
     status.textContent = missing ? `${missing} of your minis could not be put into the ZIP file, because the drawing is missing or damaged.` : "The ZIP file with all your minis was downloaded."
   } }, "Save all as ZIP")
   const show = () => {
-    count.textContent = unlimited ? `${minis.length} minis.` : `${minis.length} of ${terms.minis} minis.`
+    count.textContent = unlimited ? `${minis.length} ${minis.length === 1 ? "mini" : "minis"}.` : `${minis.length} of ${terms.minis} minis.`
     empty.hidden = minis.length > 0
     all.hidden = !minis.length
   }

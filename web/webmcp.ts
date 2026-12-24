@@ -34,7 +34,7 @@ function workspace(live: Live, id: string): Workspace {
       if (live.rev > since) return Promise.resolve(true)
       return new Promise((done) => {
         let quiet = 0
-        const stop = (r: boolean) => { clearTimeout(timer); clearTimeout(quiet); off(); signal?.removeEventListener("abort", gone); done(r) }
+        const stop = (r: boolean) => { clearTimeout(timer); clearTimeout(quiet); off(); offRemoved(); signal?.removeEventListener("abort", gone); done(r) }
         const gone = () => stop(false)
         const timer = window.setTimeout(() => stop(false), ms)
         const off = live.on("entries", () => {
@@ -42,6 +42,7 @@ function workspace(live: Live, id: string): Workspace {
           clearTimeout(quiet)
           quiet = window.setTimeout(() => stop(true), 1000)
         })
+        const offRemoved = live.on("removed", gone)
         signal?.addEventListener("abort", gone)
       })
     },
@@ -56,7 +57,8 @@ export async function offerTools(live: Live, id: string): Promise<number> {
     // Some builds still hand the arguments over as a JSON string.
     const args = typeof input === "string" ? JSON.parse(input || "{}") : (input ?? {})
     try {
-      return await runTool(t, w, args, options?.signal)
+      const result = live.removed ? null : await runTool(t, w, args, options?.signal)
+      return live.removed ? { error: live.removed } : result
     } catch (e) {
       if (e instanceof BadEdit) return { error: e.message }
       throw e

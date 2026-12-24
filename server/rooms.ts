@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { applyAll, BadEdit, cleanOps, MAX_SIDE, MIN_SIDE, type Doc, type Op } from "../shared/doc.ts"
+import { applyAll, BadEdit, cleanOps, MAX_SIDE, MIN_SIDE, shorten, type Doc, type Op } from "../shared/doc.ts"
 import type { Entry, Life, Person, ToClient } from "../shared/protocol.ts"
 import { Accounts, gone, goneText, type Account, type Reason, type Seen } from "./accounts.ts"
 import { History, tidy } from "./history.ts"
@@ -20,7 +20,7 @@ const TELL_MS = 30_000
 type Stored = { doc: Doc; rev: number; entries: unknown; changed: number; marked: boolean }
 
 export const cleanName = (v: unknown, fallback: string) =>
-  (typeof v === "string" ? v.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 24) : "") || fallback
+  (typeof v === "string" ? shorten(v, 24) : "") || fallback
 const colourFor = (id: string) => COLOURS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLOURS.length]!
 export const person = (id: string, name: string, kind: Person["kind"]): Person => ({ id, name, kind, colour: colourFor(id) })
 export const agentPerson = (name: unknown) => {

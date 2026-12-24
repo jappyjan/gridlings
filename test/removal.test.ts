@@ -147,7 +147,13 @@ test("without a usable database nothing is removed or replaced, and drawing goes
     await assert.rejects(broken.rooms.claim(loose, me, "x"), status(503))
     if (what !== "in use by something else") { await broken.tidy(); assert.deepEqual(await readFile(file).catch(() => null), before, `${what}: left as it was`) }
     assert.equal((await list(s.dir, mine)).length, 2, what); assert.equal((await list(s.dir, loose)).length, 1, what)
-    if (undo) { undo(); await broken.tidy(); assert.equal(broken.accounts.status, "on", "it recovers by itself"); assert.match(said.join(), /available again/) }
+    if (undo) { undo(); await broken.tidy(); assert.equal(broken.accounts.status, "on", "it recovers by itself"); assert.match(said.join(), /available again/)
+      // Started meanwhile: now it can be kept, and has its 24 hours like any other
+      const { room, keep } = fresh, now = room.life
+      assert.ok(now?.state === "anonymous" && Math.abs(now.until! - Date.now() - DAY) < 10_000)
+      await assert.rejects(broken.rooms.claim(room.id, me, "x"), status(403))
+      await broken.rooms.claim(room.id, broken.accounts.who(broken.accounts.signIn(1))!, keep)
+      assert.equal(room.life?.state, "kept") }
     await broken.stop()
   }
 

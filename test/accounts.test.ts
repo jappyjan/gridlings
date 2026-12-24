@@ -337,6 +337,32 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   assert.match(c.of("removed")[0]!.reason, /free period had ended/); assert.deepEqual(await files(s, id), [])
 }))
 
+test("while the database is away, nobody is told that something worked which did not", () => withServer(async (s) => {
+  const anna = await new Browser(s).signIn(101), phone = await new Browser(s).signIn(101), file = join(s.data, "gridlings.db")
+  const { rename } = await import("node:fs/promises")
+  await rename(file, file + ".away"); await s.advance(61_000)
+  assert.equal((await anna.go("GET", "/api/site")).body.accounts, "down")
+  const made = await anna.create(), other = await new Browser(s).create()
+  assert.match(made.why!, /not in your gallery.*temporarily unavailable/); assert.ok(made.keep && other.keep); assert.equal(other.why, undefined)
+  const everywhere = await anna.go("POST", "/api/sign-out", { everywhere: true })
+  assert.equal(everywhere.status, 503); assert.match(everywhere.body.error, /still signed in everywhere/)
+  const here = await phone.go("POST", "/api/sign-out", {})
+  assert.equal(here.status, 200); assert.equal(phone.jar.size, 0)
+  await rename(file + ".away", file); await s.advance(61_000)
+  assert.ok((await anna.go("GET", "/api/site")).body.account, "she is still signed in, as she was told")
+  assert.equal((await anna.claim(made.id, made.keep)).status, 200)
+  assert.equal((await anna.claim(other.id)).status, 403); assert.equal((await anna.life(other.id)).life.state, "anonymous")
+}))
+
+test("a list of forgotten minis does not use up the limit on wrong links", () => withServer(async (s) => {
+  const anna = new Browser(s), { id } = await anna.create(), ids = Array.from({ length: 11 }, (_, i) => `brave-owl-zzzz${String(i).padStart(2, "z")}`)
+  for (let i = 0; i < 10; i++) {
+    const { status, body } = await anna.go("GET", `/api/minis?ids=${[...ids, id].join(",")}`)
+    assert.equal(status, 200); assert.equal(body[ids[0]!], null); assert.equal(body[id].life.state, "anonymous")
+  }
+  assert.equal((await anna.go("GET", `/api/minis/${id}`)).status, 200)
+}))
+
 test("minis from before get 24 hours once, and anyone with the link can keep them", async () => {
   const data = await tempDir()
   try {
