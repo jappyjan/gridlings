@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { applyAll, at, BadEdit, changedPixels, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, type Doc, type Op, type Px } from "../shared/doc.ts"
+import { applyAll, at, BadEdit, changedPixels, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, swatchOf, type Doc, type Op, type Print, type Px } from "../shared/doc.ts"
 import type { Entry, Life, Person, ToClient, ToViewer } from "../shared/protocol.ts"
 import { Accounts, gone, goneText, type Account, type Reason, type Seen } from "./accounts.ts"
 import { History, tidy } from "./history.ts"
@@ -25,10 +25,13 @@ const RESTORES_MS = 10 * 60_000
 /** Edits remembered per person, for how many people (more than can be in a mini), and for all together */
 const SEEN = 1000, SEEN_PEOPLE = 100, SEEN_ALL = 4000
 
-type Stored = { doc: Doc; rev: number; entries: unknown; changed: number; marked: boolean; links: Links; snapshots: Snapshots }
+type Stored = { doc: Doc; rev: number; entries: unknown; restores?: unknown; changed: number; marked: boolean; links: Links; snapshots: Snapshots }
 
 const cleanName = (v: unknown, fallback: string) =>
-  (typeof v === "string" && looksLike(v) ? shorten(v, 24) : "") || fallback
+{
+  const name = typeof v === "string" ? shorten(v, 24) : ""
+  return looksLike(name) ? name : fallback
+}
 const colourFor = (id: string) => COLOURS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLOURS.length]!
 export const person = (id: string, name: string, kind: Person["kind"]): Person => ({ id, name, kind, colour: colourFor(id) })
 /** An agent without a page is known only by the name it gives. */
@@ -37,9 +40,11 @@ export const agentPerson = (name: unknown) => {
   return person("agent:" + n.toLowerCase(), n, "agent")
 }
 /** Without a number at the end: that is for telling people of the same name apart. */
+/** Also in wide letters, and with characters in between that nobody can see */
+const NUMBER = /([\s\p{Default_Ignorable_Code_Point}\p{Cf}]*[(\uff08][\s\p{Nd}\p{Default_Ignorable_Code_Point}\p{Cf}]*[)\uff09]?)+[\s\p{Default_Ignorable_Code_Point}\p{Cf}]*$/u
 /** What a name looks like. Characters that nobody can see do not make it another one. */
 const looksLike = (name: string) => name.normalize("NFKC").replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().toLowerCase()
-const plain = (name: unknown, fallback: string) => cleanName(name, "").replace(/(\s*\(\d*\)?)+$/, "") || fallback
+const plain = (name: unknown, fallback: string) => cleanName(name, "").replace(NUMBER, "") || fallback
 
 /**
  * Who somebody is in one mini. Everybody there sees this, but only the browser with the secret can be this person:
@@ -136,7 +141,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     this.#told = this.life
     this.#history = new History(s.entries, house.grown)
     // The limit counts on after a restart.
-    this.#restores = this.#history.entries.flatMap((e) => (e.restored && Date.now() - e.at < RESTORES_MS ? [e.at] : []))
+    if (Array.isArray(s.restores)) this.#restores = s.restores.filter(Number.isFinite)
     // From before there were numbers: the same name twice for different people
     const named = new Map<string, Person>()
     for (const e of this.#history.entries) {
@@ -393,7 +398,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
       await this.#house.storage.write(this.id + ".json", () => {
         this.#dirty = false
         // The drawing goes first: it can be read back even if the rest is damaged or far too large.
-        return `{"doc":${JSON.stringify(this.doc)},"rev":${this.rev},"entries":${this.#history.json()}}`
+        return `{"doc":${JSON.stringify(this.doc)},"rev":${this.rev},${this.#restores.length ? `"restores":${JSON.stringify(this.#restores)},` : ""}"entries":${this.#history.json()}}`
       })
     } catch (e) {
       this.#dirty = true
@@ -439,12 +444,17 @@ const UTC = new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short
 export function change(from: Doc, to: Doc): { ops: Op[]; back: Op[] } {
   try {
     const ops = setTo(from, to), there = applyAll(from, ops), back = tidy(there.inverse)
-    if (sameDoc(there.doc, to) && sameDoc(applyAll(to, back).doc, from)) return { ops, back }
+    // A colour that goes and comes back to get to its place would, undone, take along what was drawn with it since.
+    const moves = ops.some((o) => o.t === "unswatch" && to.palette.some((s) => s.key === o.key))
+    if (!moves && sameDoc(there.doc, to) && sameDoc(applyAll(to, back).doc, from)) return { ops, back }
   } catch (e) { if (!(e instanceof BadEdit)) throw e }
-  // A drawing from a file, or one whose heights were rounded, can have heights that no edit could give it. The pixels
-  // are still changed one by one, so undoing this leaves alone what was drawn since.
-  const ops: Op[] = from.w === to.w && from.h === to.h ? [] : [{ t: "size", w: to.w, h: to.h, ox: 0, oy: 0 }]
-  ops.push({ t: "look", name: to.name, palette: to.palette, print: to.print, drop: from.palette.map((s) => s.key).filter((k) => !to.palette.some((s) => s.key === k)) })
+  // Also for heights that no edit could give: from a file, or rounded to layers. Undoing this, too, leaves later work alone.
+  const ops: Op[] = from.w === to.w && from.h === to.h ? [] : [{ t: "size", w: to.w, h: to.h, ox: 0, oy: 0 }], keys = [...new Set([...Object.keys(from.print), ...Object.keys(to.print)])] as (keyof Print)[]
+  ops.push({
+    t: "look", ...(from.name !== to.name && { name: to.name }), print: Object.fromEntries(keys.filter((k) => from.print[k] !== to.print[k]).map((k) => [k, to.print[k] ?? null])),
+    swatches: to.palette.filter((s) => { const now = swatchOf(from, s.key); return !now || now.name !== s.name || now.hex !== s.hex || now.height !== s.height }),
+    order: to.palette.map((s) => s.key), drop: from.palette.map((s) => s.key).filter((k) => !swatchOf(to, k)),
+  })
   const cells = changedPixels(applyAll(from, ops).doc, to).map(([x, y]): Px => [x, y, at(to, x, y)])
   if (cells.length) ops.push({ t: "px", cells })
   return { ops, back: tidy(applyAll(from, ops).inverse) }

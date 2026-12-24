@@ -41,11 +41,12 @@ export type Op =
   | { t: "print"; patch: Partial<Print> }
   | { t: "name"; name: string }
   /**
-   * Name, colours and print settings exactly as given, also with heights that no other edit could give. `drop`: the
-   * colours that go. Any others that are there stay, or undoing would take what was drawn since. Only the server makes
-   * these, see change() in server/rooms.ts; cleanOps() refuses them.
+   * Name, print settings and colours exactly as given, also with heights that no other edit could give, and only those
+   * that change: what is not named here may have been changed by others since. `order` of the colours, those not in it
+   * last; `drop`: the ones that go; a setting that is null goes, too. Only the server makes these, see change() in
+   * server/rooms.ts; cleanOps() refuses them.
    */
-  | { t: "look"; name: string; palette: Swatch[]; print: Print; drop: string[] }
+  | { t: "look"; name?: string; print: { [K in keyof Print]?: Print[K] | null }; swatches: Swatch[]; order: string[]; drop: string[] }
 
 export const DEFAULT_PRINT: Print = {
   pixel: 1.6, core: 1.6, layer: 0.2, back: "double", gap: 0.1, stand: "base",
@@ -267,11 +268,17 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       return name === d.name ? { doc: d, inverse: [] } : { doc: { ...d, name }, inverse: [{ t: "name", name: d.name }] }
     }
     case "look": {
-      const mine = new Set(op.palette.map((s) => s.key)), others = d.palette.filter((s) => !mine.has(s.key) && !op.drop.includes(s.key))
-      const palette = [...op.palette, ...others].slice(0, MAX_COLOURS), keys = new Set(palette.map((s) => s.key)), back: Px[] = []
-      const cells = [...d.cells].map((c, i) => { if (c === EMPTY || keys.has(c)) return c; back.push([i % d.w, (i / d.w) | 0, c, EMPTY]); return EMPTY }).join("")
-      const drop = palette.filter((s) => !swatchOf(d, s.key)).map((s) => s.key)
-      return { doc: { ...d, name: op.name, palette, print: op.print, cells }, inverse: [{ t: "look", name: d.name, palette: d.palette, print: d.print, drop }, ...(back.length ? [{ t: "px", cells: back } as Op] : [])] }
+      const all = new Map(d.palette.map((s) => [s.key, s])), old = [...op.swatches.map((s) => s.key), ...op.drop].flatMap((k) => all.get(k) ?? [])
+      const drop = op.swatches.filter((s) => !all.has(s.key)).map((s) => s.key), was = Object.fromEntries(Object.keys(op.print).map((k) => [k, d.print[k as keyof Print] ?? null]))
+      for (const s of op.swatches) all.set(s.key, s)
+      for (const k of op.drop) all.delete(k)
+      if (all.size > MAX_COLOURS) bad(`A mini can have at most ${MAX_COLOURS} colours.`)
+      const palette = [...new Set([...op.order, ...all.keys()])].flatMap((k) => all.get(k) ?? []), back: Px[] = []
+      const cells = [...d.cells].map((c, i) => { if (c === EMPTY || all.has(c)) return c; back.push([i % d.w, (i / d.w) | 0, c, EMPTY]); return EMPTY }).join("")
+      const print = Object.fromEntries(Object.entries({ ...d.print, ...op.print }).filter(([, v]) => v != null)) as Print
+      const inverse: Op[] = [{ t: "look", ...(op.name !== undefined && { name: d.name }), print: was, swatches: old, order: d.palette.map((s) => s.key), drop }]
+      if (back.length) inverse.push({ t: "px", cells: back })
+      return { doc: { ...d, name: op.name ?? d.name, palette, print, cells }, inverse }
     }
     default:
       return bad("Unknown edit.")

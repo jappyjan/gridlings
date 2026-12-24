@@ -62,8 +62,9 @@ export class LinkBook {
   async find(link: string): Promise<Access | null> {
     const role = isView(link) ? "view" : isId(link) ? "edit" : null
     if (!role) return null
-    const id = (await this.#storage.read(link + ".link").catch(absent)) ?? (role === "edit" ? link : null)
-    return id && isId(id) && (await this.of(id))[role] === link ? { id, role } : null
+    // Without a way to another mini, it is the first link of its own one. Whether that still counts, `.links` says.
+    const to = await this.#storage.read(link + ".link").catch(absent), id = to && isId(to) ? to : role === "edit" ? link : null
+    return id && (await this.of(id))[role] === link ? { id, role } : null
   }
 
   /** The links of a mini, with everything that is still missing. If that cannot be stored now, it is tried again next time. */

@@ -15,7 +15,7 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
     if (!(await confirm("Restore this version?", "Restore this version", el("p", {}, `The drawing goes back to how it was ${since(v.at)}, for everyone.`), el("p", {}, "The present drawing is kept as an earlier version, and you can undo this under “Changes”.")))) return
     dialog.close()
     if (!live.online) return toast("You are offline. Restore it once you are reconnected.")
-    restoring = v
+    restoring = { at: v.at, after: live.entries.at(-1)?.id ?? 0 }
     live.restore(v.id)
   } }, "Restore this version")
   const large = el("section", { className: "chosen", hidden: true, "aria-label": "The chosen version" }, frame, title, restore)
@@ -27,10 +27,10 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
 
   let chosen: Version | null = null
   /** Asked for by this page, without an answer so far */
-  let restoring: Version | null = null
+  let restoring: { at: number; after: number } | null = null
   live.on("entries", () => {
     const last = live.entries.at(-1)
-    if (!restoring || last?.restored !== restoring.at || last.by.id !== live.you.id) return
+    if (!restoring || last?.restored !== restoring.at || last.id <= restoring.after || last.by.id !== live.you.id) return
     restoring = null
     toast("Restored. You can undo it under “Changes”.")
   })

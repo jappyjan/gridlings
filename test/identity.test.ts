@@ -87,6 +87,8 @@ test("letters that nobody can see do not make a name another one", async () => {
   const mini = await s.create(), a = await s.join(mini)
   for (const [i, name] of ["Anna\u200b", "An\u200dna", "\u2060Anna", "Anna\u3164", "\uff21nna"].entries()) assert.match(me(await hello(s, mini, { name, secret: secretOf("e" + i) })).name, /\(\d\)$/, JSON.stringify(name))
   assert.match(me(await hello(s, mini, { name: "\u200b", secret: secretOf("nobody") })).name, /^Guest/)
+  assert.match(me(await hello(s, mini, { name: "\u200b".repeat(24) + "Anna", secret: secretOf("hidden") })).name, /^Guest/)
+  for (const [i, name] of ["Ben (7)\u200b", "Ben \uff08\uff17\uff09", "Ben (\u200b7)"].entries()) assert.match(me(await hello(s, mini, { name, secret: secretOf("n" + i) })).name, i ? /^Ben \([23]\)$/ : /^Ben$/, "nobody chooses a number")
   assert.equal(me(a).name, "Anna")
 })
 

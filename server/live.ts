@@ -20,6 +20,7 @@ const answer = (socket: Duplex, status: string) => {
 let farewells = 0
 /** Browsers do not tell a page why a connection was refused. So accept it, say why, and hang up. */
 function explain(req: IncomingMessage, socket: Duplex, head: Buffer, code: number, reason: string) {
+  if (socket.destroyed) return // its "close" is over, so nothing would be given back
   if (farewells >= 100) return answer(socket, "503 Service Unavailable")
   farewells++
   const timer = setTimeout(() => socket.destroy(), 2000)
@@ -52,6 +53,7 @@ export function serveLive(http: Server, rooms: Rooms, addresses: Addresses) {
       if (computing.left(who) <= 0) throw new Refusal(503, "")
       const id = /^\/live\/([\w-]{1,100})$/.exec(req.url ?? "")?.[1]
       const found = await lookups.find(who, async () => (id ? rooms.enter(id, who) : null))
+      if (socket.destroyed) return // from here on more is taken, which only "close" gives back
       if (!found) return answer(socket, "404 Not Found")
       const { room, role } = found, looks = role === "view"
       if (room.connections >= LIMITS.roomConnections)

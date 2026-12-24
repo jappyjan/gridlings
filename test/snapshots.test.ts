@@ -136,6 +136,22 @@ test("undoing a restore that no edit could make leaves alone what others drew si
   room.edit(anna, [{ t: "swatch", swatch: { key: "z", name: "New", hex: "#123456", height: 0.56 } }, { t: "px", cells: [[w - 1, h - 1, "z"], [w - 2, h - 1, "r"]] }], "Later")
   room.setUndone(ben, entry.id, true)
   assert.equal(room.doc.cells.at(-1), "z"); assert.equal(room.doc.cells.at(-2), "r"); assert.equal(room.doc.cells[0], later.cells[0]); assert.deepEqual(room.doc.palette.slice(0, later.palette.length), later.palette)
+  // A name, a setting and a colour that the restore did not touch stay as others made them
+  const colour = { ...later.palette[1]!, hex: "#abcdef" }
+  room.setUndone(ben, entry.id, false); assert.equal(room.doc.palette[0]!.height, 6.08)
+  room.edit(anna, [{ t: "name", name: "Mine" }, { t: "print", patch: { baseDiameter: 40 } }, { t: "swatch", swatch: colour }], "Later")
+  room.setUndone(ben, entry.id, true)
+  assert.equal(room.doc.name, "Mine"); assert.equal(room.doc.print.baseDiameter, 40); assert.equal(room.doc.palette[1]!.hex, "#abcdef"); assert.equal(room.doc.palette[0]!.height, later.palette[0]!.height)
+  await room.saveIfChanged(); room.close()
+})
+
+test("undoing a restore keeps what was drawn since, also with a colour that had to move", async () => {
+  const rooms = new Rooms(new Storage(await temp(), 1e9)), room = await rooms.create(STARTERS.knight!), { w, h, palette } = room.doc
+  room.edit(anna, [{ t: "unswatch", key: palette[1]!.key }], "Removed"); const after = room.doc
+  const entry = (await room.restore(ben, room.snapshots.list[0]!.id, yes))!; assert.deepEqual(room.doc, STARTERS.knight)
+  room.edit(anna, [{ t: "px", cells: [[w - 1, h - 1, palette.at(-1)!.key]] }], "Later")
+  room.setUndone(ben, entry.id, true)
+  assert.equal(room.doc.cells.at(-1), palette.at(-1)!.key); assert.equal(room.doc.cells.slice(0, -1), after.cells.slice(0, -1)); assert.deepEqual(room.doc.palette, after.palette)
   await room.saveIfChanged(); room.close()
 })
 
@@ -176,7 +192,10 @@ test("any two drawings lead to each other exactly, also with 16 colours in anoth
     assert.ok(ops.length && back.length)
     assert.ok(sameDoc(applyAll(a, ops).doc, b) && sameDoc(applyAll(b, back).doc, a))
   }
-  for (const [a, b] of [[full, turned], [knight, full], [full, knight]] as const) assert.ok(!change(a, b).ops.some((o) => o.t === "look"), "with edits that open pages know already")
+  // With edits that open pages know already, unless a colour would have to go and come back
+  const more = { ...knight, name: "More", w: 20, cells: ".".repeat(20 * knight.h), palette: [...knight.palette, { key: "z", name: "Z", hex: "#123456", height: 1 }] }
+  for (const [a, b] of [[knight, more], [more, knight]] as const) assert.ok(!change(a, b).ops.some((o) => o.t === "look"))
+  assert.ok(change(full, turned).ops.some((o) => o.t === "look"))
   assert.ok(setTo(full, turned).length)
 })
 
@@ -185,6 +204,7 @@ test("six restores in ten minutes, for everyone together", async () => {
   room.edit(anna, dot(1), "Draw"); const { id } = room.snapshots.list[0]!
   for (let i = 0; i < LIMITS.restores; i++) { await room.restore(i % 2 ? anna : ben, id, yes); room.edit(anna, dot(i + 2), "Draw") }
   await assert.rejects(room.restore(ben, id, yes), /restored 6 times in the last 10 minutes\. Try again in 10 minutes/)
+  for (let i = 0; i < 210; i++) room.edit(ben, dot(i), "Tiny")
   await rooms.saveAll()
   const next = (await new Rooms(new Storage(dir, 1e9)).get(room.id))!
   await assert.rejects(next.restore(ben, id, yes), /restored 6 times/, "also after a restart"); next.close()

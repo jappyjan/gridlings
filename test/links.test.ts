@@ -2,6 +2,7 @@
 // what happens when the owner replaces one.
 import assert from "node:assert/strict"
 import { readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { connect } from "node:net"
 import { join } from "node:path"
 import { test } from "node:test"
 import { strFromU8, unzipSync } from "fflate"
@@ -18,8 +19,8 @@ const px = (x: number, key = "r", more: object = {}) => ({ t: "edit", mid: `p${x
 const viewOf = (c: Client) => c.of("welcome")[0]!.view!
 /** What a page hears that may only look */
 const heard = (c: Client, t: string): any[] => c.heard.filter((m) => (m.t as string) === t)
-async function look(s: TestServer, view: string) {
-  const c = s.open(view, visitor())
+async function look(s: TestServer, view: string, who = visitor()) {
+  const c = s.open(view, who)
   await until("the connection opens", () => c.ws.readyState === 1)
   c.send({ t: "hello" })
   await until("the drawing", () => heard(c, "show").length)
@@ -193,7 +194,15 @@ test("viewers cannot keep people out who draw", () => withServer(async (s) => {
 }))
 
 test("one visitor cannot take all places for looking", () => withServer(async (s) => {
-  const mini = await s.create(), view = viewOf(await s.join(mini)), eve = visitor(), many = Array.from({ length: 40 }, () => s.open(view, eve))
+  const mini = await s.create(), view = viewOf(await s.join(mini)), eve = visitor()
+  // Hanging up before the answer costs nothing
+  const { port } = new URL(s.url)
+  await Promise.all(Array.from({ length: 60 }, () => new Promise<void>((done) => {
+    const c = connect(Number(port), "127.0.0.1", () => c.write(`GET /live/${view} HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\nupgrade: websocket\r\nconnection: upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: AAAAAAAAAAAAAAAAAAAAAA==\r\nx-forwarded-for: 198.51.100.250\r\n\r\n`, () => { c.resetAndDestroy(); done() }))
+    c.on("error", () => done())
+  })))
+  await look(s, view, { "x-forwarded-for": "198.51.100.250" }).then((c) => c.ws.close())
+  const many = Array.from({ length: 40 }, () => s.open(view, eve))
   await until("half are refused", () => many.filter((v) => v.closed).length === 20 && many.every((v) => v.closed || v.ws.readyState === 1))
   assert.match(many.find((v) => v.closed)!.closed!.reason, /from your address/)
   await look(s, view)
@@ -273,8 +282,12 @@ test("without its list of links, a mini stays shut instead of opening with a rep
       await spoil(file)
       const rooms = new Rooms(new Storage(dir, 1e9))
       for (const l of [id, edit, view!]) assert.equal(await rooms.enter(l).catch((e) => { assert.ok(e instanceof Refusal); return null }), null, l)
+      await assert.rejects(rooms.access(id), /links of this mini are damaged/, "so its owner can still delete it")
       await writeFile(file, was)
       assert.equal((await rooms.enter(edit))!.role, "edit"); assert.equal(await rooms.enter(id), null)
+      // From a backup made before the link was replaced
+      await writeFile(file, JSON.stringify({ edit: id, view }))
+      const old = new Rooms(new Storage(dir, 1e9)); assert.equal((await old.enter(id))!.role, "edit"); assert.equal(await old.enter(edit), null)
     }
     // One that could not be replaced leaves nothing behind
     const storage = new Storage(dir, 1e9), rooms = new Rooms(storage), { id } = await rooms.create(STARTERS.knight!), before = (await readdir(dir)).sort(), write = storage.write
