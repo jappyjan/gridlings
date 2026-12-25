@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { unzipSync } from "fflate"
 import { LIMITS, Refusal } from "../server/limits.ts"
-import { PrintLinks } from "../server/links.ts"
+import { PrintLinks } from "../server/print-links.ts"
 import { SLICERS, slicerLink, systemOf } from "../web/slicers.ts"
 import { startServer, visitor } from "./harness.ts"
 

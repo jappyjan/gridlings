@@ -232,7 +232,7 @@ Whether a slicer is installed is something a browser does not tell. If nothing h
 | `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
 | `server/accounts.ts`, `server/database.ts` | who owns what and how long it stays, and the file it is in |
 | `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
-| `server/links.ts`, `web/slicers.ts` | temporary links to a print file, and the slicers that open them |
+| `server/print-links.ts`, `web/slicers.ts` | temporary links to a print file, and the slicers that open them |
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
