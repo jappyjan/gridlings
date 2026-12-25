@@ -8,7 +8,7 @@ export const es: TermsTexts = {
   sections: [
     { title: "Quién vende", body: ["{seller}"] },
     { title: "Qué compra", body: [
-      "Con un plan de pago puede guardar todas las minis que quiera en su galería y cambiarlas mientras el plan esté activo. Sin él, puede guardar {minis} minis, cambiar cada una durante {free}, y mirarla y exportarla durante {locked} más; después se elimina. Dibujar, compartir, los archivos 3D y guardar minis como archivos es gratis para todo el mundo. Lo que puede hacer con sus creaciones está en «Uso comercial». Necesita una cuenta aquí, un navegador y una conexión a internet.",
+      "Con un plan de pago puede quedarse con todas las minis que quiera en su galería y cambiarlas mientras el plan esté activo. Sin él, puede quedarse con {minis} minis, cambiar cada una durante {free}, y mirarla y exportarla durante {locked} más; después se elimina. Dibujar, compartir, los archivos 3D y guardar minis como archivos es gratis para todo el mundo. Lo que puede hacer con sus creaciones está en «Uso comercial». Necesita una cuenta aquí, un navegador y una conexión a internet.",
     ] },
     { title: "Uso comercial", id: "commercial", body: [
       "Sin plan, y con la suscripción mensual, la suscripción anual y el plan de por vida, Gridlings es para uso privado: para usted, para regalar o para una escuela, una asociación o un makerspace. Compartir gratis sus modelos en sitios como Printables también es uso privado, aunque reciba puntos por ello.",

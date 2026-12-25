@@ -40,7 +40,7 @@ export const es: ShopTexts = {
   "wrong.country": "Elige tu país.",
 
   "pricing.loading": "Cargando los planes…",
-  "pricing.lead": "Dibujar, compartir, los archivos 3D para tu impresora y guardar minis como archivos es gratis para todo el mundo. Solo pagas si quieres guardar más minis en tu galería o tenerlas allí más tiempo.",
+  "pricing.lead": "Dibujar, compartir, los archivos 3D para tu impresora y guardar minis como archivos es gratis para todo el mundo. Solo pagas si quieres quedarte con más minis en tu galería o tenerlas allí más tiempo.",
   "pricing.leadSells": "Dibujar, compartir, los archivos 3D para tu impresora y guardar minis como archivos es gratis para todo el mundo. Solo pagas si quieres tener más minis en tu galería, tenerlas allí más tiempo o vender lo que haces.",
   "pricing.has": "Tienes un plan: {plan}.",
   "pricing.down": "Las cuentas no están disponibles por el momento, así que ahora no se puede contratar nada. Inténtalo de nuevo en unos minutos.",

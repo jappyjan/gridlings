@@ -46,7 +46,7 @@ export const fr: TermsTexts = {
     ] },
     { title: "Après la fin de votre formule", body: [
       "Lorsqu’un abonnement prend fin, toutes vos minis restent modifiables pendant encore {free}. Elles passent alors en lecture seule pendant {locked}, puis sont supprimées. Vous pouvez à tout moment les enregistrer toutes dans des fichiers.",
-      "Après une rétractation ou un paiement contesté auprès de la banque, les limites gratuites habituelles s’appliquent aussitôt. Ce qui les dépasse reste en lecture seule pendant au moins {locked} avant d’être supprimé.",
+      "Après une rétractation ou un paiement annulé par la banque, les limites gratuites habituelles s’appliquent aussitôt. Ce qui les dépasse reste en lecture seule pendant au moins {locked} avant d’être supprimé.",
     ] },
     { title: "Si vous supprimez votre compte", body: ["Votre formule prend fin aussitôt. Dans les {withdraw} jours suivant l’achat, vous récupérez tout ce que vous avez payé pour elle. Dans une année renouvelée, vous récupérez le prix des jours restants. Sinon, rien n’est remboursé."] },
     { title: "Si Gridlings est arrêté", body: ["Nous vous en informons par e-mail au moins 30 jours à l’avance, afin que vous puissiez enregistrer vos minis. Nous remboursons le prix des jours d’abonnement payés qui ne peuvent plus être utilisés."] },
