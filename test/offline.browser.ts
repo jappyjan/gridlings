@@ -1,7 +1,7 @@
 // The installed app and what it shows without a connection, in a real browser with a throwaway data folder and a
 // stand-in for GitHub. Run `pnpm build` first. SHOTS=<folder> also saves screenshots.
 import assert from "node:assert/strict"
-import { cp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
+import { cp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { chromium, type BrowserContext, type Page } from "playwright"
 import { fromFile } from "../shared/doc.ts"
@@ -46,19 +46,18 @@ try {
   await anna.waitForURL("**/de"); await ready(anna, "/index.html"); await ready(anna, "/de/guides/draw-with-ai-agents")
   const id = await start(anna, "knight", "/de")
   assert.equal(await anna.locator("#title").inputValue(), "Ritter")
-  await anna.locator(".board").focus()
-  await anna.keyboard.press("Space")
-  await until("it is drawn", async () => (await s.file(id)).rev > 0)
-  const view = (await s.file(id).then(() => anna.evaluate(async (id) => (await (await fetch(`/api/minis/${id}`)).json()).view ?? "", id))) || await (async () => {
-    await anna.locator(".bar .secondary").first().click()
-    const v = await anna.locator("#share-view").inputValue(); await anna.keyboard.press("Escape"); return v.split("/v/")[1]!
-  })()
+  const fresh = (await s.file(id)).rev
+  await anna.locator(".board").focus(); await anna.keyboard.press("ArrowUp"); await anna.keyboard.press("Space")
+  await until("it is drawn", async () => (await s.file(id)).rev > fresh)
+  await anna.locator(".bar .secondary").first().click()
+  const view = (await anna.locator("#share-view").inputValue()).split("/v/")[1]!
+  await anna.keyboard.press("Escape")
   const looker = await annas.newPage()
   await looker.goto(`${site}/v/${view}`); await looker.locator(".board").waitFor()
   await until("both have a copy", async () => (await copies(anna)).length === 2)
   await looker.close()
   const doc = (await s.file(id)).doc
-  await until("the copy follows the drawing", async () => (await anna.evaluate((id) => localStorage.getItem("gridlings.copy." + id), id))!.includes(JSON.stringify(doc.cells).slice(1, -1).slice(0, 200)))
+  await until("the copy follows the drawing", async () => (await anna.evaluate((id) => localStorage.getItem("gridlings.copy." + id), id))!.includes(JSON.stringify(doc.cells)))
   const kept = await anna.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("gridlings.copy.")) as [string, string][])
   for (const [k, text] of kept) {
     assert.deepEqual(Object.keys(JSON.parse(text)).filter((x) => !["file", "at", "until"].includes(x)), [])
@@ -103,16 +102,15 @@ try {
   await p.goto(`${site}/m/${id}`); await says(p, ".copy-note", /Offline-Kopie/)
   await back()
   await p.locator(".tools").waitFor({ timeout: 20_000 }); assert.equal(await p.locator(".copy-note").count(), 0)
-  await p.locator(".board").focus(); await p.keyboard.press("ArrowRight"); await p.keyboard.press("Space")
-  const { rev } = await s.file(id); await until("it is the live mini again", async () => (await s.file(id)).rev >= rev && (await p.locator(".offline").textContent()) === "")
+  const { rev } = await s.file(id)
+  await p.locator(".board").focus(); await p.keyboard.press("ArrowUp"); await p.keyboard.press("ArrowRight"); await p.keyboard.press("Space")
+  await until("it is the live mini again", async () => (await s.file(id)).rev > rev && (await p.locator(".offline").textContent()) === "")
   step("without a connection the app opens in its language, shows recent minis, and goes on by itself")
 
   // The network is cut while drawing: that goes on as ever.
   await annas.setOffline(true); await says(p, ".offline", /./)
-  await p.keyboard.press("ArrowRight"); await p.keyboard.press("Space")
+  for (const key of ["ArrowLeft", "ArrowLeft", "Space"]) await p.keyboard.press(key) // to a pixel in another colour
   const before = (await s.file(id)).rev
-  // Another language may not cost what is not sent yet.
-  await p.locator(".language select").first().selectOption({ label: "Français" }).catch(() => {})
   await annas.setOffline(false)
   await until("what was drawn meanwhile arrives", async () => (await s.file(id)).rev > before)
   step("a page that was open goes on drawing, and sends it later")
@@ -121,7 +119,6 @@ try {
   const ask = (path: RegExp, how: () => { status: number; body: string }) => p.route(path, (r) => r.fulfill({ contentType: "application/json", ...how() }))
   const recheck = async () => { await Promise.all([p.waitForResponse(/api\/minis\?ids=/), p.goto(site + "/de")]); await p.waitForTimeout(200) }
   await p.goto(site + "/de")
-  await annas.newPage().then((x) => x.close())
   await ask(/api\/minis\?ids=/, () => ({ status: 503, body: '{"error":"busy"}' }))
   await recheck(); assert.equal((await copies(p)).length, 2, "a server in trouble costs no copy")
   await p.unroute(/api\/minis\?ids=/)
@@ -173,7 +170,8 @@ try {
   assert.notEqual(await running(visit), `/assets/${entry}`, "the next visit has the new version")
   await visit.evaluate(() => navigator.serviceWorker.ready.then((r) => r.update())); await visit.waitForTimeout(1500)
   assert.equal(await drawing.evaluate(() => (window as any).same), true, "the open drawing is not loaded again")
-  await drawing.locator(".board").focus(); await drawing.keyboard.press("Space"); await until("it can still be drawn", async () => (await drawing.locator(".offline").textContent()) === "")
+  const one = drawing.url().split("/m/")[1]!, was = (await s.file(one)).rev
+  await drawing.locator(".board").focus(); await drawing.keyboard.press("ArrowUp"); await drawing.keyboard.press("Space"); await until("it can still be drawn", async () => (await s.file(one)).rev > was)
   // What the old version has not loaded yet is still there.
   assert.ok(await drawing.evaluate(async (e) => (await fetch(e)).ok, `/assets/${entry}`))
   await drawing.close(); await p.close(); await visit.goto(site + "/de"); await visit.waitForTimeout(1500); await visit.goto(site + "/de")
@@ -221,5 +219,4 @@ async function otherVersion(dist: string) {
     for (const z of [".br", ".gz"]) await rm(f + z, { force: true })
   }
   for (const n of names) { await rename(join(assets, n), join(assets, other(n))); for (const z of [".br", ".gz"]) await rm(join(assets, n + z), { force: true }) }
-  await mkdir(assets, { recursive: true })
 }
