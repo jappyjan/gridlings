@@ -126,6 +126,17 @@ test("what the owner changes there is left alone", async () => {
   i!.status_id = "5"; await s.pass(DAY); assert.equal(n.payments.length, 0); assert.ok(s.rows("SELECT copied_at FROM payments")[0].copied_at, "cancelled by hand: that is settled")
 })
 
+test("a refund that SumUp refuses at first is made some minutes later, and once", async () => {
+  const { s, n } = await shop(), me = s.login(), id = await s.buy(me, "lifetime")
+  s.sumup.refuseRefunds = true; s.billing.withdraw(me, id); await s.work(); await s.pass(MINUTE); await s.pass(2 * MINUTE)
+  assert.equal(s.rows("SELECT tries FROM refunds")[0].tries, 3); assert.deepEqual(await s.mails(OWNER), [], "too early to bother the owner")
+  s.sumup.refuseRefunds = false; await s.pass(4 * MINUTE); assert.deepEqual(s.sumup.charges[0]!.back, [2500]); assert.equal(n.payments.length, 2); tidy(n)
+  // After a try without an answer a clear no does not shorten the wait.
+  const two = await s.buy(me, "year"); s.sumup.lose = /\/refunds$/; s.sumup.events = "none"; s.billing.withdraw(me, two); await s.work(); s.sumup.lose = null
+  for (let i = 0; i < 9; i++) await s.pass(MINUTE); assert.deepEqual(s.sumup.charges[1]!.back, [1000])
+  s.sumup.events = "both"; await s.pass(HOUR); assert.deepEqual(s.sumup.charges[1]!.back, [1000]); assert.equal(s.rows("SELECT count(*) n FROM refunds WHERE state <> 'done'")[0].n, 0)
+})
+
 test("the sales of the version before are all still there after the update, with a contract to print, and are copied", async () => {
   const { s, n } = await shop(false), me = s.login(), ben = s.login(2); at("2026-12-25T11:50:00Z")
   const id = await s.buy(me, "lifetime"), gone = await s.buy(ben, "lifetime"); s.billing.withdraw(ben, gone); await s.work(); await s.mails()

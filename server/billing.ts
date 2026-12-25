@@ -24,6 +24,8 @@ export const NOTIFY = "/api/sumup"
 
 type Refund = { id: number; payment: number; amount: number; state: "due" | "sent"; sent_at: number | null; tries: number }
 const later = (tries: number, least = 10 * MINUTE) => Date.now() + Math.min(DAY, least * 2 ** tries)
+/** After so many tries the owner hears of a refund that does not work: after half an hour, some days and some weeks. */
+const TELL_AFTER = [6, 13, 30]
 
 /** A job that never runs twice at the same time. Whoever asks meanwhile gets another round. */
 class Rounds {
@@ -470,19 +472,24 @@ export class Billing {
       // Did it arrive after all, or did the owner do it by hand? Everything given back so far, without this one, is known here.
       const others = this.#books((q) => q("SELECT coalesce(sum(amount), 0) n FROM refunds WHERE payment = ? AND state = 'done'").get(p.id)!.n as number)
       // Before the first try there is nothing to wait for if the provider cannot say.
-      if (await till.refunded(p.tx).catch((e) => { if (r.state === "sent") throw e; return 0 }) >= others + r.amount) return void done()
+      if (await till.refunded(p.tx).catch((e) => { if (r.state === "sent" || r.tries) throw e; return 0 }) >= others + r.amount) return void done()
       if (r.state === "sent") {
         const wait = r.sent_at! + REFUND_MS - Date.now()
         if (wait > 0) return void this.#books((q) => q("UPDATE refunds SET next_at = ? WHERE id = ?").run(Date.now() + wait, r.id))
       }
       // Another server may have started and done this while we asked.
       if (!this.#accounts.latest || !this.#books((q) => q("UPDATE refunds SET state = 'sent', sent_at = ? WHERE id = ? AND state = ? AND sent_at IS ?").run(Date.now(), r.id, r.state, r.sent_at)).changes) return
-      await till.refund(p.tx, r.amount === p.amount ? null : r.amount)
+      try { await till.refund(p.tx, r.amount === p.amount ? null : r.amount) } catch (e) {
+        // A clear no: nothing is on its way, so there is nothing to wait for. Unless an earlier try got no answer.
+        if (e instanceof Refused && r.state === "due") this.#books((q) => q("UPDATE refunds SET state = 'due', sent_at = NULL WHERE id = ?").run(r.id))
+        throw e
+      }
       done()
     } catch (e) {
       this.#books((q) => {
-        q("UPDATE refunds SET tries = tries + 1, next_at = ? WHERE id = ?").run(later(r.tries), r.id)
-        if ([3, 10, 30].includes(r.tries + 1)) this.contracts.tellOwner(q, `a refund for ${p.contract} does not work`, `${letters.euros(r.amount)} for ${p.reference} should go back, but the payment provider has not confirmed it after ${r.tries + 1} tries. It is tried again.`, `Transaction: ${p.tx ?? "unknown"}\n${e instanceof Unsure || e instanceof Refused ? e.message : ""}`)
+        // Soon at first: SumUp refuses to refund a payment that is only seconds old, and does it some minutes later.
+        q("UPDATE refunds SET tries = tries + 1, next_at = ? WHERE id = ?").run(later(r.tries, MINUTE), r.id)
+        if (TELL_AFTER.includes(r.tries + 1)) this.contracts.tellOwner(q, `a refund for ${p.contract} does not work`, `${letters.euros(r.amount)} for ${p.reference} should go back, but the payment provider has not confirmed it after ${r.tries + 1} tries. It is tried again.`, `Transaction: ${p.tx ?? "unknown"}\n${e instanceof Unsure || e instanceof Refused ? e.message : ""}`)
       })
       throw e
     }
