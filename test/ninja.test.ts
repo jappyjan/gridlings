@@ -5,9 +5,9 @@ import { cp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { after, afterEach, before, beforeEach, test } from "node:test"
-import { FILE, openDatabase, STEPS } from "../server/database.ts"
+import { FILE, openDatabase, SAFE_COPY, STEPS } from "../server/database.ts"
 import { shop as shopSettings } from "../server/settings.ts"
-import { tempDir } from "./harness.ts"
+import { tempDir, until } from "./harness.ts"
 import { startNinja, TOKEN, type FakeNinja } from "./ninja.ts"
 
 const log = console.error, open: Shop[] = [], ninjas: FakeNinja[] = [], MINUTE = 60_000
@@ -16,7 +16,7 @@ before(() => { clock.start() })
 beforeEach(() => { clock.start(); said = []; console.error = (...m) => void said.push(m.map(String).join(" ")) })
 afterEach(async () => { for (const s of open.splice(0)) { await s.close(); await rm(s.dir, { recursive: true, force: true }) } for (const n of ninjas.splice(0)) await n.close(); clock.stop(); console.error = log })
 after(() => clock.stop())
-const shop = async (on = true) => { const n = await startNinja(); ninjas.push(n); const s = await openShop(on ? { INVOICE_NINJA_URL: n.url, INVOICE_NINJA_TOKEN: TOKEN } : {}); open.push(s); return { s, n } }
+const shop = async (on = true, more: Record<string, string> = {}) => { const n = await startNinja(); ninjas.push(n); const s = await openShop(on ? { INVOICE_NINJA_URL: n.url, INVOICE_NINJA_TOKEN: TOKEN, ...more } : more); open.push(s); return { s, n } }
 const at = (time: number | string) => { clock.ahead += (typeof time === "string" ? Date.parse(time) : time) - Date.now() }
 /** Every booking: number, date, amount */
 const books = (n: FakeNinja) => n.payments.map((p) => [p.number, p.date, p.amount])
@@ -94,7 +94,7 @@ test("two servers, and a restored backup, make no second entry, also not of what
   const forget = () => { for (const t of ["payments", "refunds"]) s.rows(`UPDATE ${t} SET copied_at = NULL RETURNING id`) }
   forget(); await s.work(); assert.equal(n.payments.length, 2); assert.equal(s.rows("SELECT count(*) n FROM payments WHERE copied_at IS NULL AND amount > 0")[0].n, 0)
   // Deleting an invoice renames it there, and deletes its payment, which keeps its number.
-  n.invoices[0]!.is_deleted = true; n.invoices[0]!.number += "_deleted"; n.payments[0]!.is_deleted = true; forget(); await s.work(); assert.equal(n.invoices.length, 2); assert.equal(n.payments.length, 2)
+  n.invoices[0]!.is_deleted = true; n.invoices[0]!.number += "_deleted"; Object.assign(n.payments[0]!, { is_deleted: true, applied: 0 }); forget(); await s.work(); assert.equal(s.rows("SELECT count(*) n FROM payments WHERE copied_at IS NULL AND amount > 0")[0].n, 0); assert.equal(n.invoices.length, 2); assert.equal(n.payments.length, 2)
   await rm(copy, { recursive: true })
 })
 
@@ -131,14 +131,10 @@ test("a refund that SumUp refuses at first is made some minutes later, and once"
   s.sumup.refuseRefunds = true; s.billing.withdraw(me, id); await s.work(); await s.pass(MINUTE); await s.pass(2 * MINUTE)
   assert.equal(s.rows("SELECT tries FROM refunds")[0].tries, 3); assert.deepEqual(await s.mails(OWNER), [], "too early to bother the owner")
   s.sumup.refuseRefunds = false; await s.pass(4 * MINUTE); assert.deepEqual(s.sumup.charges[0]!.back, [2500]); assert.equal(n.payments.length, 2); tidy(n)
-  // After a try without an answer a clear no does not shorten the wait.
-  const two = await s.buy(me, "year"); s.sumup.lose = /\/refunds$/; s.sumup.events = "none"; s.billing.withdraw(me, two); await s.work(); s.sumup.lose = null
-  for (let i = 0; i < 9; i++) await s.pass(MINUTE); assert.deepEqual(s.sumup.charges[1]!.back, [1000])
-  s.sumup.events = "both"; await s.pass(HOUR); assert.deepEqual(s.sumup.charges[1]!.back, [1000]); assert.equal(s.rows("SELECT count(*) n FROM refunds WHERE state <> 'done'")[0].n, 0)
 })
 
 test("the sales of the version before are all still there after the update, with a contract to print, and are copied", async () => {
-  const { s, n } = await shop(false), me = s.login(), ben = s.login(2); at("2026-12-25T11:50:00Z")
+  const { s, n } = await shop(false), me = s.login(), ben = s.login(2); at("2027-01-05T09:00:00Z")
   const id = await s.buy(me, "lifetime"), gone = await s.buy(ben, "lifetime"); s.billing.withdraw(ben, gone); await s.work(); await s.mails()
   await s.rooms.close(); s.billing.close(); s.accounts.close()
   // Back to what the version before had, with its text in place of the receipt, and a mail that is still waiting
@@ -161,11 +157,78 @@ test("one entry that waits for the owner is named, and does not hide for ever th
   const { s, n } = await shop(); n.down = true
   const id = await s.buy(s.login(1), "lifetime"); n.refuse = `${id}-F1-1`; n.down = false
   for (let i = 0; i < 16; i++) await s.pass(6 * HOUR)
-  const [first, ...more] = await s.mails(OWNER); assert.equal(more.length, 0); assert.match(first!.text, new RegExp(`about ${id}-F1-1: Invoice Ninja answered 422 \\(number\\)`)); assert.doesNotMatch(first!.text, /INVOICE_NINJA_URL/)
+  const [first, ...more] = await s.mails(OWNER); assert.equal(more.length, 0); assert.match(first!.text, new RegExp(`The last one was ${id}-F1-1: Invoice Ninja answered 422 \\(number\\)`));
   n.down = true; await s.buy(s.login(2), "lifetime")
   for (let i = 0; i < 80; i++) await s.pass(6 * HOUR)
   assert.equal((await s.mails(OWNER)).length, 0)
   for (let i = 0; i < 80; i++) await s.pass(6 * HOUR)
   const again = await s.mails(OWNER); assert.equal(again.length, 1); assert.match(again[0]!.text, /answered 503[\s\S]*INVOICE_NINJA_URL/)
   n.down = false; n.refuse = ""; await settled(s); assert.equal(n.payments.length, 2); tidy(n)
+})
+
+test("one entry that Invoice Ninja can never answer keeps no other from its turn, not even a refund", async () => {
+  const { s, n } = await shop(false), ids: string[] = []; for (const i of [1, 2, 3, 4]) ids.push(await s.buy(s.login(i), "lifetime"))
+  s.billing.withdraw(s.login(4), ids[3]!); await s.work(); n.breaks = `${ids[0]}-F1-1`
+  await s.restart({ INVOICE_NINJA_URL: n.url, INVOICE_NINJA_TOKEN: TOKEN }); await settled(s)
+  assert.deepEqual(n.payments.map((p) => p.number).sort(), [...ids.slice(1).map((id) => `${id}-F1-1`), `${ids[3]}-F1-1-R1`].sort())
+  n.asked.length = 0; for (let i = 0; i < 24 * 4; i++) await s.pass(HOUR); assert.ok(n.asked.length < 80, `${n.asked.length}`)
+  assert.match((await s.mails(OWNER))[0]!.text, new RegExp(`The last one was ${ids[0]}-F1-1: Invoice Ninja answered 500`))
+  n.breaks = ""; await settled(s); assert.equal(n.payments.length, 5); tidy(n)
+})
+
+test("a refund without an answer that SumUp shows only minutes later is not sent again, also not after a clear no", async () => {
+  const { s } = await shop(), me = s.login(), id = await s.buy(me, "year"); s.skip(s.contract(id).paid_until + HOUR - Date.now()); await s.work(); await s.pass(250 * DAY)
+  const { back } = s.sumup.charges[1]!; s.sumup.lose = /\/refunds$/; const n = s.billing.endNow(me); await s.work()
+  assert.deepEqual(back.splice(0), [n]) // it arrived, but the list does not show it yet
+  for (let i = 0; i < 9; i++) { await s.pass(MINUTE); assert.deepEqual(back, [], `minute ${i + 1}`) }
+  // Asked for again, and refused. The first one may still be on its way.
+  s.sumup.refuseRefunds = true; await s.pass(2 * MINUTE); assert.equal(s.rows("SELECT state FROM refunds")[0].state, "sent"); s.sumup.refuseRefunds = false
+  for (let i = 0; i < 8; i++) { await s.pass(MINUTE); assert.deepEqual(back, [], `minute ${i + 1} after the no`) }
+  back.push(n); await s.pass(HOUR); assert.deepEqual(back, [n]); assert.equal(s.rows("SELECT state FROM refunds")[0].state, "done")
+})
+
+test("Invoice Ninja that takes the request and never answers holds up no plan, mail or refund", async () => {
+  const { s, n } = await shop(), me = s.login(); let go = () => {}
+  n.during = () => new Promise<void>((ok) => { go = ok })
+  const o = await s.order(me, "lifetime"); s.sumup.pay(o.form!.checkout); assert.equal((await s.check(me, o.id)).state, "active"); await until("it is asked", () => !n.during)
+  await until("the mail", () => s.smtp.mails.some((m) => m.to === MAIL && m.files.length === 2))
+  s.billing.withdraw(me, o.id); await until("the refund", () => s.sumup.charges[0]!.back.length === 1)
+  go(); await s.pass(HOUR); assert.equal(n.payments.length, 2)
+})
+
+test("a wrong token is one matter for all: asked once, and the owner is sent to the settings", async () => {
+  const { s, n } = await shop(); n.token = "other"; for (const i of [1, 2, 3]) await s.buy(s.login(i), "lifetime")
+  n.asked.length = 0; await s.pass(7 * HOUR); assert.equal(n.asked.length, 1)
+  for (let i = 0; i < 16; i++) await s.pass(6 * HOUR)
+  const [m, ...more] = await s.mails(OWNER); assert.equal(more.length, 0); assert.match(m!.text, /answered 403[\s\S]*INVOICE_NINJA_TOKEN/)
+})
+
+test("a payment that is only half entered there, and a deleted customer, are left to the owner", async () => {
+  const { s, n } = await shop(); n.lose = /^POST .*payments/
+  await s.buy(s.login(1), "lifetime"); n.payments[0]!.applied = 0
+  await s.pass(HOUR); assert.equal(s.rows("SELECT copied_at FROM payments")[0].copied_at, null); assert.match(said.join(), /is not complete in Invoice Ninja/); assert.equal(n.payments.length, 1)
+  n.payments[0]!.applied = 25; n.clients[0]!.is_deleted = true; await s.buy(s.login(2), "lifetime"); await s.pass(HOUR); assert.match(said.join(), /customer GRIDLINGS was deleted/); assert.equal(n.clients.length, 1); assert.equal(n.invoices.length, 1)
+})
+
+test("a refund has the day on which it was done, and follows its payment", async () => {
+  const { s, n } = await shop(), me = s.login(); s.skip(Date.UTC(2028, 4, 10, 10) - Date.now()); const id = await s.buy(me, "lifetime")
+  s.sumup.refuseRefunds = true; s.billing.withdraw(me, id); await s.work(); s.skip(3 * DAY); s.sumup.refuseRefunds = false; await s.work()
+  assert.deepEqual(n.payments.map((p) => [p.number, p.date]), [[`${id}-F1-1`, "2028-05-10"], [`${id}-F1-1-R1`, "2028-05-13"]])
+  // The payment is refused there: its refund waits with it.
+  const two = await (n.refuse = "", s.order(me, "lifetime")); n.refuse = `${two.id}-F1-1`; s.sumup.pay(two.form!.checkout); await s.check(me, two.id); await s.work(); s.billing.withdraw(me, two.id); await s.work(); assert.equal(n.payments.length, 2)
+})
+
+test("the older of two servers stops copying as soon as there is a newer one", async () => {
+  const { s, n } = await shop(); n.down = true; for (const i of [1, 2, 3]) await s.buy(s.login(i), "lifetime"); n.down = false; s.skip(7 * HOUR)
+  let next: ReturnType<typeof s.serve> | undefined; n.during = () => { next = s.serve() }; await s.work(); assert.equal(n.payments.length, 1)
+  await next!.billing.work(); assert.equal(n.payments.length, 3); await next!.rooms.close(); next!.billing.close(); next!.accounts.close(); await s.restart()
+})
+
+test("the database that is live now is upgraded, and a copy of it stays", async () => {
+  const dir = await tempDir(), v2 = openDatabase(dir, STEPS.slice(0, 2)); v2.close(); openDatabase(dir).close()
+  const copy = new DatabaseSync(join(dir, SAFE_COPY), { readOnly: true }); assert.equal(copy.prepare("PRAGMA user_version").get()!.user_version, 2); copy.close(); await rm(dir, { recursive: true })
+})
+
+test("a price with cents that a computer cannot hold exactly", async () => {
+  const { s, n } = await shop(true, { PRICE_LIFETIME: "19.99" }); s.price.lifetime = 1999; await s.buy(s.login(), "lifetime"); assert.equal(n.payments.length, 1); tidy(n)
 })

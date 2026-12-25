@@ -10,7 +10,7 @@ export type Payment = { id: string; number: string; client_id: string; date: str
 export async function startNinja(port = 0) {
   const s = {
     url: "", clients: [] as Client[], invoices: [] as Invoice[], payments: [] as Payment[], asked: [] as string[], sent: [] as string[], mails: 0,
-    down: false, slow: 0, token: TOKEN, /** done, but the answer never arrives */ lose: null as RegExp | null, /** says no to this number */ refuse: "",
+    down: false, slow: 0, token: TOKEN, /** done, but the answer never arrives */ lose: null as RegExp | null, /** says no to this number */ refuse: "", /** has a problem of its own with this number */ breaks: "",
     during: null as null | (() => unknown),
     /** What would look unpaid, or could remind somebody */
     get open() { return s.invoices.filter((i) => !i.is_deleted && (i.status_id !== "4" || i.balance !== 0)) },
@@ -33,6 +33,7 @@ export async function startNinja(port = 0) {
     // Deleted and archived ones are listed, too.
     if (req.method === "GET") { const n = url.searchParams.get("number"); return json(200, { data: (s[what] as { number: string }[]).filter((x) => !n || x.number === n) }) }
     const b = JSON.parse(text), id = `x${++last}`
+    if (s.breaks && b.number === s.breaks) return json(500, { message: "Server Error" })
     if (s.refuse && b.number === s.refuse) return no("number")
     if ((s[what] as { number: string }[]).some((x) => x.number === b.number)) return no("number")
     if (what === "clients") { const c = { id, number: b.number, name: b.name, contacts: b.contacts, is_deleted: false }; s.clients.push(c); return json(200, { data: c }) }

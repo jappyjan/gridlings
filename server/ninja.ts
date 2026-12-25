@@ -15,7 +15,7 @@ export type Entry = { number: string; at: number; lines: { text: string; amount:
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR
 /** All entries belong to this one customer. It has no address, so nothing can be sent to anybody. */
 const BUYERS = { number: "GRIDLINGS", name: "Gridlings buyers" }
-const DRAFT = "1", SENT = "2", PARTIAL = "3", PAID = "4"
+const DRAFT = "1", SENT = "2", PARTIAL = "3"
 const cents = (v: unknown) => Math.round(Number(v) * 100)
 const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }) // 2026-12-25
 
@@ -51,7 +51,8 @@ export class InvoiceNinja {
   async #buyer(): Promise<string> {
     if (this.#customer) return this.#customer
     const { number, name } = this.#buyers, there = (await this.#find("clients", number)) ?? (await this.#ask("clients", { number, name, currency_code: "EUR", contacts: [] }))
-    if (there.is_deleted) throw new Refused(`The customer ${number} was deleted in Invoice Ninja. Restore it there`)
+    // Every entry needs it, so this is not about one of them.
+    if (there.is_deleted) throw new Unsure(`The customer ${number} was deleted in Invoice Ninja. Restore it there`)
     return (this.#customer = String(there.id))
   }
 
@@ -97,17 +98,19 @@ export class Copies {
   #accounts: Accounts
   #contracts: Contracts
   #ninja: InvoiceNinja
+  /** How often in a row nothing worked at all */
+  #down = 0
   constructor(accounts: Accounts, contracts: Contracts, ninja: InvoiceNinja) { this.#accounts = accounts; this.#contracts = contracts; this.#ninja = ninja }
 
   #next(q: Q): { of: "payments" | "refunds"; w: Waiting } | undefined {
     const fields = "c.plan, c.price, c.credit, p.contract, p.country, p.provider, p.kind, p.state, p.reference, p.tx, p.covers_from, p.covers_until", now = Date.now()
     const w = q(`SELECT p.id, ${fields}, p.paid_at AS at, p.amount, 0 AS n, p.copy_tries AS tries FROM payments p JOIN contracts c ON c.id = p.contract
-      WHERE p.copied_at IS NULL AND p.amount > 0 AND p.state IN ('paid', 'extra') AND p.copy_at <= ? ORDER BY p.copy_at, p.id LIMIT 1`).get(now) as Waiting | undefined
-    if (w) return { of: "payments", w }
+      WHERE p.copied_at IS NULL AND p.amount > 0 AND p.state IN ('paid', 'extra') AND p.copy_at <= ? ORDER BY p.copy_tries, p.copy_at, p.id LIMIT 1`).get(now) as Waiting | undefined
     // A refund follows its payment.
     const r = q(`SELECT r.id, ${fields}, r.done_at AS at, r.amount, (SELECT count(*) FROM refunds o WHERE o.payment = r.payment AND o.id <= r.id) AS n, r.copy_tries AS tries FROM refunds r JOIN payments p ON p.id = r.payment JOIN contracts c ON c.id = p.contract
-      WHERE r.copied_at IS NULL AND r.state = 'done' AND r.copy_at <= ? AND p.copied_at IS NOT NULL ORDER BY r.copy_at, r.id LIMIT 1`).get(now) as Waiting | undefined
-    return r && { of: "refunds", w: r }
+      WHERE r.copied_at IS NULL AND r.state = 'done' AND r.copy_at <= ? AND p.copied_at IS NOT NULL ORDER BY r.copy_tries, r.copy_at, r.id LIMIT 1`).get(now) as Waiting | undefined
+    // Whatever was tried least goes first. An entry that never works must not keep the others from their turn.
+    return r && (!w || r.tries < w.tries) ? { of: "refunds", w: r } : w && { of: "payments", w }
   }
   #entry(w: Waiting): Entry {
     const plan = `Gridlings, ${planName(w.plan).toLowerCase()}, contract ${w.contract}${w.covers_from && w.covers_until ? `, ${date(w.covers_from)} to ${date(w.covers_until)}` : ""}`
@@ -125,32 +128,32 @@ export class Copies {
       const { of, w } = next
       try {
         await this.#ninja.record(this.#entry(w))
+        this.#down = 0
         accounts.books((q) => q(`UPDATE ${of} SET copied_at = ? WHERE id = ?`).run(Date.now(), w.id))
       } catch (e) {
         if (!(e instanceof Refused || e instanceof Unsure)) throw e
         complain(e.message, `${e.message}. ${this.#entry(w).number} is not copied yet, and is tried again.`)
         accounts.books((q) => {
           q(`UPDATE ${of} SET copy_tries = copy_tries + 1 WHERE id = ?`).run(w.id)
-          const at = later(w.tries)
-          if (e instanceof Refused) q(`UPDATE ${of} SET copy_at = ? WHERE id = ?`).run(at, w.id)
-          // Nothing works at the moment, so the others wait as well.
-          else for (const all of ["payments", "refunds"]) q(`UPDATE ${all} SET copy_at = max(copy_at, ?) WHERE copied_at IS NULL`).run(at)
-          this.#failing(q, e.message, e instanceof Refused ? this.#entry(w).number : undefined)
+          // Maybe nothing works at the moment, so the others wait as well.
+          if (e instanceof Unsure) for (const all of ["payments", "refunds"]) q(`UPDATE ${all} SET copy_at = max(copy_at, ?) WHERE copied_at IS NULL`).run(later(this.#down))
+          q(`UPDATE ${of} SET copy_at = ? WHERE id = ?`).run(later(e instanceof Unsure ? Math.max(w.tries, this.#down) : w.tries), w.id)
+          this.#failing(q, e.message, this.#entry(w).number)
         })
-        if (e instanceof Unsure) return
+        if (e instanceof Unsure) { this.#down++; return }
       }
     }
     accounts.books((q) => { if (!["payments", "refunds"].some((t) => q(`SELECT 1 FROM ${t} WHERE copied_at IS NULL AND copy_tries > 0`).get())) q("DELETE FROM meta WHERE key IN (?, ?)").run(FAILING, TOLD) })
   }
   /** One mail for all of it, and another each month while it lasts: one entry that waits for the owner must not hide that later nothing works at all.
-   * `number`: the entry it is about, if it is not about all of them */
-  #failing(q: Q, why: string, number?: string) {
+   * `number`: what could not be copied just now */
+  #failing(q: Q, why: string, number: string) {
     const now = Date.now()
     q("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(FAILING, now)
     const at = (key: string) => q("SELECT value FROM meta WHERE key = ?").get(key)?.value as number | undefined, since = at(FAILING)!, told = at(TOLD)
     if (now - since < TELL_MS || (told && now - told < AGAIN_MS)) return
     q("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(TOLD, now)
-    this.#contracts.tellOwner(q, "payments are not copied to Invoice Ninja", `Since ${date(since)} some payments or refunds could not be copied to Invoice Ninja. Buyers do not notice, nothing is lost, and it is tried again. While it lasts, you get a mail about it once a month.`, `The last answer${number ? `, about ${number}` : ""}: ${why}.`,
-      number ? `Please look at ${number} in Invoice Ninja, and at the log of the server.` : "Please check INVOICE_NINJA_URL and INVOICE_NINJA_TOKEN, and look at the log of the server.")
+    this.#contracts.tellOwner(q, "payments are not copied to Invoice Ninja", `Since ${date(since)} some payments or refunds could not be copied to Invoice Ninja. Buyers do not notice, nothing is lost, and it is tried again. While it lasts, you get a mail about it once a month.`, `The last one was ${number}: ${why}.`,
+      "Please look in Invoice Ninja and in the log of the server. If nothing is copied at all, check INVOICE_NINJA_URL and INVOICE_NINJA_TOKEN.")
   }
 }

@@ -50,6 +50,7 @@ export class Billing {
   /** A plan began or ended: open minis may have become editable, or read-only. */
   #changed: () => void
   #seen = false
+  #copied?: boolean
   // Mail and the copies for bookkeeping have nothing to do with the provider: nobody waits for anybody else.
   #money = new Rounds(() => this.#round())
   #mail = new Rounds(() => this.#deliver())
@@ -82,6 +83,11 @@ export class Billing {
     if (this.selling || this.#seen) return true
     if (this.#accounts.status === "down") return false
     try { return (this.#seen = this.#accounts.books((q) => !!q("SELECT 1 FROM contracts LIMIT 1").get())) } catch { return false }
+  }
+  /** Payments are copied to the owner's bookkeeping, or were: what is there stays there when it is switched off. */
+  get copied(): boolean {
+    if (this.shop.ninja) return true
+    try { return (this.#copied ??= this.#books((q) => !!q("SELECT 1 FROM payments WHERE copied_at IS NOT NULL LIMIT 1").get())) } catch { return false }
   }
   #books<T>(f: (q: Q) => T): T { return this.#accounts.books(f) }
 
@@ -487,7 +493,7 @@ export class Billing {
       done()
     } catch (e) {
       this.#books((q) => {
-        // Soon at first: SumUp refuses to refund a payment that is only seconds old, and does it some minutes later.
+        // Soon at first: SumUp may refuse to refund a payment that was only just made, and does it some minutes later.
         q("UPDATE refunds SET tries = tries + 1, next_at = ? WHERE id = ?").run(later(r.tries, MINUTE), r.id)
         if (TELL_AFTER.includes(r.tries + 1)) this.contracts.tellOwner(q, `a refund for ${p.contract} does not work`, `${letters.euros(r.amount)} for ${p.reference} should go back, but the payment provider has not confirmed it after ${r.tries + 1} tries. It is tried again.`, `Transaction: ${p.tx ?? "unknown"}\n${e instanceof Unsure || e instanceof Refused ? e.message : ""}`)
       })
@@ -505,4 +511,4 @@ export class Billing {
 }
 
 /** For GET /api/site. Undefined if nothing was ever sold here. */
-export const shopFor = (b: Billing): Site["shop"] => (b.here ? { prices: b.shop.prices, ...(b.shop.ninja && { copied: true }) } : undefined)
+export const shopFor = (b: Billing): Site["shop"] => (b.here ? { prices: b.shop.prices, ...(b.copied && { copied: true }) } : undefined)
