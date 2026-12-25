@@ -7,7 +7,7 @@ import { Live } from "./live.ts"
 import { askName, nameDialog } from "./name.ts"
 import { Preview, type Pose } from "./preview.ts"
 import { legalLinks, saveAsFile, site } from "./site.ts"
-import { SLICERS, slicerLink, systemOf } from "./slicers.ts"
+import { BAMBU_STEPS, SLICERS, slicerLink, systemOf, type Slicer } from "./slicers.ts"
 import type { Stage } from "./stage.ts"
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
@@ -84,7 +84,15 @@ export function showAll(stage: Stage) {
 export function toaster() {
   const say = el("p", { role: "status", className: "toast" })
   let quiet = 0
-  return { say, toast(text: string, ms = 4500) { say.textContent = text; say.classList.add("on"); clearTimeout(quiet); quiet = window.setTimeout(() => say.classList.remove("on"), ms) } }
+  /** `stay`: if the person is in another program by then, it waits until they are back. */
+  const hide = (ms: number, stay: boolean) => {
+    clearTimeout(quiet)
+    const mine = (quiet = window.setTimeout(() => {
+      if (!stay || document.hasFocus()) say.classList.remove("on")
+      else addEventListener("focus", () => { if (quiet === mine) hide(ms, stay) }, { once: true }) // unless there is another message by then
+    }, ms))
+  }
+  return { say, toast(text: string, ms?: number) { say.textContent = text; say.classList.add("on"); hide(ms ?? 4500, !!ms) } }
 }
 
 /** The mini in 3D, and what is known about the print */
@@ -145,15 +153,16 @@ export function downloadMenu(id: string, live: Live, toast: (t: string, ms?: num
     const href = URL.createObjectURL(file)
     el("a", { href, download: /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "mini.3mf" }).click()
     setTimeout(() => URL.revokeObjectURL(href), 60_000)
-    toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : "Downloaded. In Bambu Studio, click Next, Complete All, Confirm to match the filaments.")
+    toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : `Downloaded. In Bambu Studio, ${BAMBU_STEPS}`)
   }
-  const system = systemOf(navigator, matchMedia("(any-pointer: fine)").matches)
-  const openIn = async (slicer: (typeof SLICERS)[number]) => {
+  const system = systemOf(navigator, matchMedia("(any-hover: hover)").matches)
+  const openIn = async (slicer: Slicer) => {
     if (!printable()) return
     toast(`Making a link for ${slicer.name}.`)
-    const r = await fetch(`/api/minis/${id}/print-link`, { method: "POST", body: JSON.stringify(slicer.name === "OrcaSlicer" ? { orca: printer.value } : {}) }).catch(() => null)
+    // A slicer must not start long after the click, when nobody expects it any more. Browsers may refuse that too.
+    const r = await fetch(`/api/minis/${id}/print-link`, { method: "POST", body: JSON.stringify(slicer.printer ? { orca: printer.value } : {}), signal: AbortSignal.timeout(5000) }).catch(() => null)
     const file: unknown = r?.ok ? (await r.json().catch(() => null))?.file : null
-    if (typeof file !== "string") return toast(await refusal(r, "The link could not be made. Check your connection and try again."))
+    if (typeof file !== "string") return toast(await refusal(r, "The link could not be made. Check your connection and try again."), 10_000)
     el("a", { href: slicerLink(slicer, file, system) }).click()
     // Whether a program opened is something no browser tells.
     toast(`Asked your browser to open ${slicer.name}. ${slicer.hint ? slicer.hint + " " : ""}If nothing happens, install ${slicer.name} or use the normal download.`, 15_000)
@@ -161,13 +170,21 @@ export function downloadMenu(id: string, live: Live, toast: (t: string, ms?: num
   const printer = el("select", { id: "orca-printer", onchange: () => prefs.set("orca", printer.value) }, ...Object.entries(ORCA_PRINTERS).map(([k, p]) => el("option", { value: k }, p.name)))
   printer.value = prefs.get("orca", "a1mini")
   const menu = el("div", { id: "more-files", popover: "auto", className: "menu" },
-    el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
-    el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
-    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
-    system !== "mobile" && el("div", { role: "group", "aria-labelledby": "open-in", className: "open-in" },
-      el("h2", { id: "open-in" }, "Open in"), el("p", {}, "Without downloading first. OrcaSlicer gets the printer above."),
+    el("div", { role: "group", "aria-labelledby": "download-for" },
+      el("h2", { id: "download-for" }, "Download for"),
+      el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
+      el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
+      el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer)),
+    system !== "mobile" && el("div", { role: "group", "aria-labelledby": "open-in", "aria-describedby": "open-in-how", className: "open-in" },
+      el("h2", { id: "open-in" }, "Open in"), el("p", { id: "open-in-how" }, "Without downloading first. OrcaSlicer uses the printer chosen above."),
       ...SLICERS.map((s) => el("button", { type: "button", onclick: () => openIn(s) }, `Open in ${s.name}`))),
     save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, "Save as file"), el("span", {}, "A picture of the drawing, with everything needed to go on with it. Open it on the start page.")))
+  // A button closes the menu, so the second click of a double click would hit what is below, and draw on the board.
+  menu.addEventListener("click", (e) => {
+    if (!e.detail || !(e.target as Element).closest("button")) return
+    const stop = (e: Event) => { if (e.isTrusted) { e.preventDefault(); e.stopPropagation() } }
+    for (const type of ["pointerdown", "click"]) { addEventListener(type, stop, true); setTimeout(() => removeEventListener(type, stop, true), 500) }
+  })
   return menu
 }
 export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download", el("span", { className: "wide" }, " 3MF"))

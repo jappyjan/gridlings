@@ -231,19 +231,24 @@ try {
 
   // Opening in a slicer. The browser is asked to go to its address, which leads nowhere here.
   const names = ["Bambu Studio", "OrcaSlicer", "Creality Print", "ElegooSlicer", "Snapmaker Orca", "QIDI Studio", "Cura"]
-  const computer = async (userAgent: string) => {
+  const computer = async (userAgent: string, address = link) => {
     const p = await (await browser.newContext({ viewport: { width: 1280, height: 600 }, userAgent })).newPage(), asked: string[] = []
     p.on("pageerror", (e) => errors.push(e.message))
     await p.addInitScript(() => localStorage.setItem("gridlings.name", '"Someone"'))
     const cdp = await p.context().newCDPSession(p)
     await cdp.send("Page.enable")
     cdp.on("Page.frameRequestedNavigation", (e) => { if (!/^(https?|blob):/.test(e.url)) asked.push(e.url) })
-    await p.goto(link)
+    let sockets = 0
+    p.on("websocket", () => sockets++)
+    await p.goto(address)
     await p.locator(".board").waitFor()
-    return { p, asked }
+    return { p, asked, sockets: () => sockets }
   }
   const says = (p: Page, text: RegExp) => until(`the page says ${text}`, async () => text.test((await p.locator(".toast").textContent())!))
   const mac = await computer("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"), windows = await computer("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+  const TRUST = (name: string) => ` If ${name} asks whether you trust this site, choose Yes to continue.`
+  const hints: Record<string, string> = { "Bambu Studio": TRUST("Bambu Studio") + " Then click Next, Complete All, Confirm to match the filaments.", "QIDI Studio": TRUST("QIDI Studio") }
+  const unpacked = async (asked: string) => unzipSync(new Uint8Array(await (await fetch(decodeURIComponent(asked.split(/:\/\/(?:open\?file=)?/)[1]!))).arrayBuffer()))
   const openMenu = (p: Page) => p.getByRole("button", { name: "Download 3MF" }).click()
   await openMenu(mac.p)
   const group = mac.p.getByRole("group", { name: "Open in", exact: true })
@@ -252,18 +257,20 @@ try {
   await shot(mac.p, "open-in-small-window")
   await mac.p.locator("#orca-printer").selectOption("h2s")
   await mac.p.keyboard.press("Escape")
-  const live = await mac.p.evaluate(() => performance.timeOrigin)
+  const live = await mac.p.evaluate(() => performance.timeOrigin), connections = mac.sockets()
   for (const [i, name] of names.entries()) {
     await openMenu(mac.p)
     await group.getByRole("button", { name: `Open in ${name}`, exact: true }).focus()
     await mac.p.keyboard.press("Enter")
-    await says(mac.p, new RegExp(`Asked your browser to open ${name}\\..*If nothing happens, install ${name} or use the normal download`))
+    const message = `Asked your browser to open ${name}.${hints[name] ?? ""} If nothing happens, install ${name} or use the normal download.`
+    await until(`the page says "${message}"`, async () => (await mac.p.locator(".toast").textContent()) === message)
     await until(`${name} is asked for`, async () => mac.asked.length === i + 1)
     const [, scheme, address] = /^([\w-]+):\/\/(?:open\?file=)?(.+)$/.exec(mac.asked[i]!)!, file = decodeURIComponent(address!)
     assert.equal(scheme, ["bambustudioopen", "orcaslicer", "crealityprintlink", "elegooslicer", "snapmaker-orca", "qidistudioopen", "cura"][i])
     assert.match(file, /^http:\/\/localhost:\d+\/print\/\w+\/ghost\.3mf$/); assert.ok(!file.includes(mini))
-    const inside = Object.keys(unzipSync(new Uint8Array(await (await fetch(file)).arrayBuffer())))
-    assert.equal(inside.includes("Metadata/project_settings.config"), name === "OrcaSlicer")
+    const settings = (await unpacked(mac.asked[i]!))["Metadata/project_settings.config"]
+    if (name === "OrcaSlicer") assert.match(JSON.parse(new TextDecoder().decode(settings)).printer_settings_id, /H2S/, "the printer chosen in the menu")
+    else assert.equal(settings, undefined)
   }
   await openMenu(windows.p)
   await windows.p.getByRole("button", { name: "Open in Bambu Studio" }).click()
@@ -274,8 +281,21 @@ try {
   assert.equal(await mac.p.evaluate(() => performance.timeOrigin), live, "the page stays"); assert.equal(mac.p.url(), link)
   await call("set_mini", { name: "Spook" })
   await until("the page is still connected", async () => (await mac.p.locator("#title").inputValue()) === "Spook")
+  assert.equal(mac.sockets(), connections, "and was all the time")
   await call("set_mini", { name: "Ghost" })
   await until("the old name is back", async () => (await mac.p.locator("#title").inputValue()) === "Ghost")
+
+  // The second click of a double click lands on the board
+  await mac.p.setViewportSize({ width: 760, height: 860 })
+  await openMenu(mac.p)
+  const cura = (await group.getByRole("button", { name: "Open in Cura" }).boundingBox())!, spot = [cura.x + 20, cura.y + cura.height / 2] as const
+  const rows = async () => (await call("get_mini")).rows.join(), untouchedRows = await rows()
+  await mac.p.mouse.dblclick(...spot)
+  await until("Cura is asked for once more", async () => mac.asked.length === names.length + 1)
+  assert.ok(await mac.p.evaluate(([x, y]) => document.elementFromPoint(x, y)!.matches(".board"), spot), "the board is below the menu")
+  await mac.p.waitForTimeout(600)
+  assert.equal(await rows(), untouchedRows, "a double click draws nothing")
+  await mac.p.setViewportSize({ width: 1280, height: 600 })
 
   const so = mac.asked.length, press = async () => { await openMenu(mac.p); await group.getByRole("button", { name: "Open in Cura" }).click() }
   await mac.p.route("**/print-link", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"The server is very busy. Try again in a minute."}' }))
@@ -306,7 +326,7 @@ try {
   await until("the page is offline", async () => /Offline/.test((await mac.p.locator(".offline").textContent())!))
   await press(); await says(mac.p, /You are offline/)
   server = await serve()
-  await until("the page is back", async () => (await mac.p.locator(".offline").textContent()) === "")
+  for (const p of [mac.p, anna]) await until("the page is back", async () => (await p.locator(".offline").textContent()) === "")
   assert.equal(mac.asked.length, so, "nothing is opened without a file")
   await mac.p.context().close()
   step("a mini opens in seven slicers, and the page stays")
@@ -514,8 +534,14 @@ try {
   await cleo.getByRole("button", { name: "Download 3MF" }).click()
   const [same] = await Promise.all([cleo.waitForEvent("download"), cleo.getByRole("button", { name: /^Bambu Studio and others/ }).click()])
   assert.ok(unzipSync(await readFile(await same.path()))["3D/3dmodel.model"])
-  await cleo.getByRole("button", { name: "Download 3MF" }).click(); await cleo.getByRole("button", { name: "Open in Cura" }).click()
-  await until("a slicer opens it too", async () => /Asked your browser to open Cura/.test((await cleo.locator(".toast").textContent())!))
+  const visiting = await computer("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", cleo.url())
+  await openMenu(visiting.p)
+  assert.deepEqual(await visiting.p.getByRole("group", { name: "Open in", exact: true }).getByRole("button").allTextContents(), names.map((n) => `Open in ${n}`))
+  await visiting.p.getByRole("button", { name: "Open in Cura" }).click()
+  await until("a slicer opens it too", async () => visiting.asked.length === 1)
+  assert.ok(!visiting.asked[0]!.includes(mini) && !visiting.asked[0]!.includes(cleo.url().split("/").at(-1)!), "without a link of the mini")
+  assert.ok((await unpacked(visiting.asked[0]!))["3D/3dmodel.model"])
+  await visiting.p.context().close()
   await cleo.waitForTimeout(5000); await shot(cleo, "view"); await shot(small, "view-phone")
   await small.evaluate(() => scrollTo(0, 700)); await small.waitForTimeout(200); await shot(small, "view-phone-below")
   await cleo.getByRole("button", { name: "Enlarge the 3D preview" }).click(); await cleo.waitForTimeout(300); await shot(cleo, "view-enlarged")
