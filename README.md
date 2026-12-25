@@ -242,6 +242,7 @@ mind the column, though. So stop the server, set the number back, and start the 
     node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.env.DATA_DIR + "/gridlings.db").exec("PRAGMA user_version = 2")'
 
 Do this only if the version before had paid plans already, and only with this version's database. To go back further, restore a backup.
+Starting this version again later brings the database up to date again.
 
 ### After restoring a backup
 

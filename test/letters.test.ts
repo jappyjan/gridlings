@@ -95,7 +95,9 @@ test("a shop from before the languages keeps its contracts, and the program befo
   // As the README says for going back
   assert.throws(() => openDatabase(dir, STEPS.slice(0, 2)), /newer program/)
   const set = new DatabaseSync(join(dir, FILE)); set.exec("PRAGMA user_version = 2"); set.close()
-  const back = openDatabase(dir, STEPS.slice(0, 2)); assert.equal(back.prepare("SELECT count(*) n FROM contracts").get()!.n, 1); back.close(); await rm(dir, { recursive: true })
+  const back = openDatabase(dir, STEPS.slice(0, 2)); assert.equal(back.prepare("SELECT count(*) n FROM contracts").get()!.n, 1); back.exec("UPDATE contracts SET lang = 'fr'"); back.close()
+  // And forward again: the column is there already, with the languages in it
+  const again = openDatabase(dir); assert.equal(again.prepare("SELECT lang FROM contracts").get()!.lang, "fr"); assert.equal(again.prepare("PRAGMA user_version").get()!.user_version, STEPS.length); again.close(); await rm(dir, { recursive: true })
 })
 
 test("the names of buttons and plans in the mails are those of the pages", () => {

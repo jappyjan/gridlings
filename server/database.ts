@@ -97,7 +97,8 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
     CREATE TABLE mails (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL) STRICT;
   `),
   // The language a contract was concluded in, and so of its mails and receipts. NULL is from before there was a choice: English.
-  (db) => db.exec("ALTER TABLE contracts ADD COLUMN lang TEXT"),
+  // It is there already if somebody went back to the version before, as the README says, and returns now.
+  (db) => { if (!db.prepare("SELECT 1 FROM pragma_table_info('contracts') WHERE name = 'lang'").get()) db.exec("ALTER TABLE contracts ADD COLUMN lang TEXT") },
 ]
 
 const versionOf = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()!.user_version as number
