@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http"
 import { readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
+import { date, time } from "../server/letters.ts"
 import { labelled, langOf, recognise } from "../server/words.ts"
 import { TEXTS } from "../server/pages.ts"
 import { LEGAL } from "./texts.ts"
@@ -12,7 +13,7 @@ import { en } from "../shared/lang/en/app.ts"
 import { es } from "../shared/lang/es/app.ts"
 import { fr } from "../shared/lang/fr/app.ts"
 import { GIVEN } from "../shared/names.ts"
-import { english, heard, LANGS, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
+import { english, format, heard, LANGS, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
 import { LETTERS, SHOP, TERMS_TEXTS } from "../shared/lang/shop.ts"
 import { euro } from "../shared/plans.ts"
 import { asText, terms } from "../shared/terms.ts"
@@ -79,6 +80,12 @@ test("the terms name every button as it is called, and are whole in every langua
 
 test("prices are written as in the language", () => {
   assert.deepEqual(LANGS.map((l) => [euro(1000, l), euro(150, l)]).flat().map((p) => p.replace(/\s/g, "_")), ["€10", "€1.50", "10_€", "1,50_€", "10_€", "1,50_€", "10_€", "1,50_€"])
+})
+
+test("the first of a month has its ordinal in French, and only there", () => {
+  const first = Date.UTC(2027, 0, 1, 12), eleventh = Date.UTC(2027, 0, 11, 12)
+  assert.deepEqual([format("fr", "date", first), date(first, "fr"), format("fr", "date", eleventh), date(eleventh, "fr"), date(first, "de"), date(first, "es")], ["1er janvier 2027", "1er janvier 2027", "11 janvier 2027", "11 janvier 2027", "1. Januar 2027", "1 de enero de 2027"])
+  assert.match(time(first, "fr"), /^1er janvier 2027/)
 })
 
 test("a starter has its names in every language, and is the same drawing", () => {

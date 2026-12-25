@@ -2,7 +2,7 @@
 // transaction of the database, so a contract, its payments, refunds and mails always change together.
 import { randomInt } from "node:crypto"
 import type { StatementSync } from "node:sqlite"
-import { addMonths, KEEP_YEARS, REMIND_DAYS, RETRY_DAYS, startsOver, unused, WITHDRAW_DAYS, type Contract, type Plan } from "../shared/plans.ts"
+import { addMonths, cleanNumber, KEEP_YEARS, REMIND_DAYS, RETRY_DAYS, startsOver, unused, WITHDRAW_DAYS, type Contract, type Plan } from "../shared/plans.ts"
 import type { Lang } from "../shared/say.ts"
 import * as letters from "./letters.ts"
 import type { From, Letter } from "./letters.ts"
@@ -38,15 +38,6 @@ const FORM_MS = 2 * HOUR, WAIT_MOST_MS = DAY
 /** After this nobody waits for a mail any more. */
 const MAIL_MS = 30 * DAY
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-
-/** As people type it: gl abcde fghjk */
-export const cleanNumber = (v: unknown) => { const s = typeof v === "string" ? v.slice(0, 100).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^GL/, "") : ""; return `GL-${s.slice(0, 5)}-${s.slice(5)}` }
-/** Null if mail cannot be sent there. */
-export function cleanEmail(v: unknown): string | null {
-  const s = typeof v === "string" ? v.trim() : ""
-  return s.length <= 254 && /^[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]{1,64}@[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]+\.[^\s@<>()[\]\\,;:".\u0000-\u001f\u007f]{2,}$/.test(s) ? s : null
-}
-export const sameEmail = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
 export class Contracts {
   #from: From

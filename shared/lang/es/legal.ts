@@ -37,6 +37,7 @@ export const es: LegalTexts = {
   browserAuthor: "Para una mini que ha empezado, el servidor guarda una forma cifrada irreversible de ese secreto, para reconocerle como su autor o autora. El secreto no se puede deducir de ella.",
   browserDelete: "Todo lo demás de esta lista permanece en su dispositivo hasta que borre los datos del sitio en su navegador. Está ahí porque lo necesitan las funciones que usted utiliza.",
   browserSession: "Mientras la pestaña está abierta, el navegador recuerda también qué mini quiere conservar mientras inicia sesión, qué tiene que decirle la página siguiente y en qué idioma llegó al sitio. Esto se borra al cerrar la pestaña.",
+  browserDraft: "Si cambia de idioma en medio de un formulario sobre un plan, el navegador recuerda lo que haya escrito en él hasta que la página se abra de nuevo. Nunca incluye datos de la tarjeta.",
   withoutSession: "Mientras la pestaña está abierta, el navegador recuerda también qué tiene que decirle la página siguiente y en qué idioma llegó al sitio. Esto se borra al cerrar la pestaña.",
   browserCookies: "Solo se utilizan cookies para tres cosas: si elige un idioma o instala la aplicación, una que contiene únicamente ese idioma, durante un año; si inicia sesión, una para ir a GitHub y volver, durante diez minutos, y otra que mantiene su sesión iniciada hasta 30 días. Ninguna se utiliza para nada más.",
   withoutCookies: "Solo se utiliza una cookie si elige un idioma o instala la aplicación. Contiene únicamente ese idioma, dura un año y no se utiliza para nada más.",

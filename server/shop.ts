@@ -1,6 +1,6 @@
 // What the pages about paid plans ask for. The prices, the country and who somebody is are checked here and in
 // billing.ts, whatever the page showed.
-import { cleanEmail, cleanNumber } from "./contracts.ts"
+import { cleanEmail, cleanNumber } from "../shared/plans.ts"
 import type { Account } from "./accounts.ts"
 import type { Ask } from "./api.ts"
 import { notices, orders, Refusal, strangersMail, tooMany, work } from "./limits.ts"

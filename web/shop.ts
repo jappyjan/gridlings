@@ -1,15 +1,15 @@
 // What the pages about paid plans share.
 import "./shop.css"
-import { euro, type Plan } from "../shared/plans.ts"
+import { cleanEmail, euro, type Plan } from "../shared/plans.ts"
 import type { Site } from "../shared/protocol.ts"
-import { spoken, t } from "../shared/say.ts"
+import { first, spoken, t } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import { leaving } from "./language.ts"
 import { days, page, wordsOf } from "./site.ts"
 
 const full = () => new Intl.DateTimeFormat(spoken(), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short", hourCycle: "h23" })
 /** With the time zone: this may have to prove something. */
-export const exactly = (at: number) => full().format(at)
+export const exactly = (at: number) => first(spoken(), full().format(at))
 /** As people write it in the language of this page */
 export const money = (cents: number) => euro(cents, spoken())
 export const planName = (plan: Plan) => t(`plan.${plan}`)
@@ -67,10 +67,10 @@ export function allRight(fields: { input: Field; check(): boolean }[]): boolean 
   bad[0]?.input.focus()
   return !bad.length
 }
-/** The server decides. This only catches typing errors early. */
+/** The server checks the same. */
 export const emailField = (value = "", hint = "") => {
   const input = el("input", { type: "email", name: "email", autocomplete: "email", required: true, maxLength: 254, value, autocapitalize: "none", spellcheck: false })
-  return field(t("shop.email"), input, () => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.value.trim()) ? "" : t("wrong.email")), hint)
+  return field(t("shop.email"), input, () => (cleanEmail(input.value) ? "" : t("wrong.email")), hint)
 }
 
 /** Runs once at a time, and the button says so to everybody. */

@@ -78,7 +78,7 @@ export const fr: LetterTexts = {
   "twice.what": "Nous avons reçu pour {id} un paiement de {price} qui ne compte pas, car tu avais déjà une formule, ou parce que la commande était fermée. Nous le remboursons en totalité sur le moyen de paiement que tu as utilisé. Cela peut prendre quelques jours.",
   "card.subject": "ta nouvelle carte",
   "card.what": "À partir de maintenant, nous débitons ta nouvelle carte pour {id}.",
-  "card.due": "Cela comprend les {price} qui n’avaient pas pu être débités : nous les débitons maintenant.",
+  "card.due": "Cela comprend le montant qui n’avait pas pu être débité ({price}) : nous le débitons maintenant.",
   "card.old": "L’ancienne carte est en cours de suppression chez {provider}.",
   "card.notYou": "Si ce n’était pas toi, écris-nous.",
   "address.subject": "ton adresse e-mail a été modifiée",

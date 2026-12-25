@@ -46,7 +46,7 @@ export async function openTerms(app: HTMLElement) {
   const all = terms({ operator: s.operator, terms: s.terms }, x, lang), parts = all.map(section)
   page(app, x.title, el("div", { className: "text terms-text" },
     p(x.intro), ...parts,
-    el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(asText(all, lang), "gridlings-terms.txt", "text/plain") }, t("shop.save")))))
+    el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(`${x.title.toLocaleUpperCase(lang)}\n\n${x.intro}\n\n\n${asText(all, lang)}`, "gridlings-terms.txt", "text/plain") }, t("shop.save")))))
   if (location.hash !== "#withdrawal") return
   const there = () => document.getElementById("withdrawal")!.scrollIntoView()
   there()
@@ -66,7 +66,7 @@ export async function openPrivacy(app: HTMLElement) {
     part(x.visit, p(x.visitAddress), ...(s.cloudflare ? [p(x.visitCloudflare)] : []), p(x.visitBasis)),
     part(x.draw, p(fill(x.drawStored, { author: t("name.author"), guest: t("name.guest") })), p(x.drawVersions), p(x.drawLinks), p(x.drawNames), p(x.drawBasis)),
     part(x.browser, p(x.browserKeeps), list([...x.browserList, accounts ? x.browserSecret : x.withoutSecret]), p(x.browserCopies), p(x.browserAuthor), p(x.browserDelete),
-      p(accounts ? x.browserSession : x.withoutSession), p(accounts ? x.browserCookies : x.withoutCookies)),
+      p(accounts ? x.browserSession : x.withoutSession), ...(shop ? [p(x.browserDraft)] : []), p(accounts ? x.browserCookies : x.withoutCookies)),
     ...(accounts ? [
       part(x.account, p(x.accountGitHub + (shop ? ` ${x.accountGitHubShop}` : "")), p(x.accountStores), list(x.accountList), p(x.accountOthers), p(x.accountBasis)),
       ...(shop ? [part(x.plan, p(x.accountStores), list(x.planList), p(x.planPays), p(x.planMails), p(x.planForms), p(fill(x.planBasis, values)))] : []),

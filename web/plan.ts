@@ -1,5 +1,5 @@
 // The part of the account page about the plan somebody bought. Nothing of it is there for anybody else.
-import type { Contract, PlanInfo } from "../shared/plans.ts"
+import type { Contract, PlanInfo, Prices } from "../shared/plans.ts"
 import { t } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import type { Site } from "../shared/protocol.ts"
@@ -20,7 +20,7 @@ const history = (c: Contract) => c.payments.length > 0 && el("table", { classNam
     el("td", {}, file(`/api/plan/receipt/${p.id}`, t("plan.download"), t("plan.downloadReceipt", { date: onDate(p.at), price: money(p.amount) })))))))
 
 /** `act` runs what a button does and shows what goes wrong, `again` shows the page anew and says something. */
-export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {
+export function planSection(info: PlanInfo, terms: Site["terms"], sold: Prices, status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {
   const c = info.contract, ended = info.ended.filter((e) => e.payments.length)
   if (!c && !ended.length) return null
   const button = (text: string, title: string, yes: string, body: string[], path: string, done: (answer: any) => string, sent: object = {}) => {
@@ -56,7 +56,7 @@ export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLEl
       edit,
       c.next?.failed && el("p", { className: "urgent" }, t("plan.declined")),
       !!c.wanted && el("p", {}, t("plan.wanted", { date: onDate(c.wanted!) })),
-      !!c.endsAt && el("p", {}, [t("plan.nothingMore"), ...left, t("plan.buyAgain")].join(" ")),
+      !!c.endsAt && el("p", {}, [t("plan.nothingMore", { date: onDate(c.endsAt!) }), ...left, ...(sold.month || sold.year ? [t("plan.buyAgain")] : []), ...(info.lifetime ? [t("plan.lifetimeAnytime")] : [])].join(" ")),
       c.plan === "lifetime" && el("p", {}, t("plan.lifetimeStays")),
       el("div", { className: "acts" },
         renews && button(t("plan.cancel"), t("plan.cancelAsk"), t("plan.cancel"), [c.next!.due ? t("plan.cancelNow") : t("plan.cancelOn", { date: onDate(c.next!.at) }), t("plan.cancelCard"), ...left], "/api/plan/cancel", (a: { endsAt: number }) => a.endsAt > Date.now() ? t("plan.cancelled", { date: onDate(a.endsAt) }) : t("plan.cancelledNow")),

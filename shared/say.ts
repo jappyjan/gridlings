@@ -46,8 +46,10 @@ export function format(lang: Lang, kind: "date" | "time" | "short", at: number) 
     ...(kind === "date" ? { day: "numeric", month: "long", year: "numeric" } : kind === "time" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { day: "numeric", month: "short" }),
     ...(!PAGE && { timeZone: "UTC" }),
   }))
-  return formats.get(key)!.format(at)
+  return first(lang, formats.get(key)!.format(at))
 }
+/** French has an ordinal for the first of a month only, and Intl does not know it. */
+export const first = (lang: Lang, date: string) => (lang === "fr" ? date.replace(/^1 (?=\p{L})/u, "1er ") : date)
 /** As people write it: 0.4 in English, 0,4 in the others. Files always keep the point. */
 export const decimal = (n: number | string, lang = here) => (lang === "en" ? String(n) : String(n).replace(".", ","))
 

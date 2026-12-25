@@ -4,7 +4,7 @@
 import { LETTERS, TERMS_TEXTS } from "../shared/lang/shop.ts"
 import type { en } from "../shared/lang/en/letters.ts"
 import { euro, REMIND_DAYS, WITHDRAW_DAYS, type Plan } from "../shared/plans.ts"
-import { fill, isLang, sayIn, type Lang, type Names, type Value } from "../shared/say.ts"
+import { fill, first, isLang, sayIn, type Lang, type Names, type Value } from "../shared/say.ts"
 import { asText, terms } from "../shared/terms.ts"
 import { siteTerms, TERMS, type Operator } from "./settings.ts"
 import { PROVIDERS, type Provider } from "./till.ts"
@@ -21,8 +21,8 @@ const DAY = 86_400_000
 // What counts for receipts and deadlines is the day where the seller is, and the shop is made for sellers in Germany.
 const day = { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Berlin" } as const, clock = { ...day, hour: "2-digit", minute: "2-digit", timeZoneName: "short" } as const
 const local = (lang: Lang) => (lang === "en" ? "en-GB" : lang)
-export const date = (at: number, lang: Lang) => new Intl.DateTimeFormat(local(lang), day).format(at)
-export const time = (at: number, lang: Lang) => new Intl.DateTimeFormat(local(lang), clock).format(at)
+export const date = (at: number, lang: Lang) => first(lang, new Intl.DateTimeFormat(local(lang), day).format(at))
+export const time = (at: number, lang: Lang) => first(lang, new Intl.DateTimeFormat(local(lang), clock).format(at))
 /** Contracts from before there was a choice are in English. */
 export const langOf = (of: Of): Lang => { const lang = typeof of === "string" ? of : of?.lang; return isLang(lang) ? lang : "en" }
 

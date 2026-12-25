@@ -41,6 +41,17 @@ export function addMonths(from: number, months: number): number {
   return Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d.getUTCDate(), last.getUTCDate()), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds())
 }
 
+// ---- what people type ----
+
+/** As people type it: gl abcde fghjk */
+export const cleanNumber = (v: unknown) => { const s = typeof v === "string" ? v.slice(0, 100).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^GL/, "") : ""; return `GL-${s.slice(0, 5)}-${s.slice(5)}` }
+/** Null if mail cannot be sent there. */
+export function cleanEmail(v: unknown): string | null {
+  const s = typeof v === "string" ? v.trim() : ""
+  return s.length <= 254 && /^[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]{1,64}@[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]+\.[^\s@<>()[\]\\,;:".\u0000-\u001f\u007f]{2,}$/.test(s) ? s : null
+}
+export const sameEmail = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
+
 // ---- what the pages are told ----
 
 export type Payment = { id: number; at: number; amount: number; refunded: number; /** Of that, what the provider has not confirmed yet */ onItsWay?: number; from?: number; until?: number; twice?: boolean }

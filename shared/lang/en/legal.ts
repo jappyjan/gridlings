@@ -37,6 +37,7 @@ export const en = {
   browserAuthor: "For a mini you started, the server stores a scrambled form of that secret, to know you as its author. The secret cannot be worked out from it.",
   browserDelete: "Everything else in this list stays on your device until you delete the site's data in your browser. It is there because the functions you use need it.",
   browserSession: "While the tab is open, it also remembers which mini you want to keep while you sign in, what the next page has to tell you, and in which language you came to the site. This is gone when you close the tab.",
+  browserDraft: "If you change the language in the middle of a form about a plan, the browser remembers what you typed there until the page has opened again. Card details are never among it.",
   withoutSession: "While the tab is open, it also remembers what the next page has to tell you and in which language you came to the site. This is gone when you close the tab.",
   browserCookies: "Cookies are set only for three things: if you choose a language or install the app, one that holds nothing but this language, for a year; if you sign in, one for the way to GitHub and back, for ten minutes, and one that keeps you signed in for up to 30 days. None of them is used for anything else.",
   withoutCookies: "A cookie is set only if you choose a language or install the app. It holds nothing but this language, stays for a year, and is not used for anything else.",

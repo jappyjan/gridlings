@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import type { en } from "../shared/lang/en/app.ts"
 import { SHOP, TERMS_TEXTS } from "../shared/lang/shop.ts"
-import type { Lang } from "../shared/say.ts"
+import { format, type Lang } from "../shared/say.ts"
 import { settings, startGitHub } from "./github.ts"
 import { startServer } from "./harness.ts"
 import { ALL, browser, context, HTML, look, page, step, until, wrong } from "./look.ts"
@@ -50,6 +50,10 @@ async function shopTour(lang: Lang, width: number, height: number, user: number)
   await p.goto(`${shop}/checkout?card`); await button("card.enter").waitFor(); await look(p, lang, "card"); await p.goto(`${shop}/pricing`); await p.locator("#lifetime").waitFor(); await look(p, lang, "shop-pricing-plan")
   await p.goto(`${shop}/checkout?plan=lifetime`); await p.locator(".sum").waitFor(); await look(p, lang, "checkout-lifetime")
   await account(); await dialog(say("plan.cancel"), "account-cancel"); await p.locator("dialog[open] button").filter({ hasText: say("plan.cancel") }).click(); await until("cancelled", async () => (await p.locator(".plan").innerText()).includes(say("plan.endsOn"))); await look(p, lang, "account-cancelled")
+  // What is said about another contract has nothing to do with the own one.
+  await p.goto(`${shop}/cancel`); await p.locator("#contract").fill("GL-AAAAA-BBBBB"); await p.locator("#email").fill(mail); await button("end.button").click(); await h1("end.done")
+  const ends = await p.evaluate(async () => (await (await fetch("/api/plan")).json()).contract.endsAt as number)
+  assert.ok(!(await p.locator("main").innerText()).includes(format(lang, "date", ends)), `${lang}: the date of the own contract`)
   await c.close()
 }
 
@@ -59,7 +63,7 @@ try {
   step("every page about paid plans, too")
 
   // Changing the language in the middle of something: what was typed stays, an order goes on, and what was sent is shown again.
-  const buyer = await page(await context("de")), choose = async (l: Lang) => { await Promise.all([buyer.waitForEvent("load"), buyer.locator(".language select").first().selectOption(l)]); await until(l, async () => (await buyer.locator("html").getAttribute("lang")) === l) }
+  const buyer = await page(await context("de")), choose = async (l: Lang) => { await buyer.locator(".language select").first().focus(); await Promise.all([buyer.waitForEvent("load"), buyer.locator(".language select").first().selectOption(l)]); await until(l, async () => (await buyer.locator("html").getAttribute("lang")) === l); await buyer.waitForLoadState("networkidle"); assert.ok(await buyer.evaluate(() => !!document.activeElement?.matches(".language select")), "the keyboard is where it was") }
   await buyer.goto(`${shop}/cancel`); await buyer.locator("input[name=type][value=cause]").check(); await buyer.locator("[name=reason]").fill("Zu viele Drachen"); await buyer.locator("#contract").fill("GL-AAAAA-BBBBB"); await buyer.locator("#email").fill("eve@example.net")
   await choose("fr"); await buyer.locator("#contract").waitFor()
   assert.deepEqual(await buyer.evaluate(() => [...new FormData(document.querySelector("main form") as HTMLFormElement).values()]), ["cause", "Zu viele Drachen", "GL-AAAAA-BBBBB", "eve@example.net", "soon", ""])

@@ -1,10 +1,10 @@
 // Brings contracts.ts and the provider together: takes orders, and once a minute charges, refunds and looks at what is
 // still open. Whatever is done at the provider is written down before, so after a crash it is clear what to ask about.
 import { randomBytes } from "node:crypto"
-import { euro, isPlan, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
+import { cleanEmail, cleanNumber, euro, isPlan, sameEmail, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
 import { isLang, type Lang } from "../shared/say.ts"
 import type { Account, Accounts } from "./accounts.ts"
-import { cleanEmail, cleanNumber, Contracts, sameEmail, type Pay, type Q, type Row } from "./contracts.ts"
+import { Contracts, type Pay, type Q, type Row } from "./contracts.ts"
 import * as letters from "./letters.ts"
 import type { From } from "./letters.ts"
 import { addresses, complain, noticeMail, noticeOwner, Refusal, strangers } from "./limits.ts"
@@ -54,6 +54,8 @@ export class Billing {
   /** Where banks want to ask their customers. Not stored: it is of use for a few minutes only. */
   #steps = new Map<number, NonNullable<Order["step"]>>()
   #looked = new Map<number, number>()
+  /** Payments about which the provider could not be asked the last time */
+  #doubts = new Set<number>()
 
   constructor(accounts: Accounts, shop: Shop, changed: () => void) {
     this.#accounts = accounts
@@ -166,7 +168,12 @@ export class Billing {
       let c = mine(), seen: Look["state"] | undefined, unsure = false
       if (c.state === "active" && c.period > 0) return this.#show(id)
       const open = this.#books((q) => this.contracts.payments(q, id)).findLast((p) => p.state === "new" || p.state === "open")
-      if (open && this.#mayLook(open.id)) seen = await this.#settle(open.id).catch((e) => { this.#say(e); unsure = true; return undefined })
+      if (open && this.#mayLook(open.id)) {
+        this.#doubts.delete(open.id)
+        seen = await this.#settle(open.id).catch((e) => { this.#say(e); this.#doubts.add(open.id); return undefined })
+      }
+      // Also if it was asked for only a moment ago, and nobody asks again yet
+      unsure = !!open && this.#doubts.has(open.id)
       c = mine()
       const last = this.#books((q) => this.contracts.payments(q, id)).at(-1)
       // The card is saved, and nothing was charged to it yet. Also if that did not work a moment ago.
@@ -325,7 +332,7 @@ export class Billing {
   #mayLook(id: number) {
     const now = performance.now()
     if ((this.#looked.get(id) ?? -Infinity) > now - 1000) return false
-    if (this.#looked.size > 1000) this.#looked.clear()
+    if (this.#looked.size > 1000) { this.#looked.clear(); this.#doubts.clear() }
     this.#looked.set(id, now)
     return true
   }

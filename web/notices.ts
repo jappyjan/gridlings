@@ -1,6 +1,6 @@
 // Cancelling and withdrawing without signing in. The page never learns whether there is such a contract: that is only
 // said by mail, to the address that belongs to it.
-import { WITHDRAW_DAYS, type PlanInfo } from "../shared/plans.ts"
+import { cleanNumber, sameEmail, WITHDRAW_DAYS, type PlanInfo } from "../shared/plans.ts"
 import { spoken, t } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import { afterwards, allRight, closed, draft, emailField, exactly, field, fillIn, linked, press, values } from "./shop.ts"
@@ -69,8 +69,9 @@ export async function openCancel(app: HTMLElement) {
     const sent = { type: cause() ? "cause" : "ordinary", reason: cause() ? reason.value : "", contract: s.contract.input.value, email: s.email.input.value, until: when() === "day" ? until.value : "", now: when() === "now", lang: spoken() }
     const a = await ask<Answer>("POST", "/api/cancel", sent)
     // Only for one's own contract, which one may see anyway
-    const now = s.own && (await ask<PlanInfo>("GET", "/api/plan").catch(() => null))?.contract
-    cancelled(app, { ...a, cause: cause() ? reason.value.trim() : "", when: when(), until: until.value, endsAt: now?.id === s.own?.id ? now?.endsAt : undefined }, s.contact)
+    const own = s.own && cleanNumber(sent.contract) === s.own.id && sameEmail(sent.email.trim(), s.own.email)
+    const now = own && (await ask<PlanInfo>("GET", "/api/plan").catch(() => null))?.contract
+    cancelled(app, { ...a, cause: cause() ? reason.value.trim() : "", when: when(), until: until.value, endsAt: now && now.id === s.own?.id ? now.endsAt : undefined }, s.contact)
   }))
   page(app, title, el("p", {}, `${t("end.lead")} ${afterwards(s.terms)}`), form, el("p", {}, ...linked(t("end.recent", { n: WITHDRAW_DAYS }), "/withdraw")))
 }

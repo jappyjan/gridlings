@@ -57,7 +57,7 @@ export async function openAccount(app: HTMLElement, says = "") {
     el("p", {}, paid ? t("plan.stay") : unlimited ? t("account.stay") : t("account.terms", { free: days(terms.freeDays), locked: days(terms.lockedDays) })),
     el("p", {}, t(plans ? "plan.known" : "account.known")),
     noPlan && el("p", { role: "alert" }, noPlan),
-    plan && plans!.planSection(plan, terms, status, (text) => openAccount(app, text)),
+    plan && plans!.planSection(plan, terms, shop!.prices, status, (text) => openAccount(app, text)),
     el("div", { className: "tools-row" }, el("a", { className: "primary", href: "/gallery" }, t("link.gallery")),
       el("button", { type: "button", className: "secondary", onclick: leave(false) }, t("account.signOut")), el("button", { type: "button", className: "secondary", onclick: leave(true) }, t("account.signOutAll"))),
     el("section", { "aria-labelledby": "end" }, el("h2", { id: "end" }, t("account.end")),

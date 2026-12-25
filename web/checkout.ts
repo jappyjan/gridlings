@@ -49,7 +49,7 @@ const typed = { country: "", email: "", ...draft.take<{ country: string; email: 
 function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, status: HTMLElement) {
   const title = t("order.title"), other = el("p", {}, el("a", { href: "/pricing" }, t("order.other")))
   const no = info.granted ? t("shop.unlimited") : info.contract?.plan === "lifetime" ? t("shopNo.lifetime")
-    : info.contract?.endsAt && plan !== "lifetime" ? t("order.cancelled", { date: onDate(info.contract.endsAt) })
+    : info.contract?.endsAt && plan !== "lifetime" ? t("order.cancelled", { date: onDate(info.contract.endsAt) }) + (info.lifetime ? ` ${t("plan.lifetimeAnytime")}` : "")
     : info.contract && plan !== "lifetime" ? t("shopNo.subscription") : plan === "lifetime" && !info.lifetime ? t("order.notNow") : ""
   if (no) return page(app, title, status, el("p", {}, no), el("a", { className: "primary", href: "/account" }, t("link.account")))
   const { amount, credit } = plan === "lifetime" ? info.lifetime! : { amount: price, credit: 0 }
@@ -76,7 +76,7 @@ function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, statu
     mail.textContent = email.input.value.trim() || t("order.noEmail")
     Object.assign(typed, { country: select.value, email: email.input.value })
   }
-  const f = el("form", { className: "paper", noValidate: true, "aria-label": title, oninput: show, onchange: show }, country.box, abroad, email.box, sum, status)
+  const f = el("form", { className: "paper", noValidate: true, "aria-label": title, oninput: () => { status.textContent = ""; show() }, onchange: show }, country.box, abroad, email.box, sum, status)
   f.addEventListener("submit", press(button, status, async () => {
     if (select.value === "other" || !allRight([country, email])) return
     const made = await ask<Order>("POST", "/api/orders", { plan, country: select.value, email: email.input.value.trim(), amount, lang: spoken() })

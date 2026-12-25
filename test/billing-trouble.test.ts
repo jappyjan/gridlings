@@ -58,6 +58,12 @@ test("a crash between any two steps of a renewal never charges twice", async () 
   }
 })
 
+test("whoever looks again at once while the provider is away still hears that the payment is not known", async () => {
+  const s = await shop(), me = s.login(), o = await s.order(me, "lifetime"); s.sumup.pay(o.form!.checkout); s.sumup.down = true
+  assert.equal((await s.billing.check(me, o.id)).unsure, true); assert.equal((await s.billing.check(me, o.id)).unsure, true, "also within the second in which nobody asks again")
+  s.sumup.down = false; assert.equal((await s.check(me, o.id)).state, "active"); assert.ok(!(await s.billing.check(me, o.id)).unsure)
+})
+
 test("two servers at the same time: only the newest charges, and only once", async () => {
   const s = await shop(), me = s.login(), id = await s.buy(me, "month"), next = s.serve()
   at(s.contract(id).paid_until + HOUR)
