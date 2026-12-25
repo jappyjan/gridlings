@@ -121,7 +121,7 @@ export const en = {
   "pay.confirm": "Confirm it with your bank.",
   "pay.asking": "Checking…",
   "pay.wrong": "That did not work. Check what you entered, or use another card. We are checking that nothing was charged.",
-  "pay.unsure": "We cannot ask SumUp right now whether you have paid already. If you have, wait here: this page goes on by itself.",
+  "pay.unsure": "We cannot ask SumUp right now whether you have paid already. If you have, do not pay again. Wait here: this page goes on by itself.",
   "pay.unsureForm": "We cannot reach SumUp right now. If you have paid already, do not pay again. Wait here: this page goes on by itself.",
   "pay.blocked": "The payment form could not be loaded. Your browser or an extension may block it.",
 

@@ -547,7 +547,7 @@ export const de: Texts = {
   "get.openOne": "In {slicer} öffnen",
   "get.linking": "Der Link für {slicer} wird erstellt.",
   "get.linkFailed": "Der Link konnte nicht erstellt werden. Prüfe deine Verbindung und versuche es noch einmal.",
-  "get.asked": "Dein Browser soll jetzt {slicer} öffnen.",
+  "get.asked": "Dein Browser wurde gebeten, {slicer} zu öffnen.",
   "get.trust": "Wenn {slicer} fragt, ob du dieser Seite vertraust, wähle Ja, damit es weitergeht.",
   "get.match": "Ordne dann im Importfenster die Farben deinen Filamenten zu und bestätige.",
   "get.nothing": "Wenn nichts passiert, installiere {slicer} oder lade die Datei normal herunter.",

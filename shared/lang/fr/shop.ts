@@ -49,7 +49,7 @@ export const fr: ShopTexts = {
   "pricing.month": "Choisir le mensuel",
   "pricing.year": "Choisir l’annuel",
   "pricing.lifetime": "Choisir à vie",
-  "pricing.credit": "{credit} pour les jours restants de ton abonnement sont déduits du prix de {price}.",
+  "pricing.credit": "Nous déduisons {credit} du prix de {price} pour les jours restants de ton abonnement.",
   "pricing.back": "Remboursement intégral pendant {days}, sans aucune question.",
   "pricing.total": "Ces prix sont des prix totaux. {noVat}",
   "pricing.eu": "Pour l’instant, les formules payantes ne sont proposées que dans l’UE. La version gratuite fonctionne partout.",
@@ -114,7 +114,7 @@ export const fr: ShopTexts = {
   "pay.confirm": "Confirme auprès de ta banque.",
   "pay.asking": "Vérification…",
   "pay.wrong": "Cela n’a pas fonctionné. Vérifie ta saisie ou utilise une autre carte. Nous vérifions que rien n’a été débité.",
-  "pay.unsure": "Nous ne pouvons pas demander à SumUp pour l’instant si tu as déjà payé. Si c’est le cas, attends ici : cette page continue toute seule.",
+  "pay.unsure": "Nous ne pouvons pas demander à SumUp pour l’instant si tu as déjà payé. Si c’est le cas, ne paie pas une deuxième fois. Attends ici : cette page continue toute seule.",
   "pay.unsureForm": "SumUp est injoignable pour l’instant. Si tu as déjà payé, ne paie pas une deuxième fois. Attends ici : cette page continue toute seule.",
   "pay.blocked": "Le formulaire de paiement n’a pas pu être chargé. Ton navigateur ou une extension le bloque peut-être.",
 
