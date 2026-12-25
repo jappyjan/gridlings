@@ -194,7 +194,8 @@ with accounts on. If one is missing, nothing is on sale and the log says at the 
 ### Set up
 
 1. Make a backup and check that it is complete. The first start with this version changes the database, and keeps a copy of how it was.
-2. Read `shared/terms.ts` and the part about plans in `web/legal.ts`, and have them checked. They are drafts, not legal advice.
+2. Read `terms.ts` and the parts about plans in `legal.ts` and `letters.ts` in each folder of `shared/lang/`, and have them checked in every language.
+   They are drafts, not legal advice.
 3. Create a new API key in the developer settings of your SumUp account, and a mailbox for sending. With `smtp://` the mail server must offer
    encryption, unless it runs on the same computer. For one that cannot, add `?requireTLS=false` to `SMTP_URL`.
 4. Set the variables with `PAYMENTS=1` alone. Buy lifetime yourself, look at the mails, and withdraw on `/account`: SumUp must show the refund.
@@ -219,6 +220,8 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
   A refund that you make by hand at SumUp is seen before the server refunds anything itself.
 - **Public forms:** `/cancel` and `/withdraw` work without signing in, and are linked on every page. They act if number and email address
   match. If not, or if it cannot be done by itself (a late withdrawal, lifetime, a good cause), you get a mail with what was typed: **look at it, and answer the person.**
+- **Languages:** a contract is concluded in the language of the page it was ordered on. Its mails, receipts and terms stay in that language, whatever its owner
+  reads the site in later. Whoever sends a public form that belongs to no contract is answered in the language of the form. You always get English.
 - **Mail** waits in the database until the mail server takes it. After 30 days it is given up, and the log says how many.
 - **Afterwards:** when a subscription ends, all minis start over with `FREE_DAYS`. After a withdrawal or a charge that the bank took back they do not, but nothing is
   deleted before `LOCKED_DAYS`.
@@ -226,8 +229,19 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
 Setting `PAYMENTS=0` stops sales only. Running subscriptions renew, and people can cancel, as long as the key and the mailbox stay set.
 Without the key nobody is charged and their plans just go on.
 
+The pages about plans are not for search engines, and nothing of them is stored on a device: they need a connection.
+
 What the law makes you keep about a purchase stays in the database after an account is deleted, without the email address. The server
 deletes it 8 years after the end of the year in which the contract ended.
+
+### Going back to an earlier version
+
+This version adds one column to the table of contracts, for their language. The version before does not start with a newer database. It does not
+mind the column, though. So stop the server, set the number back, and start the earlier version. Nothing is lost:
+
+    node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.env.DATA_DIR + "/gridlings.db").exec("PRAGMA user_version = 2")'
+
+Do this only if the version before had paid plans already, and only with this version's database. To go back further, restore a backup.
 
 ### After restoring a backup
 
@@ -341,6 +355,8 @@ All texts are in `shared/lang/<language>/`:
 | `app.ts` | the app, messages of the server, lines of the history |
 | `public.ts` | the start page and the guides |
 | `legal.ts` | the privacy notice and the imprint |
+| `shop.ts`, `terms.ts` | the pages about paid plans, and the terms |
+| `letters.ts` | mails and receipts |
 
 - **Change a text:** change it in all four. If an entry is missing or too much, `pnpm typecheck` fails. If a placeholder such as `{n}` differs, `pnpm test` fails.
 - **Add a text:** put it into `en/app.ts` first, then into the others, and show it with `t("its.key")`. The server sends keys, never
@@ -411,7 +427,7 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `server/contracts.ts`, `server/billing.ts` | what is agreed and paid, and doing it at the provider |
 | `server/till.ts`, `server/sumup.ts` | what a payment provider has to do, and SumUp |
 | `server/shop.ts`, `server/letters.ts`, `server/post.ts` | requests about plans, the texts of the mails, and sending them |
-| `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and the draft of the terms |
+| `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and putting the terms together |
 | `web/pricing.ts`, `web/checkout.ts`, `web/plan.ts`, `web/notices.ts` | choosing, ordering, the plan in the account, cancelling and withdrawing |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
 | `web/sw.ts`, `web/worker.ts`, `web/net.ts`, `web/reach.ts`, `web/copies.ts` | opening without a connection, and the copies of recent minis |
