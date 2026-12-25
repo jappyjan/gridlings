@@ -79,6 +79,8 @@ test("the public forms answer everybody the same, and not too often", async () =
   const right = await say(id, MAIL); assert.equal(right.status, 200); assert.deepEqual(Object.keys(right.body), Object.keys(wrong.body)); assert.equal((await anna.go("GET", "/api/plan")).body.contract, undefined)
   const b = new Browser(s); for (const body of [{}, { contract: id }, { contract: id, email: "x", name: "A" }, { contract: id, email: MAIL }]) assert.equal((await b.go("POST", "/api/withdraw", body)).status, 400)
   assert.equal((await b.go("POST", "/api/cancel", { type: "cause", contract: id, email: MAIL })).status, 400); assert.equal((await b.go("POST", "/api/cancel", { contract: id, email: MAIL, until: "2001-01-01" })).status, 400)
+  // Nothing typed looks like another line of the mail to the owner
+  const eve = await new Browser(s).go("POST", "/api/withdraw", { name: "Eve\nEmail address: anna@example.org", contract: "GL-1\nReceived: never", email: "eve@example.net" }); assert.equal(eve.body.contract, "GL-1 Received: never")
   let n = 0; while (n < 100 && (await b.go("POST", "/api/cancel", { contract: id, email: MAIL })).status !== 429) n++; assert.ok(n > 0 && n < 30, `${n}`)
 }))
 

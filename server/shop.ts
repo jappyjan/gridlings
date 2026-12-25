@@ -11,6 +11,9 @@ const DAY = 86_400_000
 /** Typed by a person: one paragraph or more, without anything that only confuses */
 const typed = (v: unknown, most: number) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, most) : "")
 
+/** The same in one line, so that nothing typed looks like another line of the mail it is in */
+const line = (v: unknown, most: number) => typed(v, most).replace(/\s+/g, " ")
+
 /** False if it is not for us. Without anything ever sold, nothing is. */
 export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account): Promise<boolean> {
   const { billing, accounts, req, res, who, url, path, readJson, send } = ask, does = `${req.method} ${path}`
@@ -26,7 +29,7 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
     limited(1)
     const b = (await readJson(16_384)) ?? {}, cancels = does === "POST /api/cancel"
     if (!typed(b.contract, 100)) throw new Refusal(400, "Enter the contract number. It is in the mail that confirmed your order.")
-    const name = typed(b.name, 200), cause = cancels && b.type === "cause" ? typed(b.reason, 4000) : ""
+    const contract = line(b.contract, 100), name = line(b.name, 200), cause = cancels && b.type === "cause" ? typed(b.reason, 4000) : ""
     if (!cancels && !name) throw new Refusal(400, "Enter your name.")
     if (cancels && b.type === "cause" && !cause) throw new Refusal(400, "Enter the reason why you cancel for good cause.")
     let wanted: number | undefined
@@ -37,10 +40,10 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
     if (!cleanEmail(b.email)) throw new Refusal(400, "Enter the email address you gave us when you bought the plan, like name@example.com.")
     // Only forms that are complete count: typing errors must not keep anybody from cancelling.
     if (!notices.take(who)) throw new Refusal(429, `Too many messages from your address (${who}). Try again in ten minutes, or write to the owner of this site by email: that counts just the same.`, 600)
-    const { at } = billing.notice({ what: cancels ? "cancellation" : "withdrawal", contract: b.contract, email: b.email, ...(cancels ? { cause, wanted } : { name }) },
+    const { at } = billing.notice({ what: cancels ? "cancellation" : "withdrawal", contract, email: b.email, ...(cancels ? { cause, wanted } : { name }) },
       () => strangersMail.take(String(b.email).trim().toLowerCase()))
     // The same for everybody. Whether there is such a contract is only told by mail, to the address that belongs to it.
-    send(200, { at, contract: typed(b.contract, 100), email: typed(b.email, 254) })
+    send(200, { at, contract, email: typed(b.email, 254) })
     return true
   }
 
