@@ -521,7 +521,7 @@ a.secondary { color: inherit; }
 /* Phones: the scene fills the screen in front of the text and shows it through. web/home.ts moves the text. */
 @media (max-width: 860px) and (orientation: portrait) {
   .start .top { position: absolute; z-index: 2; gap: 2px 16px; }
-  .start .offer { position: static; flex: 0 0 100%; padding: 8px 0; }
+  .start .offer { position: static; flex: 0 0 100%; padding: 8px 0; z-index: auto; }
   /* Out of the way of the buttons, which are at the bottom of the first screen */
   .notice { top: calc(max(6px, env(safe-area-inset-top)) + 96px); bottom: auto; }
   .offline-bar:not(:empty) ~ .ways-in .install { display: none; }
@@ -551,7 +551,7 @@ a.secondary { color: inherit; }
 }
 
 /* Only where the browser offers it. It comes first in a row that ends on the right, and on phones it hangs below that row, so nothing moves. */
-@media (max-width: 860px) { .install { position: absolute; z-index: 2; top: calc(100% - 12px); right: var(--pad); } }
+@media (max-width: 860px) { .install { position: absolute; z-index: 2; top: calc(100% - 6px); right: var(--pad); } }
 .install[hidden] { display: none; }
 @media (max-width: 860px) and (orientation: portrait) { .top:has(.offer:not([hidden])) .install { top: auto; bottom: 1px; } }
 /* Without a script nothing moves: the picture, then the texts one after the other. */

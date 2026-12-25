@@ -244,6 +244,27 @@ try {
   await opened.goto(site + "/"); await says(opened, ".offline-bar", /./); await opened.locator('[data-start="knight"]').waitFor(); assert.equal(new URL(opened.url()).pathname, "/")
   await back()
   step("the app can be installed when the browser says so, and opens in the language of the person")
+  // On phones the button hangs below the row of links, where the offer of another language is too. A tap must reach what is written there.
+  await Promise.all([320, 412, 800].map(async (width) => {
+    const c = await browser.newContext({ locale: "en", viewport: { width, height: width === 800 ? 360 : 740 } }), p = await c.newPage()
+    for (const path of ["/", "/de", "/fr", "/es"]) {
+      await p.goto(site + path)
+      if (path !== "/") await p.locator(".offer:not([hidden])").waitFor()
+      const covered = () => p.evaluate(() => {
+        dispatchEvent(new Event("beforeinstallprompt", { cancelable: true }))
+        return [".install", "#open-file", ".offer:not([hidden])"].flatMap((name) => {
+          const e = document.querySelector<HTMLElement>(name); if (!e) return []
+          const words = document.createRange(); words.selectNodeContents(e); const r = words.getBoundingClientRect()
+          if (!r.width) return [name + " is not shown"]
+          return [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + 2, r.bottom - 2], [r.right - 2, r.bottom - 2]].some(([x, y]) => document.elementFromPoint(x!, y!) !== e) ? [name] : []
+        })
+      })
+      await until("the button to install is there", async () => !(await covered()).includes(".install is not shown"))
+      assert.deepEqual(await covered(), [], `${path} at ${width} px`)
+    }
+    await c.close()
+  }))
+  step("on phones nothing covers the button to install, the file or the other language")
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()
