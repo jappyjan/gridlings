@@ -24,6 +24,9 @@ type Row = {
 /** What is known besides the database: the latest change, and whether something next to the drawing says it is owned. */
 export type Seen = { changed: number; marked: boolean }
 
+/** The one place that decides whether an account is unlimited: the owner of the site granted it, or it is paid for. Neither ends the other. */
+export const PLAN = "CASE WHEN a.plan = 'free' AND EXISTS (SELECT 1 FROM contracts c WHERE c.account = a.id AND c.state = 'active') THEN 'unlimited' ELSE a.plan END AS plan"
+
 export const hash = (secret: string) => createHash("sha256").update(secret).digest("hex")
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 /** Whether this is the secret with that hash */
@@ -182,10 +185,28 @@ export class Accounts {
     }
   }
 
+  // ---- for the paid plans, which are in the same database ----
+
+  /** All or nothing. Also while nobody can sign in: whoever paid can still cancel. */
+  books<T>(f: (q: (sql: string) => StatementSync) => T): T {
+    if (!this.#db) throw down()
+    try { return inOneGo(this.#db, () => f((sql) => this.#q(sql))) } catch (e) {
+      const code = (e as { errcode?: number })?.errcode
+      if (e instanceof Refusal || code === undefined) throw e
+      // A rule of the tables stopped it, such as one plan at a time. The database itself is fine.
+      if ((code & 0xff) === 19) complain("rule", `A change to the paid plans was stopped, because it breaks a rule of the database: ${(e as Error).message}`)
+      if ((code & 0xff) === 19) throw new Refusal(409, "Something else happened to your plan at the same moment. Reload the page and look before you try again.")
+      this.#excuse(e)
+      throw down()
+    }
+  }
+  /** Of all servers on this data, this is the one started last. Only that one charges, refunds and sends mail on its own. */
+  get latest() { return this.#try(false, () => this.#get("server") === this.#server) }
+
   // ---- how long a mini stays ----
 
   #row(id: string) {
-    return this.#q("SELECT m.*, a.plan, a.free_since FROM minis m LEFT JOIN accounts a ON a.id = m.owner WHERE m.id = ?").get(id) as Row | undefined
+    return this.#q(`SELECT m.*, ${PLAN}, a.free_since FROM minis m LEFT JOIN accounts a ON a.id = m.owner WHERE m.id = ?`).get(id) as Row | undefined
   }
   /** When an owned mini is locked and deleted. Null: never, also if anything about it is unclear. */
   #period(r: Row): { lock: number; end: number } | null {
@@ -245,7 +266,7 @@ export class Accounts {
   changed(id: string, at: number) { if (Date.now() >= this.#busyUntil) this.#try(null, () => this.#q("UPDATE minis SET changed_at = ?1 WHERE id = ?2 AND changed_at < ?1").run(at, id)) }
 
   #hasRoom(account: string) {
-    const a = this.#q("SELECT plan FROM accounts WHERE id = ?").get(account)
+    const a = this.#q(`SELECT ${PLAN} FROM accounts a WHERE a.id = ?`).get(account)
     return !!a && (a.plan === "unlimited" || this.#count(account) < TERMS.most)
   }
   #count(account: string) { return this.#q("SELECT count(*) n FROM minis WHERE owner = ? AND removing IS NULL").get(account)!.n as number }
@@ -288,7 +309,8 @@ export class Accounts {
         complain("not the latest", "Another server was started later on this data, so this one removes no minis. If the other one is gone, restart this one.")
         return []
       }
-      const old = this.#q("SELECT id FROM minis WHERE removing IS NULL AND ((owner IS NULL AND changed_at <= ?) OR kept_at <= ?)").all(now - TERMS.anonymous, now - TERMS.free - TERMS.locked)
+      // Those of unlimited accounts stay anyway.
+      const old = this.#q(`SELECT id FROM (SELECT m.id, ${PLAN} FROM minis m LEFT JOIN accounts a ON a.id = m.owner WHERE m.removing IS NULL AND ((m.owner IS NULL AND m.changed_at <= ?) OR m.kept_at <= ?)) WHERE plan IS NOT 'unlimited'`).all(now - TERMS.anonymous, now - TERMS.free - TERMS.locked)
       return (old as { id: string }[]).map((r) => r.id)
     })
   }
@@ -382,7 +404,7 @@ export class Accounts {
   /** Null if nobody is signed in with it, or nobody can tell. */
   who(token: string | undefined): Account | null {
     if (!token || this.status !== "on") return null
-    return this.#try(null, () => (this.#q("SELECT a.id, a.plan FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ? AND s.expires_at > ?").get(hash(token), Date.now()) as Account | undefined) ?? null)
+    return this.#try(null, () => (this.#q(`SELECT a.id, ${PLAN} FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ? AND s.expires_at > ?`).get(hash(token), Date.now()) as Account | undefined) ?? null)
   }
   count(who: Account) { return this.#try(0, () => this.#count(who.id)) }
   signOut(token: string, everywhere = false) {
@@ -390,12 +412,13 @@ export class Accounts {
       ? this.#q("DELETE FROM sessions WHERE account = (SELECT account FROM sessions WHERE hash = ?)").run(hash(token))
       : this.#q("DELETE FROM sessions WHERE hash = ?").run(hash(token)))
   }
-  /** Returns the minis that go with it. `expected`: how many the person agreed to lose. */
-  deleteAccount(who: Account, expected: unknown): string[] {
+  /** Returns the minis that go with it. `expected`: how many the person agreed to lose. `also`: what else ends with it. */
+  deleteAccount(who: Account, expected: unknown, also: (q: (sql: string) => StatementSync) => void): string[] {
     return this.#must(() => {
       const n = this.#count(who.id)
       if (n !== expected) throw new Refusal(409, `The number of your minis has changed: there are ${n} now. Check again, then confirm once more.`)
       const ids = (this.#q("SELECT id FROM minis WHERE owner = ?").all(who.id) as { id: string }[]).map((r) => r.id)
+      also((sql) => this.#q(sql))
       this.#q("UPDATE minis SET removing = coalesce(removing, 'deleted'), owner = NULL WHERE owner = ?").run(who.id)
       this.#q("DELETE FROM accounts WHERE id = ?").run(who.id) // and with it the sessions
       return ids

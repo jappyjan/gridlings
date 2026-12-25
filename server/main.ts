@@ -8,6 +8,7 @@ import { fileName, ORCA_PRINTERS } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
+import { Billing, NOTIFY } from "./billing.ts"
 import { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { isId, isView } from "./links.ts"
@@ -15,15 +16,17 @@ import { serveLive } from "./live.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
 import { removeInTime } from "./removal.ts"
 import { Rooms } from "./rooms.ts"
-import { signIn } from "./settings.ts"
+import { shop, signIn } from "./settings.ts"
 import { CALLBACK, finishSignIn, startSignIn } from "./signin.ts"
 import { Storage } from "./storage.ts"
+import { notified, sources } from "./sumup.ts"
 
 const PORT = Number(process.env.PORT ?? 4747)
 const HOST = process.env.HOST ?? "127.0.0.1"
 const DIST = join(import.meta.dirname, "../dist")
 const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
 const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
+const billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives())
 const addresses = new Addresses(process.env), heavy = new Heavy()
 
 const TYPES: Record<string, string> = {
@@ -33,6 +36,15 @@ const TYPES: Record<string, string> = {
 
 /** All of them are the same file, which looks at the address. */
 const PAGES = new Set(["/", "/gallery", "/account", "/privacy", "/imprint"])
+/** Only where something is or was sold */
+const SHOP_PAGES = new Set(["/pricing", "/checkout", "/terms", "/cancel", "/withdraw"])
+const isPage = (path: string) => PAGES.has(path) || (SHOP_PAGES.has(path) && billing.here)
+/** The form of the payment provider is loaded on one page only, and nothing else of theirs anywhere. */
+const policy = (checkout: boolean) => {
+  if (!checkout) return "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'"
+  const from = billing.shop.sumup ? ` ${sources(billing.shop.sumup)}` : ""
+  return `default-src 'self'; script-src 'self'${from}; style-src 'self' 'unsafe-inline'${from}; font-src 'self'${from}; img-src 'self' data: blob:${from}; connect-src 'self'${from}; frame-src 'self'${from}; frame-ancestors 'self'`
+}
 
 async function readJson(req: IncomingMessage, most: number): Promise<any> {
   if (Number(req.headers["content-length"]) > most) throw new Refusal(413, "Request too large.")
@@ -48,7 +60,7 @@ const send = (res: ServerResponse, code: number, v: unknown) => {
   res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(v))
 }
 
-async function sendFile(res: ServerResponse, path: string, priv = false, status = 200): Promise<boolean> {
+async function sendFile(res: ServerResponse, path: string, priv = false, status = 200, checkout = false): Promise<boolean> {
   const name = normalize(join(DIST, path))
   if (!name.startsWith(DIST + "/") || name.includes("\0")) return false
   const file = await open(name).catch(() => null)
@@ -63,7 +75,7 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
     // The link of a mini is its key: keep it out of search engines and other sites' logs.
     "referrer-policy": "same-origin",
     ...(priv && { "x-robots-tag": "noindex" }),
-    "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'",
+    "content-security-policy": policy(checkout),
   })
   // Closes the file and the connection, also if the visitor leaves halfway or reading fails.
   pipeline(file.createReadStream(), res, () => {})
@@ -89,7 +101,13 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
   if (path === "/auth/github") return startSignIn(accounts, who, url, req, res)
   if (path === CALLBACK) return finishSignIn(accounts, who, url, req, res)
-  const ask = { rooms, accounts, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
+  if (path === NOTIFY && req.method === "POST" && billing.here) {
+    // From the provider's server, so there is no page to check. It says only where to look, and is always thanked.
+    const checkout = work.take(who, 0.2) ? notified(await readJson(req, 4096).catch(() => null)) : null
+    if (checkout) void billing.notified(checkout).catch((e) => complain("notified", "Could not look at a payment:", e))
+    return void res.writeHead(204).end()
+  }
+  const ask = { rooms, accounts, billing, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
   if (path === "/api/minis" && req.method === "POST") {
     if (addresses.foreign(req)) throw new Refusal(403, "Do this on the page itself.")
     await rooms.mayCreate()
@@ -128,8 +146,8 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }
     if (!there) return void res.writeHead(302, { location: "/?missing" }).end()
     if (await sendFile(res, "/index.html", true, status)) return
-  } else if (PAGES.has(path) ? await sendFile(res, "/index.html", path === "/gallery" || path === "/account") : await sendFile(res, path)) return
-  res.writeHead(404, { "content-type": "text/plain" }).end(PAGES.has(path) || page ? "The pages are missing. Run: pnpm build" : "There is no such page.")
+  } else if (isPage(path) ? await sendFile(res, "/index.html", ["/gallery", "/account", "/checkout"].includes(path), 200, path === "/checkout") : await sendFile(res, path)) return
+  res.writeHead(404, { "content-type": "text/plain" }).end(isPage(path) || page ? "The pages are missing. Run: pnpm build" : "There is no such page.")
 }
 
 // Whoever sends too slowly is cut off. The time for headers must be the shorter one, or Node swaps the two.
@@ -150,8 +168,8 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
 http.setTimeout(120_000)
 http.maxConnections = LIMITS.connections + LIMITS.spareConnections
 serveLive(http, rooms, accounts, addresses)
-removeInTime(rooms, accounts)
+removeInTime(rooms, accounts, billing)
 
 // "0.0.0.0" means everywhere, so include IPv6: Coolify sets it, then asks "localhost", which can be ::1.
 http.listen(PORT, HOST === "0.0.0.0" ? undefined : HOST, () => console.log(`Gridlings: http://${HOST}:${PORT}`))
-for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void rooms.close().finally(() => { accounts.close(); process.exit(0) }))
+for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void rooms.close().finally(() => { billing.close(); accounts.close(); process.exit(0) }))

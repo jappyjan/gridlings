@@ -235,7 +235,7 @@ a.secondary { color: inherit; }
 .life > p:first-child { flex: 1 1 320px; }
 .life .said { font-weight: 650; flex-basis: 100%; order: 1; }
 .life .said:empty { display: none; }
-.life > a { color: inherit; font-weight: 600; }
+.life > a, .life > p a { color: inherit; font-weight: 600; }
 .life .primary, .life .secondary { min-height: 32px; padding: 5px 12px; }
 .life.urgent { background: var(--alert); border-color: var(--alert); color: #fff; }
 .life.urgent > :focus-visible { outline-color: #fff; }
@@ -552,3 +552,7 @@ a.secondary { color: inherit; }
 .text h2 { margin: 0; color: #fff; }
 .text address { font-style: normal; white-space: pre-line; }
 .points { list-style: disc; padding-left: 20px; display: grid; gap: 6px; }
+.keeping a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
+/* Addresses and forms inside the terms have lines of their own. */
+.terms-text p { white-space: pre-line; }
+#withdrawal { scroll-margin-top: 16px; }

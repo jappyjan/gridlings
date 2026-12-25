@@ -2,7 +2,7 @@ import { zipSync } from "fflate"
 import { toPicture } from "../shared/picture.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
 import { el, me, picture } from "./dom.ts"
-import { ask, cameBack, confirm, download, ENDING, onDate, ownWords, page, plainName, Refused, saveAsFile, sayNow, signInButton, site } from "./site.ts"
+import { ask, cameBack, confirm, download, ENDING, onDate, ownWords, page, plainName, plansHint, Refused, saveAsFile, sayNow, sells, signInButton, site } from "./site.ts"
 
 /** Every mini as a file, in one ZIP. Returns how many could not be put in. */
 export function saveAll(minis: Kept[]): number {
@@ -55,7 +55,9 @@ export async function openGallery(app: HTMLElement) {
     status.textContent = missing ? `${missing} of your minis could not be put into the ZIP file, because the drawing is missing or damaged.` : "The ZIP file with all your minis was downloaded."
   } }, "Save all as ZIP")
   const locked = el("p", { className: "urgent" }, "Some of your minis are read-only because their free period has ended. Save them as files before they are deleted.")
+  const hint = el("p", {}, ...plansHint())
   const show = () => {
+    hint.hidden = !sells(s) || unlimited || !(minis.length >= terms.minis || minis.some((m) => ownWords(m.life, terms.lockedDays).urgent))
     count.textContent = unlimited ? `${minis.length} ${minis.length === 1 ? "mini" : "minis"}.` : `${minis.length} of ${terms.minis} minis.`
     empty.hidden = minis.length > 0
     all.hidden = !minis.length
@@ -104,5 +106,5 @@ export async function openGallery(app: HTMLElement) {
   list.append(...minis.map(tile))
   show()
   page(app, title, el("div", { className: "tools-row" }, count, all, el("a", { href: "/account" }, "Your account")), status,
-    locked, empty, list)
+    locked, hint, empty, list)
 }
