@@ -30,7 +30,7 @@ while one replaces the other, and up to three archives (which are compressed, so
 |---|---|---|
 | `PORT`, `HOST` | `4747`, `127.0.0.1` | `3000` and `0.0.0.0` in the container |
 | `DATA_DIR` | `./data` | `/data` in the container |
-| `PUBLIC_URL` | from the request | address of the site, for links |
+| `PUBLIC_URL` | from the request | address of the site, for links, search engines and link previews |
 | `TRUST_PROXY` | off | who the visitor is, see below |
 | `CLOUDFLARE_ONLY` | off | `1` refuses requests that did not come through Cloudflare. Needs `TRUST_PROXY=cloudflare`, or everyone behind a proxy may be refused |
 | `CLOUDFLARE_IPS` | built in | Cloudflare's address ranges, separated by spaces or commas |
@@ -40,6 +40,7 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `MAX_WAITING` | `200` | agents waiting for a change |
 | `MAX_HISTORY_MB` | `128` | history of all minis in memory. Above it, minis nobody has open leave the memory first; then the longest histories lose their oldest changes |
 | `MAX_UNSENT_MB` | `128` | data that slow clients have not picked up yet |
+| `SERVICE_WORKER` | on | `off` takes the [service worker](#service-worker) out of all browsers |
 | `BACKUP_DIR` | `/backup` | where `server/backup.ts` puts its snapshot |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | | sign-in with GitHub, see [accounts](#accounts-and-how-long-minis-stay) |
 | `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `OPERATOR_CONTACT` | | who runs the site, for `/privacy` and `/imprint`. `\n` starts a new line in the address |
@@ -112,7 +113,7 @@ and the log says at the start which one it is.
 1. Make a backup and check that it is complete.
 2. On GitHub: **Settings > Developer settings > OAuth Apps > New OAuth app**. Homepage is `PUBLIC_URL`, the
    **authorization callback URL** is `<PUBLIC_URL>/auth/github/callback`. Create a client secret.
-3. Read the privacy notice and the imprint in `web/legal.ts`. The texts are drafts, not legal advice. Make them fit your site.
+3. Read the privacy notice and the imprint in `shared/lang/*/legal.ts`, in all four languages. The texts are drafts, not legal advice. Make them fit your site.
    `/imprint` shows your details as soon as the three `OPERATOR_` variables are set. `/privacy` leaves out everything about
    accounts until they are on. To read it as a whole before that, start the app on your computer with `node test/github.ts`, see
    the end of this page.
@@ -230,6 +231,59 @@ What was deleted since the backup is back, too:
 
 The tests run this script with an archive of a snapshot. Coolify's own upload and download are not part of them.
 
+## As an app, and without a connection
+
+Browsers offer to install Gridlings. The start page has a button for it where the browser allows that. On an iPhone or iPad:
+*Share > Add to Home Screen*.
+
+- After one visit the start page, the guides and the pages of minis open without a connection, in the language used last.
+- The 12 minis opened last can be looked at and saved as files. Each has a copy in the browser: the drawing, its link, the time and
+  when it will be removed. No names, no history, and nothing that leads from a view-only link to the edit link.
+- Starting, changing and downloading a 3MF need a connection. A page that was open when the connection dropped goes on drawing and sends it later.
+- A copy goes when the mini is no longer among the 12, or when the browser hears from the server that the mini or its link is gone.
+  Until it is online again it cannot know that. The privacy notice says so.
+
+### Service worker
+
+`web/sw.ts` does this. It never touches `/api`, `/auth`, `/mcp`, `/live` or 3MF files, and stores no address of a mini. Pages come
+from the network first. The stored ones are for when nobody answers within 3 seconds.
+A new version is stored beside the old one and takes over when no page uses the old one any more. It never reloads a page.
+
+**If it ever does harm, set `SERVICE_WORKER=off` and start again.** Browsers then get one that deletes what was stored and removes
+itself, at the next visit. Take the setting away to have it back.
+
+## Languages
+
+English, German, French and Spanish. The start page and the guides have an address for each: `/`, `/de`, `/fr`, `/es`. On all
+other pages the language is what somebody chose, else that of the page they came from, else what the browser prefers, else English.
+Links to minis hold no language. What people write is never translated, and agents always read English.
+
+All texts are in `shared/lang/<language>/`:
+
+| | |
+|---|---|
+| `app.ts` | the app, messages of the server, lines of the history |
+| `public.ts` | the start page and the guides |
+| `legal.ts` | the privacy notice and the imprint |
+
+- **Change a text:** change it in all four. If an entry is missing or too much, `pnpm typecheck` fails. If a placeholder such as `{n}` differs, `pnpm test` fails.
+- **Add a text:** put it into `en/app.ts` first, then into the others, and show it with `t("its.key")`. The server sends keys, never
+  finished sentences, so everybody reads their own language.
+- **Never rename a `did.` key.** They are stored in the histories of minis. An English line from before there were keys is recognised by its text.
+- **Words** that come back are in [the glossary](shared/lang/GLOSSARY.md).
+- **Add a language:** put it into `LANGS`, `LANGUAGES` and the formats in `shared/say.ts`. `pnpm typecheck` and `pnpm test` then name
+  most other places; look for `/de` to find the rest. Then run `pnpm pictures`.
+
+## Pictures
+
+The starters, the pictures in the guides and those for link previews are files in `web/public/pictures`, so that no page needs 3D to show
+them. Make them again after you changed a starter, how a mini looks, or the drawing page:
+
+    pnpm pictures         # about half a minute, needs the browser of Playwright
+
+A test fails if a starter no longer looks like its picture. The app icons in `web/public` come from `icon.svg`.
+`web/fonts/archivo-wide.woff2` is one cut of the variable font Archivo, width 122 and weight 830, with Latin letters only.
+
 ## Agents
 
 - **In the browser (WebMCP):** the drawing page offers its tools to the browser's agent.
@@ -264,7 +318,11 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `shared/grip.ts` | the spring fingers in the base that hold the figure |
 | `shared/threemf.ts` | the 3MF file |
 | `shared/tools.ts` | what agents can do |
+| `shared/say.ts`, `shared/lang/` | every text in four languages, and how numbers and dates are written |
+| `shared/places.ts` | the addresses of the public pages |
 | `server/` | rooms, WebSocket sync, MCP endpoint, backup |
+| `server/pages.ts`, `server/files.ts` | the pages as search engines and browsers get them, and sending files compressed |
+| `server/words.ts` | which language a visitor reads, and old lines of the history |
 | `server/links.ts` | which link opens which mini, and what it allows |
 | `server/snapshots.ts` | earlier versions, and which of them stay |
 | `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
@@ -273,11 +331,14 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
-| `web/legal.ts` | drafts of the privacy notice and the imprint |
+| `web/sw.ts`, `web/worker.ts`, `web/net.ts`, `web/copies.ts` | opening without a connection, and the copies of recent minis |
+| `web/install.ts`, `web/language.ts` | installing, and choosing the language |
+| `web/legal.ts` | the privacy notice and the imprint |
+| `scripts/pictures.ts` | makes the pictures |
 | `web/studio.ts`, `web/view.ts` | the page for drawing and the one for looking |
 | `web/` | everything else in the browser |
 
     pnpm test             # drawing, geometry, limits and backup; run `pnpm build` first
-    pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
+    pnpm test:browser     # people, agents, accounts, languages and no connection in real browsers, after `pnpm build`
 
 To try sign-in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.
