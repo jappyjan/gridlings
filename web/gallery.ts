@@ -1,8 +1,9 @@
 import { zipSync } from "fflate"
-import { EMPTY, swatchOf, toFile, type Doc } from "../shared/doc.ts"
+import { EMPTY, swatchOf, type Doc } from "../shared/doc.ts"
+import { toPicture } from "../shared/picture.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
 import { el, me } from "./dom.ts"
-import { ask, cameBack, confirm, download, onDate, ownWords, page, plainName, Refused, saveAsFile, sayNow, signInButton, site } from "./site.ts"
+import { ask, cameBack, confirm, download, ENDING, onDate, ownWords, page, plainName, Refused, saveAsFile, sayNow, signInButton, site } from "./site.ts"
 
 /** The drawing from the front, one screen pixel each; the page enlarges it. */
 function picture(d: Doc): HTMLCanvasElement {
@@ -19,10 +20,10 @@ export function saveAll(minis: Kept[]): number {
   const files: Record<string, Uint8Array> = {}
   let missing = 0
   for (const { doc } of minis) try {
-    const text = toFile(doc!) // throws if anything is wrong with it, which must not cost the others
+    const made = toPicture(doc!) // throws if anything is wrong with it, which must not cost the others
     let name = plainName(doc!), n = 1
-    while (`${name}.gridlings.json` in files) name = `${plainName(doc!)}-${++n}`
-    files[`${name}.gridlings.json`] = new TextEncoder().encode(text)
+    while (name + ENDING in files) name = `${plainName(doc!)}-${++n}`
+    files[name + ENDING] = made
   } catch { missing++ }
   if (missing < minis.length) download(zipSync(files) as Uint8Array<ArrayBuffer>, "gridlings.zip", "application/zip")
   return missing

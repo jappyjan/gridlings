@@ -289,10 +289,10 @@ export async function openStudio(app: HTMLElement, id: string) {
     el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
     el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
     el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
-    el("button", { type: "button", onclick: () => save() }, el("strong", {}, "Save as file"), el("span", {}, "The drawing itself, not for printing. Open it again on the start page to go on.")))
+    el("button", { type: "button", onclick: () => save() }, el("strong", {}, "Save as file"), el("span", {}, "A picture of the drawing, with everything needed to go on with it. Open it on the start page.")))
   const save = () => {
     menu.hidePopover?.()
-    try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) }
+    try { saveAsFile(live.doc); toast("Saved as a picture. Open it on the start page to go on with it.") } catch (e) { toast((e as Error).message) }
   }
   const life = lifeBar(id, live, save, toast)
   const head = el("header", { className: "bar" },

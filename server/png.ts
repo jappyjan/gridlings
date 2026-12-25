@@ -1,10 +1,11 @@
-import { crc32, deflateSync } from "node:zlib"
+import { deflateSync } from "node:zlib"
 import { at, EMPTY, swatchOf, type Doc } from "../shared/doc.ts"
+import { png } from "../shared/picture.ts"
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
 
 /** Front view: higher colours get a light upper-left edge and a dark lower-right one. */
-export function toPng(d: Doc): Buffer {
+export function toPng(d: Doc): Uint8Array<ArrayBuffer> {
   const s = Math.max(6, Math.floor(640 / Math.max(d.w, d.h))), w = d.w * s, h = d.h * s, edge = Math.max(1, Math.round(s / 8))
   const raw = Buffer.alloc((w * 3 + 1) * h)
   const height = (x: number, y: number) => { const k = at(d, x, y); return k === EMPTY ? -2 : swatchOf(d, k)!.height }
@@ -18,16 +19,5 @@ export function toPng(d: Doc): Buffer {
       for (let c = 0; c < 3; c++) raw[o + c] = down ? base[c]! * 0.6 : up ? base[c]! + (255 - base[c]!) * 0.35 : base[c]!
     }
   }
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8)
-    out.writeUInt32BE(data.length)
-    body.copy(out, 4)
-    out.writeUInt32BE(crc32(body), body.length + 4)
-    return out
-  }
-  const head = Buffer.alloc(13)
-  head.writeUInt32BE(w, 0)
-  head.writeUInt32BE(h, 4)
-  head.set([8, 2], 8)
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))])
+  return png(w, h, 2, deflateSync(raw))
 }
