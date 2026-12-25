@@ -6,7 +6,7 @@ import type { Account, Accounts } from "./accounts.ts"
 import { cleanEmail, cleanNumber, Contracts, sameEmail, type Pay, type Q, type Row } from "./contracts.ts"
 import * as letters from "./letters.ts"
 import type { From } from "./letters.ts"
-import { addresses, complain, noticeMail, Refusal, strangers } from "./limits.ts"
+import { addresses, complain, noticeMail, noticeOwner, Refusal, strangers } from "./limits.ts"
 import { Post } from "./post.ts"
 import type { Shop } from "./settings.ts"
 import { SumUp } from "./sumup.ts"
@@ -191,6 +191,8 @@ export class Billing {
     if (c.state === "active") return order("active")
     if (p.state === "failed") return order(p.kind === "card" ? "unsaved" : "failed")
     if (c.why === "double") return order("refunded")
+    // Somebody may have paid in the last moment. Until that is known, nobody is told that nothing was charged.
+    if (c.state === "ended" && !c.started_at && (p.state === "new" || p.state === "open")) return order("checking")
     if (c.state === "ended") return order(c.started_at ? "ended" : "over")
     if (p.kind === "first" && (p.sent_at || c.plan !== "lifetime")) { const step = this.#steps.get(p.id); return step ? order("confirm", { step }) : order("checking") }
     if (!p.checkout || p.state === "paid") return order("checking")
@@ -289,17 +291,21 @@ export class Billing {
         return
       }
       // Sent again and again, it still counts, but does not fill anybody's mailbox.
-      const answers = noticeMail.take(c.id)
-      const leave = (about: string, why: string) => { if (!answers) return; ask(why); this.contracts.send(q, c.email, letters.receivedFor(this.#from, c, n.what, at, about, own)) }
+      const answers = noticeMail.take(c.id), tell = answers || noticeOwner.take(c.id)
+      const leave = (about: string, why: string) => { if (tell) ask(why); if (answers) this.contracts.send(q, c.email, letters.receivedFor(this.#from, c, n.what, at, about, own)) }
       if (c.state !== "active") return leave("This contract has ended already, or never began. Somebody looks at your message and writes to you if there is more to do.", `Contract ${c.id} is not active (${c.why ?? c.state}). Nothing was done.`)
       if (n.what === "withdrawal") {
         if (this.contracts.mayWithdraw(c, at)) return void this.contracts.withdraw(q, c, false, own)
         return leave(`This happens by itself only within ${WITHDRAW_DAYS} days after you bought the plan. Somebody looks at your message and writes to you.`, `The ${WITHDRAW_DAYS} days for contract ${c.id} are over. Nothing was done: please decide and answer.`)
       }
       if (c.plan === "lifetime") return leave("Your lifetime plan is paid once and does not renew, so nothing will be charged. Somebody looks at your message and writes to you.", `Contract ${c.id} is lifetime. Nothing was done: please decide and answer.`)
-      if (n.now && this.contracts.mayEndNow(c, at)) return void this.contracts.endNow(q, c, false, own)
+      if (n.now && this.contracts.mayEndNow(c, at)) {
+        const back = this.contracts.endNow(q, c, false, own + (n.cause ? "\n\nSomebody looks at your reason, and writes to you." : ""))
+        if (n.cause && tell) ask(`It is for good cause. Contract ${c.id} has ended at once, and ${letters.euros(back)} go back for the days that were left. Please decide whether more is due, and answer.`)
+        return
+      }
       const ends = this.contracts.cancel(q, c, n.wanted, own + (n.cause ? "\n\nSomebody looks at whether your contract has to end earlier because of it, and writes to you." : ""), answers)
-      if (n.cause && answers) ask(`It is for good cause. Contract ${c.id} ${ends ? `ends on ${letters.time(ends)}, with the paid period` : `renews until ${letters.date(n.wanted!)}, as the person asked`}. Please decide whether it has to end earlier, and answer.`)
+      if (n.cause && tell) ask(`It is for good cause. Contract ${c.id} ${ends ? `ends on ${letters.time(ends)}, with the paid period` : `renews until ${letters.date(n.wanted!)}, as the person asked`}. Please decide whether it has to end earlier, and answer.`)
     })
     this.#changed()
     this.kick()
@@ -333,7 +339,7 @@ export class Billing {
     if (p.state === "paid" || p.state === "extra") return "paid"
     const now = Date.now()
     try {
-      const waits = p.kind === "renewal" ? c.state === "active" && !c.ends_at : p.kind === "card" && c.state === "active" ? !c.ends_at : c.state === "open"
+      const waits = p.kind === "renewal" ? this.contracts.renews(c, now) : p.kind === "card" && c.state === "active" ? !c.ends_at : c.state === "open"
       // A form shows "failed" after one card was declined, and the next one may still work.
       const over = stop || now >= p.valid_until || !waits
       if (!p.checkout) {
@@ -363,6 +369,8 @@ export class Billing {
         this.contracts.lookLater(q, p, DAY)
         this.contracts.tellOwner(q, `payment ${p.reference} does not match`, `The payment provider says something else about ${p.reference} than what was asked for. It is not counted, and looked at again tomorrow.`)
       })
+      // Such an order must not hold up a renewal, or another order. Its payment is still watched.
+      if (over) this.#books((q) => this.contracts.giveUp(q, this.contracts.get(q, p.contract)!))
       return "open"
     }
     this.#books((q) => {
@@ -379,7 +387,7 @@ export class Billing {
   /** Charges the saved card for a renewal. Can be repeated after a crash at any point. */
   async #push(p: Pay, c: Row): Promise<Look["state"] | undefined> {
     p = await this.#prepare(p, c)
-    if (!c.card || !this.#accounts.latest || !this.#books((q) => { const now = this.contracts.get(q, c.id)!; return now.state === "active" && !now.ends_at && this.contracts.claim(q, p) })) return
+    if (!c.card || !this.#accounts.latest || !this.#books((q) => { return this.contracts.renews(this.contracts.get(q, c.id)!, Date.now()) && this.contracts.claim(q, p) })) return
     try { await this.#needTill().charge(p.checkout!, c.customer!, c.card, false) } catch (e) { this.#say(e) }
     // Whatever the answer was, only this counts.
     return this.#settle(p.id)

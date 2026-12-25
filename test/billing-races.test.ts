@@ -166,7 +166,7 @@ test("nobody can have mail with their own words sent to a stranger", async () =>
   // Paid, and then sent again and again
   const mine = await s.buy(me, "month"); await s.mails(); await s.mails(OWNER)
   for (let i = 0; i < 20; i++) s.billing.notice({ what: "cancellation", contract: mine, email: MAIL, cause: `reason ${i}` }, () => true)
-  assert.ok(s.contract(mine).ends_at); assert.ok((await s.mails()).length <= 5); assert.ok((await s.mails(OWNER)).length <= 5)
+  assert.ok(s.contract(mine).ends_at); assert.ok((await s.mails()).length <= 5); assert.ok((await s.mails(OWNER)).length <= 6)
   for (let i = 0; i < 9; i++) s.billing.cancel(me)
   assert.deepEqual(await s.mails(), [], "it was cancelled already")
   // The address moves only so often, and another spelling is no change
@@ -178,8 +178,11 @@ test("nobody can have mail with their own words sent to a stranger", async () =>
 test("an order that is not paid holds up a renewal for some hours, not for good", async () => {
   const s = await shop(), me = s.login(), id = await s.buy(me, "month"), due = s.contract(id).paid_until
   at(due - HOUR); await s.order(me, "lifetime", { amount: s.billing.info(me).lifetime!.amount }); await s.pass(1.5 * HOUR); assert.deepEqual(s.kept, { F1: 100 }, "not while lifetime is being bought")
-  for (let i = 0; i < 8; i++) { await s.order(me, "lifetime").catch(() => {}); await s.pass(HOUR) }
-  assert.deepEqual(s.kept, { F1: 100, R2: 100 }); assert.equal(s.contract(id).period, 2)
+  await s.pass(HOUR); await s.pass(HOUR); assert.deepEqual(s.kept, { F1: 100, R2: 100 }, "once its two hours are over"); assert.equal(s.contract(id).period, 2)
+  // Nor by ordering again and again. A new order gets its two hours, though.
+  const next = s.contract(id).paid_until; at(next + 7 * HOUR); await s.order(me, "lifetime"); await s.work(); assert.deepEqual(s.kept, { F1: 100, R2: 100 })
+  for (let i = 0; i < 26; i++) { await s.order(me, "lifetime").catch(() => {}); await s.pass(HOUR) }
+  assert.deepEqual(s.kept, { F1: 100, R2: 100, R3: 100 }); assert.equal(s.contract(id).period, 3)
   // Nor the other way round
   const ben = s.login(2), his = await s.buy(ben, "month"); at(s.contract(his).paid_until + HOUR); s.accounts.books((q) => s.billing.contracts.try(q, s.contract(his), "renewal", 2, 100, 15 * MINUTE))
   await assert.rejects(s.order(ben, "lifetime"), refused(409, /being renewed right now/))
@@ -250,4 +253,35 @@ test("what bookkeeping needs is there after seven years, and an old order link d
   const s = await shop(), me = s.login(), id = await s.buy(me, "lifetime"); s.billing.withdraw(me, id); await s.work()
   assert.equal((await s.check(me, id)).state, "ended")
   await s.pass(7 * 365 * DAY); assert.ok(s.contract(id)); await s.pass(3 * 366 * DAY); assert.equal(s.contract(id), undefined)
+})
+
+test("a renewal that was written down before the day somebody cancelled for is not charged on that day", async () => {
+  const s = await shop(), me = s.login(), id = await s.buy(me, "month"), until = s.contract(id).paid_until
+  s.rows("UPDATE contracts SET wanted = ? WHERE id = ? RETURNING id", until + 5 * MINUTE, id); at(until + MINUTE); s.sumup.during = { at: /^POST .*checkouts$/, job: () => s.skip(10 * MINUTE) }
+  await s.work(); assert.equal(s.sumup.during, null); await rounds(s, HOUR, 3); assert.deepEqual(s.kept, { F1: 100 }); assert.equal(s.contract(id).why, "cancelled")
+})
+
+test("lifetime that is paid after the subscription was renewed goes back, and one that does not match holds up nothing", async () => {
+  const s = await shop(), me = s.login(), id = await s.buy(me, "month"); at(s.contract(id).paid_until + MINUTE)
+  s.sumup.down = true; await s.work(); s.sumup.down = false; await s.pass(HOUR); const again = s.contract(id).paid_until; at(again + MINUTE); const o = await s.order(me, "lifetime"); await s.pass(2 * HOUR + MINUTE); await s.pass(MINUTE); assert.equal(s.contract(id).period, 3)
+  const c = s.sumup.checkouts.get(o.form!.checkout)!; c.status = "PENDING"; s.sumup.pay(c.id); await rounds(s, HOUR, 2)
+  assert.equal(s.contract(o.id).why, "double"); assert.deepEqual(s.sumup.charges.at(-1)!.back, [2500]); assert.equal(s.contract(id).state, "active")
+  const ben = s.login(2), his = await s.buy(ben, "month"); at(s.contract(his).paid_until + MINUTE); const odd = await s.order(ben, "lifetime"), k = s.sumup.checkouts.get(odd.form!.checkout)!; k.amount = 3
+  await rounds(s, 3 * HOUR, 5); assert.equal(s.contract(his).period, 2); assert.match(subjects(await s.mails(OWNER)).join(), /does not match/)
+})
+
+test("a good cause reaches the owner also if the year ends at once, and a late withdrawal after many messages, too", async () => {
+  const s = await shop(), me = s.login(), id = await s.buy(me, "year"); at(s.contract(id).paid_until + HOUR); await s.work(); await s.pass(100 * DAY); await s.mails(OWNER)
+  const say = (more: object) => s.billing.notice({ what: "cancellation", contract: id, email: MAIL, ...more }, () => true)
+  say({ now: true, cause: "It was down for a week" }); const [m] = await s.mails(OWNER); assert.match(m!.text, /ended at once[\s\S]*down for a week/); assert.match((await s.mails()).at(-1)!.text, /looks at your reason/)
+  for (let i = 0; i < 8; i++) say({}); await s.mails(OWNER); await s.mails()
+  s.skip(DAY); const { length } = (say({}), say({}), say({}), say({}), await s.mails(OWNER)); assert.ok(length >= 1)
+})
+
+test("nobody reads that nothing was charged while that is not certain", async () => {
+  const s = await shop(), me = s.login(), id = await s.buy(me, "year"), o = await s.order(me, "lifetime", { amount: s.billing.info(me).lifetime!.amount })
+  s.sumup.pay(o.form!.checkout); s.sumup.down = true; s.billing.withdraw(me, id); assert.equal((await s.check(me, o.id)).state, "checking")
+  s.sumup.down = false; await rounds(s, HOUR, 2); assert.equal((await s.check(me, o.id)).state, "refunded")
+  // A try that came to nothing: the period is over, and cancelling ends the plan at once
+  const ben = s.login(2), his = await s.buy(ben, "month"); s.sumup.down = true; at(s.contract(his).paid_until + HOUR); await s.work(); const { next } = s.billing.info(ben).contract!; assert.deepEqual([next!.due, next!.failed], [true, undefined])
 })

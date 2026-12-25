@@ -153,6 +153,8 @@ export const strangers = new Budget(100, 1 / 120)
 export const strangersMail = new Budget(2, 1 / 43_200)
 /** The answers to the forms for one contract, whoever sends them */
 export const noticeMail = new Budget(5, 1 / 43_200)
+/** Beyond that, the owner still hears of a contract once a day */
+export const noticeOwner = new Budget(1, 1 / 86_400)
 /** Changes of the address for the mails about a plan, for each account */
 export const addresses = new Budget(5, 1 / 14_400)
 /** Agent names a visitor has not used lately */

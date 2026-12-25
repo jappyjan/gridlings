@@ -44,8 +44,8 @@ export function addMonths(from: number, months: number): number {
 export type Payment = { id: number; at: number; amount: number; refunded: number; /** Of that, what the provider has not confirmed yet */ onItsWay?: number; from?: number; until?: number; twice?: boolean }
 export type Contract = {
   id: string; plan: Plan; price: number; startedAt: number; email: string
-  /** The next charge. `failed`: the last try did not work; the plan goes on meanwhile. */
-  next?: { at: number; amount: number; failed?: boolean }
+  /** The next charge. `failed`: the last try did not work; the plan goes on meanwhile. `due`: what was paid for is over already. */
+  next?: { at: number; amount: number; failed?: boolean; due?: boolean }
   /** It was cancelled, and is over then. */
   endsAt?: number
   /** Cancelled for a later day: until then it renews. */

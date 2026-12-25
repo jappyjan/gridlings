@@ -32,6 +32,8 @@ const LATE_MS = (RETRY_DAYS.at(-1)! + 0.5) * DAY
 const STUCK_MS = 3 * DAY
 /** So long may an order for lifetime that is not paid yet hold up a renewal. */
 const WAIT_MS = 6 * HOUR
+/** One that was only just made gets the time to pay it, but not for ever by ordering again and again. */
+const FORM_MS = 2 * HOUR, WAIT_MOST_MS = DAY
 /** After this nobody waits for a mail any more. */
 const MAIL_MS = 30 * DAY
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -65,6 +67,8 @@ export class Contracts {
 
   /** The first payment, or lifetime. The 14th day counts as a whole. */
   mayWithdraw(c: Row, now: number) { return c.state === "active" && c.period === 1 && now < c.started_at! + (WITHDRAW_DAYS + 1) * DAY }
+  /** Whether it may be charged for another period */
+  renews(c: Row, now: number) { return c.state === "active" && !c.ends_at && !c.disputed_at && (!c.wanted || c.wanted > now) }
   /** What the days left are worth */
   left(c: Row, now: number) { return c.plan !== "lifetime" && c.state === "active" && c.paid_until! > now ? unused(c.price, c.paid_from!, c.paid_until!, now) : 0 }
   mayEndNow(c: Row, now: number) { return c.plan === "year" && c.period > 1 && c.state === "active" && c.paid_until! > now }
@@ -74,7 +78,7 @@ export class Contracts {
     const running = c.state === "active", renews = running && c.plan !== "lifetime" && !c.ends_at
     return {
       id: c.id, plan: c.plan, price: c.price, startedAt: c.started_at!, email: c.email ?? "",
-      ...(renews && { next: { at: c.retry_at ?? c.paid_until!, amount: c.price, ...(c.failing_since && { failed: true }) } }),
+      ...(renews && { next: { at: c.retry_at ?? c.paid_until!, amount: c.price, ...(c.failing_since && { failed: true }), ...(c.paid_until! <= now && { due: true }) } }),
       ...(running && c.ends_at && { endsAt: c.ends_at }), ...(renews && c.wanted && { wanted: c.wanted }),
       ...(this.mayWithdraw(c, now) && { withdrawUntil: c.started_at! + WITHDRAW_DAYS * DAY }),
       ...(this.mayEndNow(c, now) && { endNow: this.left(c, now) }),
@@ -138,8 +142,9 @@ export class Contracts {
     }
     const other = q("SELECT 1 FROM payments WHERE contract = ? AND period = ? AND kind <> 'card' AND id <> ? AND state IN ('new', 'open', 'paid')").get(c.id, p.period, p.id)
     const running = c.account ? this.of(q, c.account, "active") : undefined
-    // Money for the time that was taken off the price went back meanwhile. Then the price is wrong.
-    const before = c.credit ? this.get(q, c.replaces!) : undefined, spent = !!before && (!!before.disputed_at || !!q("SELECT 1 FROM refunds r JOIN payments p ON p.id = r.payment WHERE p.contract = ? AND p.state = 'paid' AND r.created_at >= ?").get(before.id, c.created_at))
+    // Money for the time that was taken off the price went back meanwhile, or more time was paid for. Then the price is wrong.
+    const before = c.replaces && p.kind === "first" ? this.get(q, c.replaces) : undefined
+    const spent = !!before && (!!q("SELECT 1 FROM payments WHERE contract = ? AND kind = 'renewal' AND state = 'paid' AND paid_at >= ?").get(before.id, c.created_at) || (c.credit > 0 && (!!before.disputed_at || !!q("SELECT 1 FROM refunds r JOIN payments p ON p.id = r.payment WHERE p.contract = ? AND p.state = 'paid' AND r.created_at >= ?").get(before.id, c.created_at))))
     const fits = !other && !spent && !!c.account && (p.kind === "first" ? !c.started_at && (c.plan === "lifetime" || !!c.card) && (!running || running.id === c.replaces) : c.state === "active" && !c.ends_at && p.period === c.period + 1)
     if (!fits) {
       done("extra")
@@ -351,6 +356,6 @@ export class Contracts {
   dueRenewals(q: Q, id: string | null = null): Row[] {
     return q(`SELECT * FROM contracts c WHERE state = 'active' AND plan <> 'lifetime' AND ends_at IS NULL AND disputed_at IS NULL AND card IS NOT NULL AND paid_until <= ?1 AND coalesce(retry_at, 0) <= ?1 AND (wanted IS NULL OR wanted > ?1) AND (?2 IS NULL OR id = ?2)
       AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.contract = c.id AND p.kind = 'renewal' AND p.state IN ('new', 'open'))
-      AND NOT EXISTS (SELECT 1 FROM contracts o WHERE o.account = c.account AND o.state = 'open' AND max(c.paid_until, coalesce(c.retry_at, 0)) > ?1 - ?3) ORDER BY paid_until LIMIT 50`).all(Date.now(), id, WAIT_MS) as Row[]
+      AND NOT EXISTS (SELECT 1 FROM contracts o WHERE o.account = c.account AND o.state = 'open' AND max(c.paid_until, coalesce(c.retry_at, 0)) > ?1 - CASE WHEN o.created_at > ?1 - ?4 THEN ?5 ELSE ?3 END) ORDER BY paid_until LIMIT 50`).all(Date.now(), id, WAIT_MS, FORM_MS, WAIT_MOST_MS) as Row[]
   }
 }
