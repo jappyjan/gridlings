@@ -56,6 +56,7 @@ export const fr: PublicTexts = {
     "pixel-art-to-3d-print": {
       title: "Pixel art en impression 3D : créer une figurine – Gridlings",
       description: "Transformer du pixel art en figurine imprimée en 3D : dessiner, donner une hauteur à chaque couleur, choisir taille et socle, vérifier et imprimer sans supports.",
+      pictureSays: "Un axolotl dessiné en pixels et une flèche vers la figurine imprimée",
       heading: "Du pixel art à l’impression 3D",
       lead: "Un dessin en pixels est déjà la moitié d’un modèle 3D : chaque pixel a une place et une couleur. Il ne manque que la hauteur. Ce guide te mène de la toile vide à une petite figurine sur son propre socle.",
       about: "De la toile vide à une petite figurine sur son propre socle.",
@@ -88,6 +89,7 @@ export const fr: PublicTexts = {
     "multicolour-3mf-bambu-studio-orcaslicer": {
       title: "3MF multicolore pour Bambu Studio et OrcaSlicer – Gridlings",
       description: "Ouvrir un 3MF multicolore dans Bambu Studio ou OrcaSlicer avec les bons filaments, et gagner du temps et de la matière avec moins de changements de filament.",
+      pictureSays: "Les pièces d’une figurine multicolore, côte à côte sur le plateau d’impression",
       heading: "Fichiers 3MF multicolores pour Bambu Studio et OrcaSlicer",
       lead: "Un fichier 3MF contient plus qu’une forme : il indique aussi la couleur de chaque pièce. Voici comment une mini arrive dans ton slicer avec ses couleurs, et comment réduire le nombre de changements de filament.",
       about: "Chaque couleur sur le bon filament, avec moins de changements.",
@@ -131,6 +133,7 @@ export const fr: PublicTexts = {
     "draw-with-ai-agents": {
       title: "Dessiner du pixel art avec un agent IA (MCP) – Gridlings",
       description: "Connecte Claude Code ou un autre client MCP à Gridlings, dessinez ensemble sur la même toile et faites de votre pixel art une figurine à imprimer en 3D.",
+      pictureSays: "Un gobelin dessiné en pixels, avec les curseurs de Claude et de Mia",
       heading: "Dessiner avec un agent IA",
       lead: "Dans Gridlings, un agent est simplement un participant de plus. Il voit la même toile, dessine sous tes yeux, et tout ce qu’il fait peut être annulé. Voici comment en inviter un, et comment lui dire ce que tu veux.",
       about: "Invite Claude Code ou un autre agent sur la même toile.",

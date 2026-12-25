@@ -218,7 +218,7 @@ function guidePage(b: Build, lang: Lang, guide: Guide, { origin, shop }: About):
     "h" in k ? `<h2>${inline(lang, k.h)}</h2>` : "p" in k ? `<p>${inline(lang, k.p, origin)}</p>` : "code" in k ? `<pre><code>${esc(k.code.replaceAll("{origin}", origin))}</code></pre>`
     : "list" in k ? `<ul class="points">${k.list.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ul>` : "steps" in k ? `<ol class="points">${k.steps.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ol>`
     : `<figure>${image(b, guidePicture(lang, k.picture), k.alt, k === first ? ` fetchpriority="high"` : LAZY)}<figcaption>${esc(k.says)}</figcaption></figure>`
-  const head = publicHead(b, { lang, guide }, origin, g.title, g.description, `og/${guide}.jpg`, x.pictureSays, [], (url, image) =>
+  const head = publicHead(b, { lang, guide }, origin, g.title, g.description, `og/${guide}.jpg`, g.pictureSays, [], (url, image) =>
     ({ "@type": "TechArticle", headline: g.heading, description: g.description, inLanguage: lang, url, mainEntityOfPage: url, image, isPartOf: { ...TYPE_AND_NAME, url: origin + addressOf({ lang }) }, publisher: { "@type": "Organization", name: "Gridlings", url: origin + "/" } }))
   const start = `<p><a class="primary" href="${addressOf({ lang })}">${esc(x.startDrawing)}</a></p>`
   const main = offers({ lang, guide }) + `<header class="page-head">${wordmark(lang)}<h1>${esc(g.heading)}</h1></header>`

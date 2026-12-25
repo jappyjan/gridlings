@@ -56,6 +56,7 @@ export const de: PublicTexts = {
     "pixel-art-to-3d-print": {
       title: "Pixel-Art als 3D-Druck: kleine Figur in Farbe – Gridlings",
       description: "So wird aus Pixel-Art eine Figur aus dem 3D-Drucker: zeichnen, jeder Farbe eine Höhe geben, Größe und Sockel wählen, prüfen und ohne Stützen drucken.",
+      pictureSays: "Ein Axolotl, in Pixeln gezeichnet, und ein Pfeil von dort zur gedruckten Figur",
       heading: "Von der Pixel-Art zum 3D-Druck",
       lead: "Eine Pixelzeichnung ist schon ein halbes 3D-Modell: Jedes Pixel hat einen Platz und eine Farbe. Es fehlt nur die Höhe. Diese Anleitung führt von der leeren Fläche bis zur kleinen Figur auf ihrem eigenen Sockel.",
       about: "Von der leeren Fläche bis zur kleinen Figur auf ihrem eigenen Sockel.",
@@ -88,6 +89,7 @@ export const de: PublicTexts = {
     "multicolour-3mf-bambu-studio-orcaslicer": {
       title: "Mehrfarbige 3MF in Bambu Studio und OrcaSlicer – Gridlings",
       description: "Eine mehrfarbige 3MF-Datei in Bambu Studio oder OrcaSlicer mit den richtigen Filamenten öffnen und mit weniger Filamentwechseln Zeit und Material sparen.",
+      pictureSays: "Die Teile einer mehrfarbigen Figur, nebeneinander auf dem Druckbett",
       heading: "Mehrfarbige 3MF-Dateien für Bambu Studio und OrcaSlicer",
       lead: "In einer 3MF-Datei steckt mehr als eine Form. Sie sagt auch, welches Teil welche Farbe hat. So kommt ein Mini mit seinen Farben in deinen Slicer, und so wechselt der Drucker seltener das Filament.",
       about: "So kommen die Farben zu den richtigen Filamenten, mit weniger Wechseln.",
@@ -131,6 +133,7 @@ export const de: PublicTexts = {
     "draw-with-ai-agents": {
       title: "Pixel-Art mit einem KI-Agenten zeichnen (MCP) – Gridlings",
       description: "Verbinde Claude Code oder ein anderes MCP-Programm mit Gridlings, zeichnet zusammen auf einer Fläche und macht aus der Pixel-Art eine Figur zum Drucken.",
+      pictureSays: "Ein Goblin, in Pixeln gezeichnet, mit den Mauszeigern von Claude und Mia",
       heading: "Zusammen mit einem KI-Agenten zeichnen",
       lead: "In Gridlings sitzt ein Agent einfach mit am Tisch. Er sieht dieselbe Fläche, zeichnet, während du zusiehst, und alles, was er tut, lässt sich rückgängig machen. So holst du einen dazu, und so sagst du ihm, was du möchtest.",
       about: "Hol Claude Code oder einen anderen Agenten auf dieselbe Fläche.",

@@ -56,6 +56,7 @@ export const es: PublicTexts = {
     "pixel-art-to-3d-print": {
       title: "Pixel art en impresión 3D: crea una figura a color – Gridlings",
       description: "Cómo convertir pixel art en una figura impresa en 3D: dibuja, da una altura a cada color, elige tamaño y peana, comprueba el resultado e imprime sin soportes.",
+      pictureSays: "Un ajolote dibujado en píxeles y una flecha hacia la figura impresa",
       heading: "Del pixel art a la impresión 3D",
       lead: "Un dibujo de píxeles ya es medio modelo 3D: cada píxel tiene un lugar y un color. Solo falta la altura. Esta guía va desde el lienzo vacío hasta una pequeña figura con su propia peana.",
       about: "Del lienzo vacío a una pequeña figura con su propia peana.",
@@ -88,6 +89,7 @@ export const es: PublicTexts = {
     "multicolour-3mf-bambu-studio-orcaslicer": {
       title: "3MF multicolor para Bambu Studio y OrcaSlicer – Gridlings",
       description: "Abre un 3MF multicolor en Bambu Studio u OrcaSlicer con los filamentos correctos y ahorra tiempo y material con menos cambios de filamento.",
+      pictureSays: "Las piezas de una figura multicolor, una junto a otra en la cama de impresión",
       heading: "Archivos 3MF multicolor para Bambu Studio y OrcaSlicer",
       lead: "Un archivo 3MF contiene algo más que una forma: también indica qué color tiene cada pieza. Así llega una mini con sus colores a tu laminador, y así cambia la impresora menos veces de filamento.",
       about: "Cada color en su filamento, con menos cambios.",
@@ -131,6 +133,7 @@ export const es: PublicTexts = {
     "draw-with-ai-agents": {
       title: "Dibuja pixel art con un agente de IA (MCP) – Gridlings",
       description: "Conecta Claude Code u otro cliente MCP a Gridlings, dibujad juntos en el mismo lienzo y convertid vuestro pixel art en una figura impresa en 3D.",
+      pictureSays: "Un goblin dibujado en píxeles, con los cursores de Claude y Mia",
       heading: "Dibuja con un agente de IA",
       lead: "En Gridlings, un agente es un participante más. Ve el mismo lienzo, dibuja mientras miras y todo lo que hace se puede deshacer. Así invitas a uno y así le dices lo que quieres.",
       about: "Invita a Claude Code o a otro agente al mismo lienzo.",

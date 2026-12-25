@@ -64,6 +64,7 @@ test("there are sixteen public pages, each complete without a script and in its 
     }
     if (at.guide) {
       assert.ok(html.includes(`/pictures/${guidePicture(at.lang, "editor")}`) || /\/pictures\/guides\//.test(html), `${path} has a picture`)
+      assert.ok(html.includes(`<meta property="og:image:alt" content="${esc(TEXTS[at.lang].guide[at.guide].pictureSays)}"`), `${path} says what its own picture shows`)
       const count = said.split(/\s+/).length
       assert.ok(count > 400 && count < 1300, `${path} has ${count} words`)
       for (const other of GUIDES.filter((g) => g !== at.guide)) assert.ok(html.includes(`href="${addressOf({ lang: at.lang, guide: other })}"`), `${path} leads to ${other}`)

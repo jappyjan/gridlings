@@ -56,6 +56,7 @@ export const en: PublicTexts = {
     "pixel-art-to-3d-print": {
       title: "Pixel art to 3D print: make a small colour figure – Gridlings",
       description: "How to turn pixel art into a 3D printed figure: draw it, give each colour a height, choose size and base, check it and print it without supports.",
+      pictureSays: "A drawing of an axolotl in pixels, and an arrow from it to the printed figure",
       heading: "From pixel art to a 3D print",
       lead: "A pixel drawing is already half a 3D model: every pixel has a place and a colour. What is missing is a height. This guide leads from an empty canvas to a small figure on its own base.",
       about: "From an empty canvas to a small figure on its own base.",
@@ -88,6 +89,7 @@ export const en: PublicTexts = {
     "multicolour-3mf-bambu-studio-orcaslicer": {
       title: "Multicolour 3MF for Bambu Studio and OrcaSlicer – Gridlings",
       description: "Open a multicolour 3MF in Bambu Studio or OrcaSlicer with the right filaments, and save time and filament with fewer filament changes.",
+      pictureSays: "The parts of a figure in several colours, laid out next to each other on the print bed",
       heading: "Multicolour 3MF files for Bambu Studio and OrcaSlicer",
       lead: "A 3MF file holds more than a shape. It also says which part has which colour. This is how a mini gets into your slicer with its colours, and how the printer changes filaments less often.",
       about: "How the colours get to the right filaments, with fewer changes.",
@@ -131,6 +133,7 @@ export const en: PublicTexts = {
     "draw-with-ai-agents": {
       title: "Draw pixel art with an AI agent over MCP – Gridlings",
       description: "Connect Claude Code or another MCP client to Gridlings, share a canvas with it, and turn pixel art made together into a 3D printed figure.",
+      pictureSays: "A goblin drawn in pixels, with the cursors of Claude and Mia on it",
       heading: "Draw together with an AI agent",
       lead: "In Gridlings, an agent is one more person at the table. It sees the same canvas, draws while you watch, and everything it does can be undone. This is how you invite one, and what to ask for.",
       about: "Invite Claude Code or another agent to the same canvas.",

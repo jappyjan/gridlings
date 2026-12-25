@@ -18,6 +18,8 @@ export type GuideText = {
   lead: string
   /** One sentence about it, on the other pages */
   about: string
+  /** What the picture shows that appears next to a shared link */
+  pictureSays: string
   blocks: readonly Block[]
 }
 export type Question = {

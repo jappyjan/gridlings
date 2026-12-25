@@ -236,8 +236,8 @@ deletes it 8 years after the end of the year in which the contract ended.
 
 ### Going back to an earlier version
 
-This version adds one column to the table of contracts, for their language. The version before does not start with a newer database. It does not
-mind the column, though. So stop the server, set the number back, and start the earlier version. Nothing is lost:
+This version adds one column to the table of contracts, for their language. The version before leaves a newer database alone: it runs,
+but without accounts. It does not mind the column, though. So stop the server, set the number back, and start the earlier version. Nothing is lost:
 
     node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.env.DATA_DIR + "/gridlings.db").exec("PRAGMA user_version = 2")'
 
