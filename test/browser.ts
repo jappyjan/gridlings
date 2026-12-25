@@ -337,6 +337,16 @@ try {
   await until("the replay goes on", async () => (await replay()) !== paused)
   await visitor.setViewportSize({ width: 360, height: 740 })
   assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the start page does not scroll sideways on a phone")
+  // On a phone each text stops below the figure, whole and with nothing in front of it
+  for (const n of [0, 1, 2, 3, 4]) {
+    await visitor.evaluate((n) => { const s = document.querySelectorAll<HTMLElement>(".step")[n]!; scrollBy({ top: s.getBoundingClientRect().top, behavior: "instant" }) }, n)
+    await until(`text ${n + 1} is there to read`, () => visitor.evaluate((n) => {
+      const w = document.querySelectorAll<HTMLElement>(".words")[n]!, b = w.getBoundingClientRect()
+      return w.style.transform === "" && w.style.opacity === "1" && b.top > innerHeight * 0.2 && b.bottom <= innerHeight && [b.top + 8, b.bottom - 8].every((y) => w.contains(document.elementFromPoint(b.left + 8, y)))
+    }, n))
+    if (process.env.SHOTS) { await visitor.waitForTimeout(1200); await shot(visitor, `start-phone-${n + 1}`) }
+  }
+  await visitor.evaluate(() => scrollTo({ top: 0, behavior: "instant" }))
   await visitor.getByRole("button", { name: "Change this axolotl" }).first().click()
   await visitor.waitForURL("**/m/**")
   await until("the axolotl opens", async () => (await visitor.locator("#title").inputValue()) === "Axolotl")

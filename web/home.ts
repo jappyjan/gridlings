@@ -56,29 +56,68 @@ function picture(d: Doc): string {
 
 /** Where the film shows the drawing first, as parts of the room it has. Measured: see film() in film.ts. */
 const FLAT = { cell: 0.0317, down: -0.029 }
-/** Text that scrolls past a mini, which is made meanwhile */
-function film(d: Doc, steps: HTMLElement[]) {
-  const still = matchMedia("(prefers-reduced-motion: reduce)"), wide = matchMedia("(min-width: 861px)")
+/** Phones, where the text stands below the mini. The same as in style.css */
+const TALL = "(max-width: 860px) and (orientation: portrait)"
+/** Where the mini stands in the scene */
+export type Room = { x: number; y: number; w: number; h: number; /** fill it to the edge */ close?: boolean }
+/** Below the text on a phone, and between it and the mini */
+const GAP = 20
+const within = (v: number) => Math.min(1, Math.max(0, v))
+const ease = (p: number) => p * p * p * (p * (p * 6 - 15) + 10)
+/** Text that scrolls past a mini, which is made meanwhile. On a phone each text stops below the mini, and then leaves over the floor and behind it. */
+function film(d: Doc, steps: HTMLElement[], top: HTMLElement) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia(TALL)
   const drawing = el("canvas", {}), solid = el("canvas", { className: "solid" })
   const scene = el("div", { className: "scene3d", role: "img", "aria-label": `The ${d.name.toLowerCase()} on its way from a drawing to a finished figure` }, drawing, solid)
-  const left = () => (wide.matches ? scene.clientWidth * 0.46 : 0)
+  const words = steps.map((s) => s.firstElementChild as HTMLElement)
   const at = () => {
-    const middle = innerHeight * (wide.matches ? 0.5 : 0.72), y = steps.map((s) => { const b = s.getBoundingClientRect(); return b.top + b.height / 2 - middle })
-    const next = y.findIndex((v) => v > 0)
+    const all = scene.clientHeight, boxes = steps.map((s) => s.getBoundingClientRect())
+    if (tall.matches) {
+      // From when a step fills the screen until the text of the next one has arrived
+      const parts = boxes.slice(0, -1).map((b, i) => within(-b.top / (b.height - all + words[i + 1]!.offsetHeight + GAP)))
+      return parts.reduce((t, p) => t + (still.matches ? Math.round(p) : ease(p)), 0)
+    }
+    const y = boxes.map((b) => b.top + b.height / 2 - innerHeight / 2), next = y.findIndex((v) => v > 0)
     if (next < 1) return next ? steps.length - 1 : 0
-    const part = -y[next - 1]! / (y[next]! - y[next - 1]!), p = Math.min(1, Math.max(0, (part - 0.1) / 0.8)) // rests at every step
-    return next - 1 + (still.matches ? Math.round(part) : p * p * p * (p * (p * 6 - 15) + 10))
+    const part = -y[next - 1]! / (y[next]! - y[next - 1]!) // rests at every step
+    return next - 1 + (still.matches ? Math.round(part) : ease(within((part - 0.1) / 0.8)))
   }
-  new ResizeObserver(() => {
-    const { clientWidth: w, clientHeight: h } = scene, r = Math.min(devicePixelRatio, 2), c = drawing.getContext("2d")!, room = Math.min(w - left(), h)
+  /** Beside the text, or all that the text leaves free above it */
+  const room = (t: number): Room => {
+    const { clientWidth: w, clientHeight: h } = scene
+    if (!tall.matches) return { x: w * 0.46, y: 0, w: w * 0.54, h }
+    const i = Math.min(steps.length - 2, Math.floor(t)), f = ease(t - i)
+    const [a, b] = [i, i + 1].map((n) => { const y = n ? GAP : top.offsetHeight; return { y, h: Math.max(70, h - y - words[n]!.offsetHeight - 2 * GAP) } }) as [Room, Room]
+    const y = a.y + (b.y - a.y) * f, high = a.h + (b.h - a.h) * f
+    // Between two texts there is more room.
+    return { x: 0, y, w, h: high + (h - y - high) * 0.4 * Math.sin(Math.PI * f) ** 2, close: true }
+  }
+  const walk = () => {
+    const all = scene.clientHeight
+    for (const [i, w] of words.entries()) {
+      if (!tall.matches) { w.style.cssText = ""; continue }
+      const b = steps[i]!.getBoundingClientRect(), high = w.offsetHeight + GAP
+      const come = i ? within((all - b.top) / high) : 1, go = i < steps.length - 1 ? within((1.3 * all - b.bottom) / (0.4 * all)) : 0
+      w.style.top = `${all - high}px`
+      w.style.pointerEvents = go > 0.3 ? "none" : ""
+      w.style.opacity = String(Math.min(1, come * 2, (1 - go) * 1.8))
+      w.style.transform = still.matches || (come === 1 && !go) ? ""
+        : `perspective(700px) translate3d(0, ${-0.3 * all * go}px, ${-1300 * go ** 1.4}px) rotateX(${go ? 78 * Math.sqrt(go) : 65 * (1 - come)}deg)`
+    }
+  }
+  const draw = () => {
+    const { clientWidth: w, clientHeight: h } = scene, r = Math.min(devicePixelRatio, 2), c = drawing.getContext("2d")!, at = room(0), size = Math.min(at.w, at.h)
     drawing.width = w * r
     drawing.height = h * r
     c.scale(r, r)
     // As large and in the same place as the film starts
-    const cell = room * FLAT.cell
-    flat(c, d, left() + (w - left() - d.w * cell) / 2, h / 2 - d.h * cell / 2 + room * FLAT.down, cell)
-  }).observe(scene)
-  return { scene, at, left, solid, still: () => still.matches }
+    const cell = size * FLAT.cell
+    flat(c, d, at.x + (at.w - d.w * cell) / 2, at.y + at.h / 2 - d.h * cell / 2 + size * FLAT.down, cell)
+  }
+  const sizes = new ResizeObserver(() => { walk(); draw() })
+  for (const e of [scene, top, ...words]) sizes.observe(e)
+  addEventListener("scroll", walk, { passive: true })
+  return { scene, at, room, solid, still: () => still.matches }
 }
 export function openHome(app: HTMLElement) {
   // Whoever took too long at GitHub comes back here instead of to the mini they want to keep.
@@ -108,10 +147,11 @@ export function openHome(app: HTMLElement) {
 
   const d = STARTERS.axolotl!, facts = report(d)
   const both = () => el("div", { className: "tools-row" }, starting("empty", "primary", "Start drawing"), starting("axolotl", "secondary", "Change this axolotl"))
+  const step = (className: string, ...kids: Node[]) => el("div", { className }, el("div", { className: "words" }, ...kids))
   const steps = [
-    el("div", { className: "step" }, el("h1", {}, "Draw it in pixels.", el("br"), " Print it in colour."),
+    step("step", el("h1", {}, "Draw it in pixels.", el("br"), " Print it in colour."),
       el("p", {}, "Gridlings turns pixel art into small figures for your 3D printer. Scroll to see how this axolotl is made."), both()),
-    el("div", { className: "step" }, el("h2", {}, "Every colour gets its own height"),
+    step("step", el("h2", {}, "Every colour gets its own height"),
       el("p", {}, "That is all it takes to turn a flat drawing into a relief. Set each height yourself, or leave it as it is."),
       el("ul", { className: "heights" }, ...d.palette.map((s) => {
         const li = el("li", {}, el("span", {}, s.name), el("i", {}), el("b", {}, `${s.height} mm`))
@@ -120,20 +160,21 @@ export function openHome(app: HTMLElement) {
         return li
       })),
       el("p", { className: "small" }, "The picture shows them three times as high as they are printed.")),
-    el("div", { className: "step" }, el("h2", {}, "It prints lying down, without supports"),
+    step("step longer", el("h2", {}, "It prints lying down, without supports"),
       el("p", {}, "Download one 3MF and open it in Bambu Studio or OrcaSlicer. The colours are already set."),
       el("dl", { className: "numbers" }, ...([["Layers", facts.layers], ["Filaments", facts.filaments.length], ["Weight", `${Math.round(facts.grams)} g`], ["Filament changes, at least", facts.filament_changes]] as const)
         .map(([what, n]) => el("div", {}, el("dt", {}, what), el("dd", {}, String(n)))))),
-    el("div", { className: "step long" }, el("h2", {}, "The halves snap together"),
+    step("step long", el("h2", {}, "The halves snap together"),
       el("p", {}, "Printed spring clips hold the front and the back. Two spring fingers in the base grip the feet. No glue.")),
-    el("div", { className: "step" }, el("h2", {}, `${Math.round(facts.size_mm[1])} millimetres of axolotl`),
+    step("step", el("h2", {}, `${Math.round(facts.size_mm[1])} millimetres of axolotl`),
       el("p", {}, "Coloured on both sides, standing on its own base. Now draw yours."), both()),
   ]
-  const { scene, at, left, solid, still } = film(d, steps)
+  const top = el("header", { className: "top" }, el("p", { className: "wordmark" }, "Gridlings"),
+    el("div", { className: "ways-in" }, past.length > 0 && el("a", { href: "#past" }, "Recent minis"), open, chooser, account))
+  const { scene, at, room, solid, still } = film(d, steps, top)
 
   app.replaceChildren(
-    el("header", { className: "top" }, el("p", { className: "wordmark" }, "Gridlings"),
-      el("div", { className: "ways-in" }, past.length > 0 && el("a", { href: "#past" }, "Recent minis"), open, chooser, account)),
+    top,
     el("section", { className: "film" }, scene, el("div", { className: "steps-text" }, ...steps)),
     el("section", { className: "with" },
       el("div", {}, el("h2", {}, "Draw with friends, or with an AI agent"),
@@ -174,7 +215,7 @@ export function openHome(app: HTMLElement) {
     asked = true
     removeEventListener("scroll", more)
     void Promise.all([import("./film.ts"), import("./preview.ts")]).then(([film, preview]) => {
-      film.play(d, solid, at, left, still)
+      film.play(d, solid, at, room, still)
       scene.classList.add("on")
       setTimeout(() => preview.portraits(names.map((k) => STARTERS[k]!), 440, 440).forEach((src, i) => (cards[i]!.img.src = src)), 300)
     }).catch(() => {}) // no WebGL or no connection: the drawings stay
