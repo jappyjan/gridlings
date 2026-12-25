@@ -245,6 +245,11 @@ Compare the payments at SumUp since the backup with those in the database:
 Without money, cards or real mail: `node test/try-shop.ts` starts stand-ins for GitHub, SumUp and the mail server, prints the command to start the app with,
 and shows every mail. Its payment form also has a button for a card that is declined.
 
+**With SumUp's sandbox:** `SANDBOX_SUMUP_KEY=<key> pnpm test:sandbox`, after `pnpm build`. It buys, renews, cancels and withdraws in a real browser,
+with SumUp's own form and its simulated bank: also with a bank that says no, and with a declined renewal. It refuses the key of a real account.
+GitHub runs it (`.github/workflows/sumup-sandbox.yml`) for changes that could matter to it, and every Monday, because SumUp can change its form
+at any time. The key is the repository secret `SANDBOX_SUMUP_KEY`. Create it at SumUp > Developer settings > Sandboxes.
+
 ## Back up
 
 `node server/backup.ts` copies `DATA_DIR` to `/backup/latest` while the server runs: minis, and SQLite
@@ -358,5 +363,11 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 
     pnpm test             # drawing, geometry, limits and backup; run `pnpm build` first
     pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
+    pnpm test:sandbox     # paid plans against SumUp's sandbox, see "Try it"
 
 `node test/try-shop.ts` lets you click through paid plans, see [above](#try-it). To try only signing in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md). You may run Gridlings yourself, use it, change it and pass it on, for anything that is not commercial.
+Nobody else may make money with it. For a commercial use, ask the owner.
