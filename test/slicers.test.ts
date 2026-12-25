@@ -91,8 +91,8 @@ test("a print link gives out one file for ten minutes, and nothing else", async 
     await gone(file)
     // Guessing is limited, but a slicer that keeps trying an old link does not lock anyone out of their minis
     const eager = visitor(), many = (n: number, url: string, headers: Record<string, string>) => Promise.all(Array.from({ length: n }, () => fetch(url, { headers }).then((r) => r.text())))
-    assert.ok((await many(33, invented, eager)).some((t) => /Too many wrong links/.test(t)))
-    assert.equal((await fetch(`${s.url}/api/minis/${mini}`, { headers: eager })).status, 200)
+    assert.ok((await many(40, invented, eager)).some((t) => /Too many wrong links/.test(t)))
+    for (const path of ["", "/mini.3mf"]) assert.equal((await fetch(`${s.url}/api/minis/${mini}${path}`, { headers: eager })).status, 200)
     // Making files is limited too
     assert.ok((await many(40, await link(), visitor())).some((t) => /Too many requests/.test(t)))
     // So many links for one visitor. Others can still have one of the same mini.

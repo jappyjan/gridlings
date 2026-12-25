@@ -295,6 +295,12 @@ try {
   assert.ok(await mac.p.evaluate(([x, y]) => document.elementFromPoint(x, y)!.matches(".board"), spot), "the board is below the menu")
   await mac.p.waitForTimeout(600)
   assert.equal(await rows(), untouchedRows, "a double click draws nothing")
+  await openMenu(mac.p)
+  await group.getByRole("button", { name: "Open in Cura" }).click()
+  await mac.p.locator("#download").click({ timeout: 2000 })
+  assert.ok(await mac.p.locator(".menu").isVisible(), "a click elsewhere right after it counts")
+  await mac.p.keyboard.press("Escape")
+  await until("Cura is asked for again", async () => mac.asked.length === names.length + 2)
   await mac.p.setViewportSize({ width: 1280, height: 600 })
 
   const so = mac.asked.length, press = async () => { await openMenu(mac.p); await group.getByRole("button", { name: "Open in Cura" }).click() }

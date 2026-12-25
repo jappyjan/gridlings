@@ -136,8 +136,10 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   const print = /^\/print\/([^/]+)\/[^/]+\.3mf$/.exec(path)
   if (print) {
     res.setHeader("cache-control", "no-store")
-    if (!work.take(who, 6)) throw new Refusal(429, tooMany(who))
-    const made = await printLookups.find(who, async () => printLinks.find(print[1]!)), found = made && (await rooms.enter(made.link))
+    const made = await printLookups.find(who, async () => printLinks.find(print[1]!))
+    // Old links cost nothing, or a slicer that keeps trying one would use up the downloads too.
+    if (made && !work.take(who, 6)) throw new Refusal(429, tooMany(who))
+    const found = made && (await rooms.enter(made.link))
     if (!found) throw new Refusal(404, "This link does not work any more. Open the print file from the mini again.")
     return sendPrint(res, who, found.room.doc, made!.orca)
   }

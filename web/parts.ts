@@ -87,10 +87,9 @@ export function toaster() {
   /** `stay`: if the person is in another program by then, it waits until they are back. */
   const hide = (ms: number, stay: boolean) => {
     clearTimeout(quiet)
-    const mine = (quiet = window.setTimeout(() => {
-      if (!stay || document.hasFocus()) say.classList.remove("on")
-      else addEventListener("focus", () => { if (quiet === mine) hide(ms, stay) }, { once: true }) // unless there is another message by then
-    }, ms))
+    const mine = (quiet = window.setTimeout(() => { if (!stay || document.hasFocus()) say.classList.remove("on") }, ms))
+    // The time starts again when they are back, unless there is another message by then.
+    if (stay) addEventListener("focus", () => { if (quiet === mine && say.classList.contains("on")) hide(ms, stay) }, { once: true })
   }
   return { say, toast(text: string, ms?: number) { say.textContent = text; say.classList.add("on"); hide(ms ?? 4500, !!ms) } }
 }
@@ -180,10 +179,13 @@ export function downloadMenu(id: string, live: Live, toast: (t: string, ms?: num
       ...SLICERS.map((s) => el("button", { type: "button", onclick: () => openIn(s) }, `Open in ${s.name}`))),
     save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, "Save as file"), el("span", {}, "A picture of the drawing, with everything needed to go on with it. Open it on the start page.")))
   // A button closes the menu, so the second click of a double click would hit what is below, and draw on the board.
-  menu.addEventListener("click", (e) => {
-    if (!e.detail || !(e.target as Element).closest("button")) return
-    const stop = (e: Event) => { if (e.isTrusted) { e.preventDefault(); e.stopPropagation() } }
-    for (const type of ["pointerdown", "click"]) { addEventListener(type, stop, true); setTimeout(() => removeEventListener(type, stop, true), 500) }
+  // Clicks elsewhere are meant, and so are those by keyboard, which have no place.
+  menu.addEventListener("click", (first) => {
+    if (!first.detail || !(first.target as Element).closest("button")) return
+    const stop = (e: MouseEvent) => {
+      if (!menu.contains(e.target as Node) && Math.hypot(e.clientX - first.clientX, e.clientY - first.clientY) < 10) { e.preventDefault(); e.stopPropagation() }
+    }
+    for (const type of ["pointerdown", "click"] as const) { addEventListener(type, stop, true); setTimeout(() => removeEventListener(type, stop, true), 500) }
   })
   return menu
 }
