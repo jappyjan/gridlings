@@ -103,7 +103,7 @@ export const es: PublicTexts = {
           "Deja que asigne los colores, revisa la propuesta y cambia lo que no encaje. Después confirma.",
           "Lamina e imprime. Deja los soportes desactivados.",
         ] },
-        { picture: "download", alt: "El menú de descarga con una opción para Bambu Studio, otra para OrcaSlicer y una lista de impresoras", says: "Dos tipos de 3MF: para Bambu Studio asignas tú los colores; para OrcaSlicer eliges primero la impresora." },
+        { picture: "download", alt: "El menú de descarga con una opción para Bambu Studio, otra para OrcaSlicer, una lista de impresoras y, debajo, botones que abren la mini en un laminador", says: "Dos tipos de 3MF: para Bambu Studio asignas tú los colores; para OrcaSlicer eliges primero la impresora. En un ordenador, el menú también puede abrir la mini directamente en un laminador." },
         { h: "OrcaSlicer" },
         { p: "OrcaSlicer no lee los colores de un 3MF estándar. Por eso tiene su propio archivo, con los ajustes que necesita." },
         { steps: [

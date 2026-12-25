@@ -1,0 +1,33 @@
+# Buys, renews and withdraws in SumUp's sandbox: test/sandbox.browser.ts. Everything else is tested when the image is built.
+name: SumUp sandbox
+on:
+  pull_request:
+    paths: ["server/**", "shared/**", "web/**", "test/sandbox.browser.ts", "package.json", "pnpm-lock.yaml", ".github/workflows/sumup-sandbox.yml"]
+  schedule:
+    - cron: "17 5 * * 1" # SumUp can change its form without any change here
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sumup-sandbox-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: mkdir -p shots && pnpm test:sandbox
+        env:
+          SANDBOX_SUMUP_KEY: ${{ secrets.SANDBOX_SUMUP_KEY }}
+          SHOTS: shots
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: screenshots, path: shots, retention-days: 7 }

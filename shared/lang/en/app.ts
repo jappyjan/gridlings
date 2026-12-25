@@ -182,6 +182,9 @@ export const en = {
   "no.manyAgents": "There are already {n} agents in this mini. Try again when one has left, which takes {seconds} seconds after its last call.",
   "no.busy": "The server is very busy. Try again in a minute.",
   "no.busyLonger": "The server is very busy. Try again in a few minutes.",
+  "no.busyDownload": "The server is very busy. Try again in a few minutes, or use the normal download.",
+  "no.printLinks": "Too many print links from your address ({who}). Try again in {minutes} minutes, or use the normal download.",
+  "no.printLink": "This link does not work any more. Open the print file from the mini again.",
   "no.restarting": "The server is restarting. Try again in a minute.",
   "no.space": "There is no space for new minis at the moment. Existing minis still work. Try again another day.",
   "no.notSaved": "The server could not save a new mini. Try again in a few minutes.",
@@ -549,7 +552,7 @@ export const en = {
 
   // ---- downloading ----
   "get.button": "Download [3MF]",
-  "get.offline": "You are offline. Download again once you are reconnected.",
+  "get.offline": "You are offline. Try again once you are reconnected.",
   "get.unsent": "Your last changes are still being saved. Try again in a moment.",
   "get.empty": "Nothing is drawn yet, so there is nothing to print.",
   "get.making": "Making the file.",
@@ -561,6 +564,16 @@ export const en = {
   "get.orcaWhy": "Colours are already assigned for the printer below.",
   "get.printer": "Printer",
   "get.fileWhy": "A picture of the drawing, with everything needed to go on with it. Open it on the start page.",
+  "get.for": "Download for",
+  "get.openIn": "Open in",
+  "get.openHow": "Without downloading first. OrcaSlicer uses the printer chosen above.",
+  "get.openOne": "Open in {slicer}",
+  "get.linking": "Making a link for {slicer}.",
+  "get.linkFailed": "The link could not be made. Check your connection and try again.",
+  "get.asked": "Asked your browser to open {slicer}.",
+  "get.trust": "If {slicer} asks whether you trust this site, choose Yes to continue.",
+  "get.match": "Then click Next, Complete All, Confirm to match the filaments.",
+  "get.nothing": "If nothing happens, install {slicer} or use the normal download.",
 
   // ---- sharing ----
   "share.title": "Share this mini",

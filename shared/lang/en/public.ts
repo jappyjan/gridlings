@@ -103,7 +103,7 @@ export const en: PublicTexts = {
           "Click Next, Complete All and Confirm. Look over the suggested filaments before you confirm, and change those that do not fit.",
           "Slice and print. Supports stay off.",
         ] },
-        { picture: "download", alt: "The menu for downloading, with one entry for Bambu Studio, one for OrcaSlicer and a list of printers", says: "Two kinds of 3MF: for Bambu Studio you match the colours yourself, for OrcaSlicer you choose the printer first." },
+        { picture: "download", alt: "The menu for downloading, with one entry for Bambu Studio, one for OrcaSlicer, a list of printers and, below, buttons that open the mini in a slicer", says: "Two kinds of 3MF: for Bambu Studio you match the colours yourself, for OrcaSlicer you choose the printer first. On a computer, the menu can also open the mini directly in a slicer." },
         { h: "OrcaSlicer" },
         { p: "OrcaSlicer does not read the colours of a standard 3MF. That is why there is a file of its own for it, with the settings it needs." },
         { steps: [

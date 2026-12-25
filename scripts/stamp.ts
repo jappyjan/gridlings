@@ -10,5 +10,5 @@ export const hashOf = (data: Buffer | string) => createHash("sha256").update(dat
 /** Everything that can be seen: not the names, which every language has its own of */
 export const looksLike = (d: Doc) => hashOf(JSON.stringify([d.w, d.h, d.cells, d.palette.map((s) => [s.key, s.hex, s.height]), Object.entries(d.print).sort()]))
 /** What the download menu says in the guides' picture of it */
-const MENU: Key[] = ["head.share", "get.button", "get.bambu", "get.bambuWhy", "get.orcaWhy", "get.printer", "save.file", "get.fileWhy"]
+const MENU: Key[] = ["head.share", "get.button", "get.bambu", "get.bambuWhy", "get.orcaWhy", "get.printer", "get.for", "get.openIn", "get.openHow", "get.openOne", "save.file", "get.fileWhy"]
 export const menuSays = (lang: Lang) => hashOf(JSON.stringify(MENU.map((k) => template(lang, k))))

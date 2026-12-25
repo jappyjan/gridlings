@@ -19,7 +19,7 @@ const FILES = __FILES__, NAME = "gridlings-", CACHE = NAME + FILES.version
 /** The empty page for everything that has no page of its own here: also for a mini, whose address is never stored. */
 const FRAME = "/index.html"
 const PATIENCE = 3000, DAY = 86_400_000
-const NOT_OURS = /^\/(api|auth|mcp|live|healthz)(\/|$)|\.3mf$/, STORED = /^\/(assets|pictures)\/|^\/[\w-]+\.(png|svg)$|\/manifest\.webmanifest$/
+const NOT_OURS = /^\/(api|auth|mcp|live|print|healthz)(\/|$)|\.3mf$/, STORED = /^\/(assets|pictures)\/|^\/[\w-]+\.(png|svg)$|\/manifest\.webmanifest$/
 
 // Answers differ only in how they are compressed, which is undone by the time they are here.
 const stored = async (path: string) => (await caches.open(CACHE)).match(path, { ignoreVary: true })

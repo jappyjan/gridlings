@@ -56,13 +56,14 @@ To go back: remove `CLOUDFLARE_ONLY` first, then set the record to "DNS only".
   address over 10 seconds and blocking for 10 seconds. Match URI path starts with `/`, 200 requests, block. It is only for
   floods; the server has the finer limits. It counts the opening of a WebSocket, not the messages in it.
 - **Turn off, because they change the page or stop agents:**
-  - *Bot Fight Mode*. It may challenge agents on `/mcp`, and the free plan
+  - *Bot Fight Mode*. It may challenge agents on `/mcp` and slicers on `/print/`, and the free plan
     [cannot make exceptions](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/).
   - blocking of AI bots (now "AI Crawler and Agent access policies"): set *Agent* to allow, they are guests here.
   - *Rocket Loader*, and the automatic setup of *Web Analytics*: the page's security policy does not allow their scripts.
-- **Keep agents on `/mcp` working:** *Browser Integrity Check* is on by default and may refuse clients that are not
-  browsers. Add a custom rule: URI path equals `/mcp`, action "Skip", Browser Integrity Check. Do not use "Under Attack"
-  mode for longer than an attack lasts: it stops all agents.
+- **Keep agents on `/mcp` and slicers on `/print/` working:** *Browser Integrity Check* is on by default and may refuse
+  clients that are not browsers. Add a custom rule: URI path equals `/mcp` or starts with `/print/`, action "Skip", Browser
+  Integrity Check. Do not use "Under Attack" mode for longer than an attack lasts: it stops all agents, and slicers cannot
+  fetch files.
 
 An agent waits at most 50 seconds for a change, well within Cloudflare's 125 seconds for an answer.
 
@@ -70,6 +71,7 @@ An agent waits at most 50 seconds for a change, well within Cloudflare's 125 sec
 
 - Open a mini on two devices and draw. Both see it at once.
 - Connect an agent to `https://<address>/mcp` and let it read a mini.
+- Open a mini in a slicer from the *Download* menu. The slicer loads it.
 - See which address the server counts by. This asks for more new minis than it allows and prints the refusal; up
   to 30 empty minis stay behind, and you cannot start another one for a few minutes:
 

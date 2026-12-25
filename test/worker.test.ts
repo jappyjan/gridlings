@@ -63,14 +63,14 @@ async function installed(net: Net = site, lang = "de") {
 
 test("it leaves alone what belongs to a mini or an account, what is no GET and what is not ours", async () => {
   const { w } = await installed()
-  for (const path of ["/api", "/api/site", "/api/minis?ids=a", "/auth/github", "/auth/github/callback?code=x&state=y", "/mcp", "/live/brave-owl", "/healthz", "/api/minis/a/mini.3mf", "/print/a/knight.3mf"])
+  for (const path of ["/api", "/api/site", "/api/minis?ids=a", "/auth/github", "/auth/github/callback?code=x&state=y", "/mcp", "/live/brave-owl", "/healthz", "/api/minis/a/mini.3mf", "/print/a/knight.3mf", "/print/a"])
     for (const mode of ["navigate", "cors"]) assert.equal(w.get(path, { mode }), undefined, `${path} ${mode}`)
   for (const method of ["POST", "HEAD", "DELETE"]) assert.equal(w.get("/de", { method }), undefined, method)
   assert.equal(w.get("/assets/a.js", { mode: "cors", origin: "https://other.example" }), undefined)
   // Orders, plans, receipts and what is typed into the public forms
   for (const path of ["/api/plan", "/api/orders/GL-A/check", "/api/plan/receipt/1", "/api/plan/contract/GL-A", "/api/cancel", "/api/withdraw", "/api/sumup"]) assert.equal(w.get(path, { mode: "cors" }), undefined, path)
   // And what is ours it takes: otherwise nothing above would mean anything.
-  for (const path of ["/de", "/m/brave-owl", "/apis", "/authors"]) assert.ok(w.get(path), path)
+  for (const path of ["/de", "/m/brave-owl", "/apis", "/authors", "/printers"]) assert.ok(w.get(path), path)
 })
 
 test("nothing about paid plans is stored: neither a page, nor its program, nor what it says", async () => {

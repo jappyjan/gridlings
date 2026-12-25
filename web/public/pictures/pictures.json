@@ -63,62 +63,62 @@
   "guides/editor-en.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "3ba76499ff33"
+   "hash": "c10ebf1a1ab9"
   },
   "guides/download-en.webp": {
    "w": 640,
    "h": 400,
-   "hash": "4662c44de8f1"
+   "hash": "cbc2f44d542a"
   },
   "guides/agent-en.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "128ee2e2837b"
+   "hash": "4b869d007326"
   },
   "guides/editor-de.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "eb45637a9477"
+   "hash": "b25c1acf7a85"
   },
   "guides/download-de.webp": {
    "w": 640,
    "h": 400,
-   "hash": "deb948b67794"
+   "hash": "fa42b2fb736d"
   },
   "guides/agent-de.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "cea280021112"
+   "hash": "02d09be6a504"
   },
   "guides/editor-fr.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "1c1c6403bcae"
+   "hash": "4a3d3f011054"
   },
   "guides/download-fr.webp": {
    "w": 640,
    "h": 400,
-   "hash": "0e8c41f06cd0"
+   "hash": "274c7b536ff6"
   },
   "guides/agent-fr.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "3b694e751fb8"
+   "hash": "b0c1234efe11"
   },
   "guides/editor-es.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "438a3f1531a3"
+   "hash": "7f10a58b70c5"
   },
   "guides/download-es.webp": {
    "w": 640,
    "h": 400,
-   "hash": "e7b05bc91a01"
+   "hash": "3979f64fdb29"
   },
   "guides/agent-es.webp": {
    "w": 1280,
    "h": 800,
-   "hash": "cd36a84c63d2"
+   "hash": "a67b71d551e3"
   }
  },
  "drawings": {
@@ -131,9 +131,9 @@
   "mushroom": "09f81bf321f8"
  },
  "menus": {
-  "en": "0a618b7bba8b",
-  "de": "c6102831f59f",
-  "fr": "806e7c0d6ef3",
-  "es": "3de60f8cd831"
+  "en": "d1407e93907a",
+  "de": "43f6e1fdaa92",
+  "fr": "e601f6181c53",
+  "es": "667e2e859a27"
  }
 }

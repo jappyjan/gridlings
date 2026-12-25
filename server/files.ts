@@ -16,7 +16,8 @@ export const SHRINKS = new Set([".html", ".js", ".css", ".svg", ".json"])
 /** What a page may load. `from`: the addresses of a payment form, for the one page that has it. */
 export function policy(from?: string) {
   if (!from) return "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'"
-  return `default-src 'self'; script-src 'self' ${from}; style-src 'self' 'unsafe-inline' ${from}; font-src 'self' ${from}; img-src 'self' data: blob: ${from}; connect-src 'self' ${from}; frame-src 'self' ${from}; frame-ancestors 'self'`
+  // Frames from anywhere: to confirm a payment, SumUp's form opens one of the buyer's bank, and there are thousands of those.
+  return `default-src 'self'; script-src 'self' ${from}; style-src 'self' 'unsafe-inline' ${from}; font-src 'self' ${from}; img-src 'self' data: blob: ${from}; connect-src 'self' ${from}; frame-src 'self' https: ${from}; frame-ancestors 'self'`
 }
 /** On every answer that is a page or belongs to one */
 export const COMMON: OutgoingHttpHeaders = {

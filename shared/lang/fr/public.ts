@@ -103,7 +103,7 @@ export const fr: PublicTexts = {
           "Laisse associer les couleurs, regarde la proposition et change ce qui ne va pas. Puis confirme.",
           "Lance le découpage et l’impression. Laisse les supports désactivés.",
         ] },
-        { picture: "download", alt: "Le menu de téléchargement avec une entrée pour Bambu Studio, une pour OrcaSlicer et une liste d’imprimantes", says: "Deux sortes de 3MF : pour Bambu Studio, tu associes toi-même les couleurs ; pour OrcaSlicer, tu choisis d’abord l’imprimante." },
+        { picture: "download", alt: "Le menu de téléchargement avec une entrée pour Bambu Studio, une pour OrcaSlicer, une liste d’imprimantes et, en dessous, des boutons qui ouvrent la mini dans un slicer", says: "Deux sortes de 3MF : pour Bambu Studio, tu associes toi-même les couleurs ; pour OrcaSlicer, tu choisis d’abord l’imprimante. Sur un ordinateur, le menu peut aussi ouvrir la mini directement dans un slicer." },
         { h: "OrcaSlicer" },
         { p: "OrcaSlicer ne lit pas les couleurs d’un 3MF standard. Il a donc son propre fichier, avec les réglages nécessaires." },
         { steps: [

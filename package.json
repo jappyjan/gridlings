@@ -2,6 +2,7 @@
   "name": "gridlings",
   "version": "0.1.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -13,7 +14,8 @@
     "pictures": "vite build && node scripts/pictures.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-force-exit --test-timeout=120000 test/*.test.ts",
-    "test:browser": "node test/browser.ts && node test/accounts.browser.ts && node test/billing.browser.ts && node test/languages.browser.ts && node test/shop-languages.browser.ts && node test/offline.browser.ts"
+    "test:browser": "node test/browser.ts && node test/accounts.browser.ts && node test/billing.browser.ts && node test/languages.browser.ts && node test/shop-languages.browser.ts && node test/offline.browser.ts",
+    "test:sandbox": "node test/sandbox.browser.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

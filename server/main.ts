@@ -1,19 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { join } from "node:path"
-import { BadEdit, fileName } from "../shared/doc.ts"
+import { BadEdit, fileName, type Doc } from "../shared/doc.ts"
 import { addressOf, placeOf } from "../shared/places.ts"
 import { isLang, LANGS, sayIn, type Lang } from "../shared/say.ts"
 import { starterIn, STARTERS } from "../shared/starters.ts"
-import { ORCA_PRINTERS } from "../shared/threemf.ts"
+import { orcaPrinter } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
 import { Billing, NOTIFY } from "./billing.ts"
 import { COMMON, policy, sendFile } from "./files.ts"
 import { Heavy } from "./heavy.ts"
-import { complain, creations, LIMITS, lookups, Refusal, refuseAgent, requests, tooMany, tooManyMinis, work } from "./limits.ts"
+import { complain, creations, LIMITS, lookups, printLookups, Refusal, refuseAgent, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { isId, isView } from "./links.ts"
 import { serveLive } from "./live.ts"
+import { PrintLinks } from "./print-links.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
 import { appManifest, manifestAt, Pages, robots, sitemap } from "./pages.ts"
 import { removeInTime } from "./removal.ts"
@@ -29,7 +30,7 @@ const HOST = process.env.HOST ?? "127.0.0.1"
 const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
 const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
 const billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives())
-const addresses = new Addresses(process.env), heavy = new Heavy(), pages = new Pages()
+const addresses = new Addresses(process.env), heavy = new Heavy(), pages = new Pages(), printLinks = new PrintLinks()
 
 /** The same empty page, which looks at the address: they are for one person or need no search engine. */
 const FRAMES = new Set(["/gallery", "/account", "/privacy", "/imprint"])
@@ -62,6 +63,15 @@ async function sayOnPage(req: IncomingMessage, res: ServerResponse, status: numb
   await pages.message(req, res, lang, addresses.origin(req), status, title(lang), why(lang), selling())
 }
 
+async function sendPrint(res: ServerResponse, who: string, doc: Doc, orca?: string) {
+  const data = await heavy.file(who, doc, orca)
+  if (!data) throw new Refusal(404, ["no.drawing"])
+  res.writeHead(200, {
+    "content-type": "model/3mf", "content-length": data.length, "cache-control": "no-store", "x-content-type-options": "nosniff",
+    "content-disposition": `attachment; filename="${fileName(doc)}"`,
+  }).end(data)
+}
+
 async function route(req: IncomingMessage, res: ServerResponse) {
   if (!addresses.allowed(req)) throw new Refusal(403, ["no.ownAddress"])
   let url: URL, path: string
@@ -87,7 +97,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (checkout) void billing.notified(checkout).catch((e) => complain("notified", "Could not look at a payment:", e))
     return void res.writeHead(204).end()
   }
-  const ask = { rooms, accounts, billing, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
+  const ask = { rooms, accounts, billing, addresses, printLinks, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
   if (path === "/api/minis" && req.method === "POST") {
     if (addresses.foreign(req)) throw new Refusal(403, ["no.onPage"])
     await rooms.mayCreate()
@@ -100,13 +110,18 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (!work.take(who, 6)) throw new Refusal(429, tooMany(who))
     const found = await lookups.find(who, () => rooms.enter(file[1]!))
     if (!found) return send(res, 404, refusal(new BadEdit("no.mini")))
-    const orca = url.searchParams.get("orca") ?? "", { doc } = found.room
-    const data = await heavy.file(who, doc, Object.hasOwn(ORCA_PRINTERS, orca) ? orca : undefined)
-    if (!data) return send(res, 404, refusal(new BadEdit("no.drawing")))
-    return void res.writeHead(200, {
-      "content-type": "model/3mf", "content-length": data.length, "cache-control": "no-store",
-      "content-disposition": `attachment; filename="${fileName(doc)}"`,
-    }).end(data)
+    return sendPrint(res, who, found.room.doc, orcaPrinter(url.searchParams.get("orca")))
+  }
+  // The name at the end is for the slicer. The mini may have a new one by now.
+  const print = /^\/print\/([^/]+)\/[^/]+\.3mf$/.exec(path)
+  if (print) {
+    res.setHeader("cache-control", "no-store")
+    const made = await printLookups.find(who, async () => printLinks.find(print[1]!))
+    // Old links cost nothing, or a slicer that keeps trying one would use up the downloads too.
+    if (made && !work.take(who, 6)) throw new Refusal(429, tooMany(who))
+    const found = made && (await rooms.enter(made.link))
+    if (!found) throw new Refusal(404, ["no.printLink"])
+    return sendPrint(res, who, found.room.doc, made!.orca)
   }
   if (path.startsWith("/api/")) return (await handleApi(ask)) ? undefined : send(res, 404, refusal(new BadEdit("no.found")))
   const page = /^\/([mv])\/(.*)$/s.exec(path), link = page?.[2] ?? ""

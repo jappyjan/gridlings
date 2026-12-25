@@ -1,21 +1,23 @@
 // What the pages ask for: keeping minis, the gallery and the account. Everything here is
 // checked again on the server, whatever the page showed.
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { BadEdit, fromFile, type Doc } from "../shared/doc.ts"
+import { BadEdit, fileName, fromFile, type Doc } from "../shared/doc.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
 import { english } from "../shared/say.ts"
+import { orcaPrinter } from "../shared/threemf.ts"
 import { down, gone, goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
 import { shopFor, type Billing } from "./billing.ts"
 import { claims, creations, LIMITS, lookups, Refusal, tooMany, tooManyMinis, work } from "./limits.ts"
 import { viewOnly } from "./links.ts"
+import type { PrintLinks } from "./print-links.ts"
 import { humanPerson, whoIs, type Rooms } from "./rooms.ts"
 import { siteTerms } from "./settings.ts"
 import { handleShop } from "./shop.ts"
 import { endSession, sessionOf } from "./signin.ts"
 import { refusal } from "./words.ts"
 
-export type Desk = { rooms: Rooms; accounts: Accounts; billing: Billing; addresses: Addresses }
+export type Desk = { rooms: Rooms; accounts: Accounts; billing: Billing; addresses: Addresses; printLinks: PrintLinks }
 export type Ask = Desk & { req: IncomingMessage; res: ServerResponse; who: string; url: URL; path: string; readJson(most: number): Promise<any>; send(code: number, v: unknown): void }
 
 /**
@@ -48,7 +50,7 @@ async function toChange(rooms: Rooms, who: string, link: string): Promise<string
 
 /** False if it is not for us. */
 export async function handleApi(ask: Ask): Promise<boolean> {
-  const { rooms, accounts, addresses, req, res, who, url, path, readJson, send } = ask, does = `${req.method} ${path}`
+  const { rooms, accounts, addresses, printLinks, req, res, who, url, path, readJson, send } = ask, does = `${req.method} ${path}`
   if (req.method !== "GET" && addresses.foreign(req)) throw new Refusal(403, ["no.onPage"])
   res.setHeader("cache-control", "no-store")
 
@@ -90,7 +92,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     send(200, Object.fromEntries(ids.map((id, i) => [id, found[i] ?? null])))
     return true
   }
-  const one = /^\/api\/minis\/([\w-]{1,100})(\/claim|\/links)?$/.exec(path), link = one?.[1]
+  const one = /^\/api\/minis\/([\w-]{1,100})(\/claim|\/links|\/print-link)?$/.exec(path), link = one?.[1]
   if (link && !one[2] && req.method === "GET") {
     const found = await lookups.find(who, async () => { const a = await rooms.access(link), s = a && (await rooms.look(a.id)); return s && { ...a, s } }).catch((e) => {
       if (e instanceof Refusal && e.status === 410) return send(410, { ...refusal(e), gone: true })
@@ -127,6 +129,16 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     if (!id || !(await rooms.exists(id))) throw new Refusal(404, ["no.miniThere"])
     await rooms.claim(id, me, secret)
     send(200, { ok: true })
+    return true
+  }
+  if (link && one[2] === "/print-link" && req.method === "POST") {
+    pay(who, 1)
+    const { orca } = (await readJson(4096)) ?? {}
+    const found = await lookups.find(who, () => rooms.enter(link))
+    if (!found) throw new Refusal(404, ["no.miniThere"])
+    const code = printLinks.add(who, link, orcaPrinter(orca))
+    // Slicers take the file's name from the end of the address, and nothing may follow it.
+    send(201, { file: `${addresses.origin(req)}/print/${code}/${fileName(found.room.doc)}` })
     return true
   }
 

@@ -103,7 +103,7 @@ export const de: PublicTexts = {
           "Lass die Farben zuordnen, sieh dir den Vorschlag an und ändere, was nicht passt. Bestätige dann.",
           "Slicen und drucken. Die Stützen bleiben aus.",
         ] },
-        { picture: "download", alt: "Das Menü zum Laden mit einem Eintrag für Bambu Studio, einem für OrcaSlicer und einer Liste von Druckern", says: "Zwei Arten von 3MF: Für Bambu Studio ordnest du die Farben selbst zu, für OrcaSlicer wählst du zuerst den Drucker." },
+        { picture: "download", alt: "Das Menü zum Laden mit einem Eintrag für Bambu Studio, einem für OrcaSlicer, einer Liste von Druckern und darunter Knöpfen, die das Mini in einem Slicer öffnen", says: "Zwei Arten von 3MF: Für Bambu Studio ordnest du die Farben selbst zu, für OrcaSlicer wählst du zuerst den Drucker. Am Computer kann das Menü das Mini auch direkt in einem Slicer öffnen." },
         { h: "OrcaSlicer" },
         { p: "OrcaSlicer liest die Farben einer Standard-3MF nicht. Deshalb gibt es dafür eine eigene Datei mit den nötigen Einstellungen." },
         { steps: [

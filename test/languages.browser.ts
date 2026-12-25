@@ -24,6 +24,15 @@ async function tour(lang: Lang, width: number, height: number) {
   if (phone) for (const [i, b] of (await p.locator(".tabs button").all()).entries()) { await b.click(); await look(p, lang, `editor-tab-${i}`) }
   await p.locator("summary").evaluateAll((all) => all.forEach((d) => ((d.parentElement as HTMLDetailsElement).open = true))); await look(p, lang, "editor-settings")
   for (const id of ["people-here", "history", "more-files"]) { await p.evaluate((id) => document.getElementById(id)!.showPopover(), id); await look(p, lang, `editor-${id}`); await p.evaluate((id) => document.getElementById(id)!.hidePopover(), id) }
+  // What it says about opening in a slicer. The page is told that there is one, and asks for nothing real.
+  await p.route("**/print-link", (r) => r.fulfill({ status: 201, contentType: "application/json", body: `{"file":"${site}/print/0/knight.3mf"}` }))
+  for (const [slicer, keys] of [["Bambu Studio", ["asked", "trust", "match", "nothing"]], ["QIDI Studio", ["asked", "trust", "nothing"]], ["Cura", ["asked", "nothing"]]] as const) {
+    await p.evaluate(() => document.getElementById("more-files")!.showPopover()); await p.getByRole("button", { name: say(lang, "get.openOne").replace("{slicer}", slicer), exact: true }).click()
+    const text = keys.map((k) => say(lang, `get.${k}`).replaceAll("{slicer}", slicer)).join(" ")
+    await until(`${lang} ${slicer}: ${text}`, async () => (await p.locator(".toast").textContent()) === text); await look(p, lang, `slicer-${slicer.split(" ")[0]!.toLowerCase()}`)
+  }
+  await p.unroute("**/print-link"); await p.route("**/print-link", (r) => r.abort())
+  await p.evaluate(() => document.getElementById("more-files")!.showPopover()); await p.locator(".open-in button").last().click(); await until("it says that there is no link", async () => (await p.locator(".toast").textContent()) === say(lang, "get.linkFailed")); await p.unroute("**/print-link")
   // Every dialog, by the button that opens it
   if (phone) await p.locator(".tabs button").first().click()
   for (const key of ["head.share", "bar.keep"] as const) {
