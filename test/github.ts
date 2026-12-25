@@ -13,7 +13,7 @@ export async function startGitHub(port = 0) {
     const url = new URL(req.url!, "http://x"), q = url.searchParams, json = (v: unknown, status = 200) => res.writeHead(status, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify(v))
     if (url.pathname === "/login/oauth/authorize") {
       const link = (user: number) => `<p><a href="${approve(url, user)}">Continue as user ${user}</a></p>`
-      return void res.writeHead(200, { "content-type": "text/html" }).end(`<h1>Stand-in for GitHub</h1>${link(101)}${link(102)}<p><a href="${cancel(url)}">Cancel</a></p>`)
+      return void res.writeHead(200, { "content-type": "text/html" }).end(`<h1>Stand-in for GitHub</h1>${[101, 102, 103, 104, 105, 106, 107, 108, 109].map(link).join("")}<p><a href="${cancel(url)}">Cancel</a></p>`)
     }
     if (url.pathname === "/login/oauth/access_token") {
       let body = ""
