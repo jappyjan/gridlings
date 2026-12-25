@@ -172,7 +172,7 @@ And for each mini. `<mini>` is the code of its first edit link, for good, also a
 | | |
 |---|---|
 | `<mini>.json` | the drawing and its history |
-| `<mini>.links` | which links count. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
+| `<mini>.links` | which links count, and a hash that shows who started the mini. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
 | `<code>.link` | leads from a link to its mini, or says that this first link was replaced. The server makes a missing one again when the mini is opened with its other link or shown in the gallery |
 | `<mini>.snaps` | the earlier versions. If it cannot be read, the mini opens without them, and the log says so |
 | `<mini>.snaps.damaged` | an unreadable one that was put aside. Move it away once you have looked at it |
@@ -344,6 +344,7 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `server/shop.ts`, `server/letters.ts`, `server/post.ts` | requests about plans, the texts of the mails, and sending them |
 | `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and the draft of the terms |
 | `web/pricing.ts`, `web/checkout.ts`, `web/plan.ts`, `web/notices.ts` | choosing, ordering, the plan in the account, cancelling and withdrawing |
+| `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
 | `web/legal.ts` | drafts of the privacy notice and the imprint |
 | `web/studio.ts`, `web/view.ts` | the page for drawing and the one for looking |
 | `web/` | everything else in the browser |

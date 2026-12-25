@@ -44,7 +44,9 @@ export class Live {
   watchers: string[] | null = null
   /** Turned away until there is a name */
   nameless = false
-  get isAuthor() { return !!this.watchers || (this.looks && !me.name) }
+  /** Behind the view-only link */
+  #author = false
+  get isAuthor() { return !!this.watchers || this.#author }
   /** The link for looking only. Empty if there is none at the moment. */
   viewLink = ""
   cursors = new Map<string, [number, number]>()
@@ -92,7 +94,12 @@ export class Live {
     // A connection without a network stays silent for minutes before the browser gives it up.
     addEventListener("offline", () => { if (this.#ws && !this.removed) this.#lost(this.#ws) })
     addEventListener("online", () => { if (!this.online && !this.removed && !this.nameless) { this.#retry = 500; this.#failures = 1; this.#open() } }) // ask at once why, should it not work
-    me.onRenamed(() => { this.rename(); this.#emit("people") })
+    me.onRenamed((name) => {
+      if (!name && !this.isAuthor) return
+      me.name = name
+      this.rename()
+      this.#emit("people")
+    })
     return new Promise((ready) => { this.#ready = ready; this.#open() })
   }
   #open() {
@@ -123,8 +130,9 @@ export class Live {
     if (code === CLOSED.nameless) {
       this.nameless = true
       this.watchers = null
+      this.#author = false
       this.refusal = "Enter your name to go on."
-      this.#emit("status")
+      this.#emit("status"); this.#emit("watchers")
       for (const mid of [...this.#toggles.keys()]) this.#untoggle(mid, "The connection dropped.")
       return this.#emit("nameless")
     }
@@ -175,6 +183,7 @@ export class Live {
       this.#server = m.doc
       this.rev = m.rev
       this.counts = m
+      this.#author = !!m.author
       this.#arrived()
       this.#rebuild()
       this.#emit("entries"); this.#emit("counts"); this.#emit("status")

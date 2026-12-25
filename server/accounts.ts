@@ -74,6 +74,8 @@ export class Accounts {
     this.#open(true)
   }
 
+  /** Nothing can be looked up right now, so "no" may be wrong. */
+  get unsure() { return this.status === "down" || Date.now() < this.#busyUntil }
   get status() { return !this.config ? "off" as const : this.#db ? "on" as const : "down" as const }
 
   // ---- the database, and what happens without it ----

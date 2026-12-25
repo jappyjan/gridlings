@@ -1,6 +1,6 @@
 import { EMPTY, heightText, MAX_COLOURS, MAX_SIDE, MIN_SIDE, swatchOf, type Op, type Print, type Swatch } from "../shared/doc.ts"
 import type { Entry } from "../shared/protocol.ts"
-import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColours, report, usedColours } from "../shared/solid.ts"
+import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColours, usedColours } from "../shared/solid.ts"
 import { resize } from "../shared/tools.ts"
 import { el, icon, recent } from "./dom.ts"
 import { newStroke, type Live } from "./live.ts"
