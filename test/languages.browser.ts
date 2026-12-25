@@ -83,10 +83,10 @@ try {
   // What somebody chose counts more than what their browser says.
   await r.evaluate(() => localStorage.setItem("gridlings.lang", '"fr"')); await r.reload(); await r.locator('.offer[lang="fr"]').waitFor(); assert.equal(await r.locator('.offer[lang="de"]').isVisible(), false)
   await r.evaluate(() => localStorage.removeItem("gridlings.lang")); await r.reload(); await r.locator('.offer[lang="de"]').waitFor()
-  assert.ok(await r.evaluate(() => {
+  for (const [width, height] of [[844, 390], [667, 375], [568, 320], [720, 450], [900, 440], [360, 330], [320, 200], [1280, 860], [360, 740]] as const) { await r.setViewportSize({ width, height }); assert.ok(await r.evaluate(() => {
     const box = (e: Element) => e.getBoundingClientRect(), offer = box(document.querySelector(".offer:not([hidden])")!)
     return [...document.querySelectorAll(".ways-in > *, .ways-in a, .words h1")].map(box).filter((b) => b.width).every((b) => b.bottom <= offer.top || b.top >= offer.bottom)
-  }), "the offer covers nothing")
+  }), `the offer covers nothing at ${width} × ${height}`) }
   await r.goto(site + "/guides/multicolour-3mf-bambu-studio-orcaslicer"); assert.equal(await r.locator("h1").evaluate((e) => getComputedStyle(e).fontVariantLigatures), "none", "fi would look like an A")
   await r.goto(site + "/de?missing"); await r.locator(".status:not(:empty)").waitFor()
   assert.ok(await r.evaluate(() => document.querySelector(".notice")!.getBoundingClientRect().bottom <= document.querySelector(".step h1")!.getBoundingClientRect().top), "the notice leaves the start buttons free")

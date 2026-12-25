@@ -77,7 +77,7 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 @media (hover: hover) { .here:hover { background: var(--case); } }
 .people { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
 .people > span { min-width: 30px; height: 30px; padding: 0 9px; display: grid; place-items: center; background: var(--who); color: #fff; font-weight: 700; font-size: 13px; border-radius: 15px; white-space: nowrap; }
-.people .agent { border-radius: 3px; }
+.people .agent { display: flex; justify-content: center; border-radius: 3px; white-space: pre; }
 
 .mat { position: relative; min-height: 0; overflow: hidden; color: var(--on-mat); background-color: var(--mat);
   background-image: linear-gradient(var(--mat-line) 1px, transparent 1px), linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
@@ -408,6 +408,8 @@ a.secondary { color: inherit; }
 @media (max-width: 560px) {
   .bar .wordmark, .wide { display: none; }
   .here { max-width: 27vw; }
+  /* Who does not fit is not shown at all, rather than cut. A tap lists everybody. */
+  .people { flex-wrap: wrap; height: 30px; }
   /* The name needs the room. It is changed by tapping it, which the line below it tells. */
   .bar .rename { display: none; }
   .bar .naming { flex-basis: 72px; min-width: 72px; }
@@ -538,7 +540,6 @@ a.secondary { color: inherit; }
 /* Phones: the scene fills the screen in front of the text and shows it through. web/home.ts moves the text. */
 @media (max-width: 860px) and (orientation: portrait) {
   .start .top { position: absolute; z-index: 2; gap: 2px 16px; }
-  .start .offer { position: static; flex: 0 0 100%; padding: 8px 0; z-index: auto; }
   /* Out of the way of the buttons, which are at the bottom of the first screen */
   .notice { top: calc(max(6px, env(safe-area-inset-top)) + 96px); bottom: auto; }
   .offline-bar:not(:empty) ~ .ways-in .install { display: none; }
@@ -615,6 +616,8 @@ a.secondary { color: inherit; }
 .language option { background: var(--paper); color: var(--ink); }
 .offer { position: absolute; z-index: 2; top: max(4px, env(safe-area-inset-top)); right: var(--pad, max(24px, env(safe-area-inset-right))); padding: 6px 0; font-size: 14px; color: inherit; text-underline-offset: 3px; }
 .start .offer { top: calc(100% - 10px); right: auto; left: var(--pad); }
+/* Where the first words follow closely, it needs a line of its own. */
+@media (max-width: 860px), (max-height: 480px) { .start .offer { position: static; flex: 0 0 100%; padding: 8px 0; z-index: auto; } }
 /* Without a script the choice of a language does nothing. */
 @media (scripting: none) { .language { display: none; } }
 .offline-bar, .no-script { padding: 10px 16px; background: #17130a; color: #fff; font-size: 15px; font-weight: 600; }

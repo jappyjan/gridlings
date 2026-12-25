@@ -284,7 +284,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
   small.addEventListener("change", placeSteps)
   // On phones the colours lie above the last line, which grows with what it has to say.
-  new ResizeObserver(() => app.style.setProperty("--foot", `${foot.offsetHeight}px`)).observe(foot)
+  new ResizeObserver(() => requestAnimationFrame(() => app.style.setProperty("--foot", `${foot.offsetHeight}px`))).observe(foot)
   placeSteps()
 
   const side = el("aside", { className: "side", "aria-label": t("draw.print") },
@@ -319,7 +319,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   const short = (name: string) => [...name][0]!.toUpperCase() + (/\((\d+)\)$/.exec(name)?.[1] ?? "")
   const showPeople = () => {
     const nameOf = (p: Person) => p.id === live.you.id ? t("people.you", { name: shownName(p.name) }) : p.kind === "agent" ? t("people.agent", { name: shownName(p.name) }) : shownName(p.name)
-    people.replaceChildren(...live.people.map((p) => el("span", { title: p.id === live.you.id ? nameOf(p) : shownName(p.name), className: p.kind, style: `--who:${p.colour}` }, p.kind === "agent" ? shownName(p.name) : short(shownName(p.name)))))
+    people.replaceChildren(...live.people.map((p) => el("span", { title: p.id === live.you.id ? nameOf(p) : shownName(p.name), className: p.kind, style: `--who:${p.colour}` }, ...(p.kind === "agent" ? [[...shownName(p.name)][0]!, el("span", { className: "wide" }, [...shownName(p.name)].slice(1).join(""))] : [short(shownName(p.name))]))))
     drawingList.replaceChildren(...live.people.map((p) => el("li", {}, el("span", { className: "dot", style: `background:${p.colour}` }), nameOf(p))))
     showWatching()
   }
