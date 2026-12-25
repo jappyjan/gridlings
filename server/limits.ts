@@ -143,6 +143,14 @@ export const creations = new Budget(30, 1 / 120)
 export const signIns = new Budget(20, 1 / 30)
 /** Attempts to keep a mini, so nobody can guess the secret of one */
 export const claims = new Budget(30, 1 / 20)
+/** Orders and new cards: each one makes something at the payment provider */
+export const orders = new Budget(12, 1 / 60)
+/** The public forms to cancel and to withdraw. Both send mail. */
+export const notices = new Budget(5, 1 / 600)
+/** Of these, the ones that lead to no contract, for the whole site: nobody can flood the owner of the site through them */
+export const strangers = new Budget(100, 1 / 120)
+/** And the mails to one address that belongs to no contract */
+export const strangersMail = new Budget(2, 1 / 43_200)
 /** Agent names a visitor has not used lately */
 const names = new Budget(30, 1 / 20)
 /** Bytes sent to everyone because of what a visitor does */

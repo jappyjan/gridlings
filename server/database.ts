@@ -36,6 +36,60 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
     CREATE INDEX minis_changed ON minis (changed_at) WHERE owner IS NULL;
     CREATE TABLE removed (id TEXT PRIMARY KEY, reason TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
   `),
+  // Paid plans. Money is in cents.
+  (db) => db.exec(`
+    -- What somebody bought. An active one makes the account unlimited, next to accounts.plan, which is what the owner granted.
+    CREATE TABLE contracts (
+      id TEXT PRIMARY KEY, account TEXT,  -- NULL once the account was deleted, like everything else that leads to a person
+      provider TEXT NOT NULL, country TEXT NOT NULL, email TEXT,
+      plan TEXT NOT NULL CHECK (plan IN ('month', 'year', 'lifetime')),
+      price INTEGER NOT NULL,             -- for each period, as agreed. The settings may change, this never does.
+      credit INTEGER NOT NULL DEFAULT 0,  -- unused time of the contract it replaces, taken off the price
+      replaces TEXT, unused INTEGER,      -- which one, and how much of its time was left, in ms
+      state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'active', 'ended')),
+      created_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER, why TEXT,
+      period INTEGER NOT NULL DEFAULT 0,  -- the latest one that is paid
+      paid_from INTEGER, paid_until INTEGER,
+      anchor INTEGER, anchor_period INTEGER, -- when that period began. All later ones are counted from there, so the 31st stays the 31st.
+      retry_at INTEGER, failing_since INTEGER, unclear INTEGER NOT NULL DEFAULT 0,
+      cancelled_at INTEGER, wanted INTEGER, ends_at INTEGER, disputed_at INTEGER, reminded INTEGER NOT NULL DEFAULT 0,
+      customer TEXT, card TEXT,           -- the provider's names for them
+      confirmation TEXT                   -- what was agreed, as it was sent
+    ) STRICT;
+    CREATE INDEX contracts_account ON contracts (account, state);
+    -- Two tabs, two servers, two clicks: one order and one plan at a time.
+    CREATE UNIQUE INDEX contracts_open ON contracts (account) WHERE state = 'open';
+    CREATE UNIQUE INDEX contracts_active ON contracts (account) WHERE state = 'active';
+    CREATE TABLE payments (
+      id INTEGER PRIMARY KEY, contract TEXT NOT NULL REFERENCES contracts ON DELETE CASCADE,
+      provider TEXT NOT NULL, country TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('card', 'first', 'renewal')), -- card: only saves one
+      period INTEGER NOT NULL,
+      reference TEXT NOT NULL UNIQUE,     -- stored before the provider is asked for anything
+      amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR',
+      -- new: the provider may not know it. open: it may still be paid. extra: paid, but for nothing. dropped: it can never be paid.
+      state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'open', 'paid', 'extra', 'failed', 'dropped')),
+      created_at INTEGER NOT NULL, valid_until INTEGER NOT NULL, sent_at INTEGER, paid_at INTEGER, look_at INTEGER,
+      covers_from INTEGER, covers_until INTEGER,
+      checkout TEXT, tx TEXT              -- the provider's names for them
+    ) STRICT;
+    CREATE INDEX payments_contract ON payments (contract);
+    CREATE INDEX payments_checkout ON payments (checkout);
+    CREATE INDEX payments_look ON payments (look_at) WHERE look_at IS NOT NULL;
+    -- A period is never paid twice, and nothing new is tried while an earlier try may still go through.
+    CREATE UNIQUE INDEX payments_once ON payments (contract, period) WHERE kind <> 'card' AND state IN ('new', 'open', 'paid');
+    CREATE TABLE refunds (
+      id INTEGER PRIMARY KEY, payment INTEGER NOT NULL REFERENCES payments ON DELETE CASCADE, amount INTEGER NOT NULL,
+      -- sent: nobody knows yet whether it arrived. Then the provider is asked before it is sent again.
+      state TEXT NOT NULL DEFAULT 'due' CHECK (state IN ('due', 'sent', 'done')),
+      created_at INTEGER NOT NULL, sent_at INTEGER, done_at INTEGER, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX refunds_payment ON refunds (payment);
+    -- Saved cards the provider has to forget
+    CREATE TABLE old_cards (id INTEGER PRIMARY KEY, provider TEXT NOT NULL, customer TEXT NOT NULL, card TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL) STRICT;
+    -- Mail that is not sent yet
+    CREATE TABLE mails (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL) STRICT;
+  `),
 ]
 
 const versionOf = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()!.user_version as number

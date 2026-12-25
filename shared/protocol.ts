@@ -1,4 +1,5 @@
 import type { Doc, Op } from "./doc.ts"
+import type { Prices } from "./plans.ts"
 
 export type Person = { id: string; name: string; kind: "human" | "agent"; colour: string }
 /**
@@ -27,6 +28,8 @@ export type Site = {
   operator?: { name: string; address: string; contact: string }
   terms: { anonymousHours: number; minis: number; freeDays: number; lockedDays: number; backupDays: number }
   cloudflare: boolean
+  /** Only if anything is or was sold here. `prices`: what is on sale, maybe nothing any more. */
+  shop?: { prices: Prices }
 }
 /** One mini in GET /api/gallery. No `doc`: its drawing is missing or damaged. */
 export type Kept = { id: string; doc?: Doc; changed: number; life: Life | null }

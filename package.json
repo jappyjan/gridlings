@@ -17,6 +17,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "fflate": "^0.8.4",
+    "nodemailer": "^11.1.0",
     "oauth4webapi": "^3.8.9",
     "ws": "^8.23.4"
   },
@@ -24,6 +25,7 @@
     "@fontsource-variable/archivo": "^5.3.1",
     "@fontsource/pixelify-sans": "^5.3.1",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/three": "^0.188.0",
     "@types/ws": "^8.18.2",
     "playwright": "^1.66.1",

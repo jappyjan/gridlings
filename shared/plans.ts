@@ -1,0 +1,68 @@
+// What can be bought, and the arithmetic with money and days that the server and the pages share.
+// Money is always in cents.
+
+export const PLANS = ["month", "year", "lifetime"] as const
+export type Plan = (typeof PLANS)[number]
+export type Prices = Partial<Record<Plan, number>>
+export const isPlan = (v: unknown): v is Plan => PLANS.includes(v as Plan)
+
+/** The member states of the EU. Paid plans are sold only there for now. */
+export const EU = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"]
+
+/** €10, €1.50 */
+export const euro = (cents: number) => `€${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`
+export const every = (plan: Plan) => ({ month: " a month", year: " a year", lifetime: " once" })[plan]
+export const planName = (plan: Plan) => ({ month: "Monthly subscription", year: "Yearly subscription", lifetime: "Lifetime" })[plan]
+
+const DAY = 86_400_000
+/** So many days after buying, everything is refunded without a question. */
+export const WITHDRAW_DAYS = 14
+/** Days after its due date on which a failed renewal is tried again. After the last one the subscription ends. */
+export const RETRY_DAYS = [3, 7, 14]
+/** Yearly subscribers are reminded so many days ahead. */
+export const REMIND_DAYS = 7
+
+/** What was paid for the days that are left, rounded in favour of whoever paid. A day that has only begun counts as left. */
+export function unused(paid: number, from: number, until: number, now: number): number {
+  const days = Math.round((until - from) / DAY), left = Math.min(days, Math.max(0, Math.ceil((until - now) / DAY)))
+  return days > 0 ? Math.ceil((paid * left) / days) : 0
+}
+
+/** The same day some months later. The 31st becomes the last day of a shorter month, and is the 31st again after it. */
+export function addMonths(from: number, months: number): number {
+  const d = new Date(from), last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0))
+  return Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d.getUTCDate(), last.getUTCDate()), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds())
+}
+
+// ---- what the pages are told ----
+
+export type Payment = { id: number; at: number; amount: number; refunded: number; what: string }
+export type Contract = {
+  id: string; plan: Plan; price: number; startedAt: number; email: string
+  /** The next charge. `failed`: the last try did not work; the plan goes on meanwhile. */
+  next?: { at: number; amount: number; failed?: boolean }
+  /** It was cancelled, and is over then. */
+  endsAt?: number
+  /** Cancelled for a later day: until then it renews. */
+  wanted?: number
+  withdrawUntil?: number
+  /** What ending a renewed year right now gives back */
+  endNow?: number
+  payments: Payment[]
+}
+/** GET /api/plan. `ended`: for their receipts. `lifetime`: what it costs this person now, if it is on sale for them. */
+export type PlanInfo = { granted: boolean; contract?: Contract; ended: Contract[]; lifetime?: { amount: number; credit: number } }
+/** What a page has to do next for an order. */
+export type Order = {
+  id: string; plan: Plan; amount: number; email: string
+  /**
+   * save: SumUp's form saves the card, nothing is charged yet. pay: its form takes the payment. confirm: the bank wants to ask.
+   * checking: not known yet. unsaved: the card was not saved. failed: declined. over: too late or given up. refunded: paid twice.
+   */
+  state: "save" | "pay" | "confirm" | "checking" | "active" | "unsaved" | "failed" | "over" | "refunded"
+  form?: Form
+  /** Where the bank asks */
+  step?: { url: string; method: string; fields: Record<string, string> }
+}
+/** What the payment form of the provider needs */
+export type Form = { script: string; checkout: string }
