@@ -3,10 +3,12 @@ import { swatchOf, type Doc, type Print, type Pt } from "../shared/doc.ts"
 import { t, tell, type Key } from "../shared/say.ts"
 import { build, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
+import { copies } from "./copies.ts"
 import { el, icon, prefs, rich } from "./dom.ts"
 import { Live } from "./live.ts"
 import { askName, nameDialog } from "./name.ts"
-import { Preview, type Pose } from "./preview.ts"
+import { openedOffline, reachable } from "./net.ts"
+import type { Pose, Preview } from "./preview.ts"
 import { foot, saveAsFile, serverSays, site, startLink, startPage, wordmark } from "./site.ts"
 import type { Stage } from "./stage.ts"
 
@@ -30,8 +32,21 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
     }
     live.introduce()
   })
+  // Without a connection there may still be a copy of it here. The page goes on trying behind it.
+  let alone = false
+  const showAlone = async () => {
+    if (alone || live.doc) return
+    alone = true
+    const copy = copies.of(id)
+    if (copy) return (await import("./view.ts")).showCopy(app, id, copy, () => !live.doc)
+    document.body.className = "home page"
+    app.replaceChildren(el("header", { className: "page-head" }, wordmark(), el("h1", {}, t("offline.title"))), opening, foot(startLink()))
+    tellOnce(opening, t("offline.mini"))
+  }
+  if (openedOffline()) void showAlone()
   const stop = live.on("status", () => {
-    if (live.online || live.nameless) return
+    if (live.online || live.nameless || alone) return
+    if (!live.refusal) void reachable().then((there) => { if (!there && !live.online) void showAlone() })
     if (!opening.previousSibling) {
       document.body.className = "home page"
       app.replaceChildren(el("header", { className: "page-head" }, wordmark(), el("h1", {}, t("open.cannot"))), opening, foot(startLink()))
@@ -40,7 +55,9 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
   })
   await live.connect()
   stop()
-  if (live.removed) { showRemoved(app, live); return null }
+  document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close()) // of the copy
+  live.on("removed", () => copies.drop(id))
+  if (live.removed) { copies.drop(id); showRemoved(app, live); return null }
   document.body.className = looks ? "studio viewing" : "studio"
   live.on("removed", () => showRemoved(app, live))
   return live
@@ -90,25 +107,35 @@ export function toaster() {
 /** The mini in 3D, and what is known about the print */
 export function printBox() {
   const poses = el("div", { role: "group", "aria-label": t("preview.label"), className: "switch" })
-  let preview: Preview | null = null
-  try { preview = new Preview() } catch { /* no WebGL: everything else still works */ }
+  let preview: Preview | null = null, pose: Pose = "standing", shown: Doc | undefined
   for (const [p, label] of [["standing", t("preview.standing")], ["apart", t("preview.apart")], ["plate", t("preview.plate")]] as [Pose, string][])
     poses.append(el("button", { type: "button", "aria-pressed": String(p === "standing"), onclick: (e: Event) => {
       for (const b of poses.children) b.ariaPressed = String(b === e.currentTarget)
+      pose = p
       if (preview) preview.pose = p
     } }, label))
-  if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = t("preview.canvas") }
   const facts = el("dl", { className: "stats" }), problems = el("ul", { className: "checks" }), notes = el("ul", { className: "checks" })
-  const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, t("preview.none")), poses)
+  const scene = el("div", { className: "scene" }, poses)
   // There is one 3D scene: it moves into the dialog and back, and keeps its angle.
   const large = el("dialog", { closedby: "any", className: "large", "aria-label": t("preview.title"), onclose: () => view.prepend(scene) },
     el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": t("close"), title: t("preview.close") }, icon("close"))))
-  const view = el("section", { className: "view" }, scene,
-    preview && el("button", { type: "button", className: "corner", "aria-label": t("preview.enlargeLabel"), title: t("preview.enlarge"), onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
+  const enlarge = el("button", { type: "button", className: "corner", "aria-label": t("preview.enlargeLabel"), title: t("preview.enlarge"), onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge"))
+  const view = el("section", { className: "view" }, scene)
+  // Three.js is far larger than everything else together. Nobody has to wait for it to draw.
+  void import("./preview.ts").then((m) => {
+    try { preview = new m.Preview() } catch { return void scene.prepend(el("p", { className: "no3d" }, t("preview.none"))) } // no WebGL: everything else still works
+    preview.canvas.setAttribute("role", "img")
+    preview.canvas.ariaLabel = t("preview.canvas")
+    preview.pose = pose
+    scene.prepend(preview.canvas)
+    view.append(enlarge)
+    if (shown) preview.show(shown)
+  }, () => scene.prepend(el("p", { className: "no3d" }, t("preview.missing"))))
   return {
     view, large, facts, problems, notes,
     show(doc: Doc) {
       const r = report(doc, build(doc)), [w, h, thick] = r.size_mm
+      shown = doc
       preview?.show(doc)
       facts.replaceChildren(...([
         [t("facts.size"), w ? t("facts.sizeValue", { w, h: h!, t: thick! }) : "–"], [t("facts.weight"), w ? t("facts.weightValue", { n: r.grams }) : "–"],

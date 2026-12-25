@@ -29,18 +29,25 @@ export type Question = {
 export type PublicTexts = {
   title: string
   description: string
-  heading: string
+  /** Two sentences on two lines */
+  heading: readonly [string, string]
   lead: string
+  change: string
+  /** What the film shows, for people who cannot see it */
+  film: string
+  /** The steps that the film goes with */
+  heights: { title: string; says: string; note: string }
+  lying: { title: string; says: string; layers: string; filaments: string; weight: string; changes: string }
+  snap: { title: string; says: string }
+  done: { title: string; says: string }
+  /** `picture` is what the canvas beside it shows */
+  company: { title: string; says: string; agents: string; picture: string }
   /** What the preview picture shows, for people who cannot see it */
   pictureSays: string
   empty: string
   file: string
   install: string
   shelf: string
-  /** Below an example */
-  size: string
-  how: string
-  steps: readonly { title: string; says: string }[]
   questions: string
   faq: readonly Question[]
   guides: string

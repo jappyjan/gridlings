@@ -2,6 +2,7 @@ import { zipSync } from "fflate"
 import { toFile } from "../shared/doc.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
 import { t } from "../shared/say.ts"
+import { checkRecent } from "./copies.ts"
 import { el, me, picture } from "./dom.ts"
 import { ask, cameBack, confirm, download, onDate, ownWords, page, plainName, Refused, saveAsFile, sayNow, signInButton, site, startPage, wordsOf } from "./site.ts"
 
@@ -52,6 +53,7 @@ export async function openGallery(app: HTMLElement) {
     try {
       missing = saveAll(await loadGallery().catch((e) => { if (e instanceof Refused && e.status === 401) throw e; return minis }))
     } catch (e) { return fail(e) }
+      void checkRecent() // it may be among them, also under its other link
     status.textContent = missing ? t("gallery.zipMissing", { n: missing }) : t("gallery.zipDone")
   } }, t("gallery.zip"))
   const locked = el("p", { className: "urgent" }, t("gallery.locked"))

@@ -31,6 +31,7 @@ export const de: Texts = {
   "colour.unnamed": "Farbe",
   "colour.new": "Farbe {n}",
 
+  "starter.axolotl": "Axolotl",
   "starter.knight": "Ritter",
   "starter.goblin": "Goblin",
   "starter.slime": "Schleim",
@@ -56,6 +57,8 @@ export const de: Texts = {
   "dye.brightSteel": "Heller Stahl",
   "dye.white": "Weiß",
   "dye.cream": "Creme",
+  "dye.plum": "Pflaume",
+  "dye.raspberry": "Himbeere",
 
   "when.today": "heute um {time}",
   "when.tomorrow": "morgen um {time}",
@@ -241,6 +244,10 @@ export const de: Texts = {
 
   "home.missing": "Dieser Link öffnet kein Mini. Prüfe ihn, bitte um einen neuen Link oder beginne hier ein neues Mini.",
   "home.recent": "Deine letzten Minis",
+  "home.toRecent": "Letzte Minis",
+  "home.you": "Du",
+  "home.pause": "Pause",
+  "home.play": "Abspielen",
   "home.viewOnly": "Nur ansehen",
   "home.accountNav": "Konto",
   "home.down": "Konten sind gerade nicht verfügbar. Zeichnen geht weiterhin, und solange wird kein Mini entfernt.",
@@ -265,8 +272,9 @@ export const de: Texts = {
   "offline.mini": "Von diesem Mini gibt es keine Kopie auf diesem Gerät, deshalb lässt es sich ohne Verbindung nicht zeigen. Es öffnet sich von selbst, sobald du wieder verbunden bist.",
   "offline.copy": "Offline-Kopie, Stand: {when}. Du kannst sie ansehen, aber nicht ändern. Das Mini selbst öffnet sich, sobald du wieder verbunden bist.",
   "offline.copyShort": "Offline-Kopie",
-  "offline.until": "Es wird {when} entfernt, wenn niemand es ändert.",
-  "offline.deleted": "Es wird {when} gelöscht.",
+  "offline.until": "Nach dem Stand von damals wird es {when} entfernt.",
+  "offline.past": "Inzwischen ist es wahrscheinlich entfernt worden.",
+  "offline.reading": "Du bist offline. Weiterlesen geht, zum Zeichnen brauchst du eine Verbindung.",
   "offline.download": "Für die 3MF-Datei brauchst du eine Verbindung.",
 
   "gallery.loading": "Deine Minis werden geladen …",
@@ -502,7 +510,7 @@ export const de: Texts = {
   "facts.needs": "Braucht",
   "facts.filaments": { one: "{n} Filament", other: "{n} Filamente" },
 
-  "get.button": "[3MF] laden",
+  "get.button": "3MF[ laden]",
   "get.offline": "Du bist offline. Lade die Datei noch einmal, sobald du wieder verbunden bist.",
   "get.unsent": "Deine letzten Änderungen werden noch gespeichert. Versuche es gleich noch einmal.",
   "get.empty": "Es ist noch nichts gezeichnet, also gibt es nichts zu drucken.",

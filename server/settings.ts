@@ -19,6 +19,9 @@ export const TERMS = {
   backupDays: setting("BACKUP_DAYS", 14),
 }
 
+/** The same for the pages, in the units they name */
+export const terms = () => ({ anonymousHours: TERMS.anonymous / HOUR, minis: TERMS.most, freeDays: TERMS.free / DAY, lockedDays: TERMS.locked / DAY, backupDays: TERMS.backupDays })
+
 const local = (u: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)
 /** Null unless it is https, or http on this computer. */
 function site(text: string | undefined): URL | null {

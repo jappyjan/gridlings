@@ -4,7 +4,7 @@ import { shorten } from "./doc.ts"
 /** What whoever started or owns a mini is called without a name of their own. The server gives it; nobody can choose it. */
 export const AUTHOR = "Author"
 /** What people see instead in their own language. Nobody can choose these either, or they would pass as the author. */
-const GIVEN = ["Author", "Guest", "Urheber/in", "Gast", "Auteur/trice", "Invité/e", "Autor/a", "Invitado/a"].map((n) => n.toLowerCase())
+export const GIVEN = ["Author", "Guest", "Urheber/in", "Gast", "Auteur/trice", "Invité/e", "Autor/a", "Invitado/a"].map((n) => n.toLowerCase())
 
 /** Also in wide letters, and with characters in between that nobody can see */
 const NUMBER = /([\s\p{Default_Ignorable_Code_Point}\p{Cf}]*[(\uff08][\s\p{Nd}\p{Default_Ignorable_Code_Point}\p{Cf}]*[)\uff09]?)+[\s\p{Default_Ignorable_Code_Point}\p{Cf}]*$/u

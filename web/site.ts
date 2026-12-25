@@ -1,9 +1,8 @@
 // What all pages share: asking the server, signing in, keeping minis, and minis as files.
-import { BadEdit, toFile, type Doc } from "../shared/doc.ts"
+import { BadEdit, fileName, toFile, type Doc } from "../shared/doc.ts"
 import { addressOf } from "../shared/places.ts"
 import type { Life, Site } from "../shared/protocol.ts"
 import { format, heard, spoken, t, tell, type Said } from "../shared/say.ts"
-import { fileName } from "../shared/threemf.ts"
 import { el, read, write } from "./dom.ts"
 import { languageChoice } from "./language.ts"
 

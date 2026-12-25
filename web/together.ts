@@ -1,16 +1,17 @@
 // On the start page: three hands draw the goblin at once, two people and an agent.
 import { EMPTY } from "../shared/doc.ts"
 import { STARTERS } from "../shared/starters.ts"
-import { el } from "./dom.ts"
+import { t as say } from "../shared/say.ts"
 
 const HANDS = [
-  { name: "You", hex: "#1769d2", keys: "k", speed: 15 },
+  { name: "", hex: "#1769d2", keys: "k", speed: 15 },
   { name: "Mia", hex: "#b3327f", keys: "gy", speed: 10 },
   { name: "Claude", hex: "#16201c", keys: "ns", speed: 7, agent: true },
 ]
 const PAPER = "#f8f9f4", GRID = "rgb(22 32 28 / .1)"
-export function together() {
-  const d = STARTERS.goblin!, W = d.w + 6, H = d.h + 4, canvas = el("canvas", { role: "img", "aria-label": "Two people and an AI agent drawing a goblin on the same canvas, each with their own cursor" })
+/** `box` has a canvas and the button, see server/pages.ts. */
+export function together(box: HTMLElement) {
+  const d = STARTERS.goblin!, W = d.w + 6, H = d.h + 4, canvas = box.querySelector("canvas")!, button = box.querySelector("button")!
   const c = canvas.getContext("2d")!
   // Each hand always goes on to the nearest pixel, as people do.
   const paths = HANDS.map((h) => {
@@ -43,16 +44,16 @@ export function together() {
     }))
     c.font = "650 14px 'Archivo Variable', sans-serif"
     paths.forEach((p, i) => {
-      const h = HANDS[i]!, at = Math.min(p.length - 1, t * h.speed), a = p[Math.floor(at)]!, b = p[Math.ceil(at)]!, f = at % 1
+      const h = HANDS[i]!, name = h.name || say("home.you"), at = Math.min(p.length - 1, t * h.speed), a = p[Math.floor(at)]!, b = p[Math.ceil(at)]!, f = at % 1
       const x = (a[0] + (b[0] - a[0]) * f + 3.5) * s, y = (a[1] + (b[1] - a[1]) * f + 2.5) * s
       c.fillStyle = h.hex
       c.strokeStyle = "#fff"
       c.lineWidth = 2
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + 5, y + 17); c.lineTo(x + 9, y + 10); c.lineTo(x + 17, y + 8); c.closePath(); c.stroke(); c.fill()
-      const wide = c.measureText(h.name).width + 16
+      const wide = c.measureText(name).width + 16
       c.beginPath(); c.roundRect(x + 12, y + 14, wide, 24, h.agent ? 3 : 12); c.fill()
       c.fillStyle = "#fff"
-      c.fillText(h.name, x + 20, y + 31)
+      c.fillText(name, x + 20, y + 31)
     })
   }
   // Nobody has to watch it: it rests out of sight, when paused, and from the start for those who want less motion.
@@ -65,8 +66,10 @@ export function together() {
     requestAnimationFrame(tick)
   }
   const go = () => { if (running || !playing || !seen) return; running = true; last = performance.now(); requestAnimationFrame(tick) }
-  const button: HTMLButtonElement = el("button", { type: "button", className: "pause", onclick: () => { playing = !playing; button.textContent = playing ? "Pause" : "Play"; go() } }, playing ? "Pause" : "Play")
+  const label = () => { button.textContent = say(playing ? "home.pause" : "home.play") }
+  button.addEventListener("click", () => { playing = !playing; label(); go() })
+  label()
+  button.hidden = false
   new IntersectionObserver(([e]) => { seen = e!.isIntersecting; go() }).observe(canvas)
   new ResizeObserver(() => draw(t)).observe(canvas)
-  return el("div", { className: "together" }, canvas, button)
 }

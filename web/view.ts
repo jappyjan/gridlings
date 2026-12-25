@@ -1,17 +1,34 @@
 // The page behind a view-only link: the drawing live, in 3D and as a file, and nothing to change it with.
 import { heightText } from "../shared/doc.ts"
 import { t, tell } from "../shared/say.ts"
-import { el, icon, recent } from "./dom.ts"
+import { follow, type Copy } from "./copies.ts"
+import { el, icon } from "./dom.ts"
+import { Live } from "./live.ts"
 import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
 import { nameLine } from "./name.ts"
 import { shareView } from "./share.ts"
-import { foot, startPage, wordmark } from "./site.ts"
+import { foot, from, saveAsFile, startPage, when, wordmark } from "./site.ts"
 import { Stage } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
 
 export async function openView(app: HTMLElement, id: string) {
   const live = await connect(app, id, true)
   if (!live) return
+  build(app, id, live)
+  follow(live, id)
+  await offerTools(live, id)
+}
+
+/** What this device kept of a mini, whichever link it is from. `wanted` says whether it still has to be shown. */
+export function showCopy(app: HTMLElement, id: string, copy: Copy, wanted: () => boolean) {
+  if (!wanted()) return
+  const live = new Live(id, true) // never connected: it only holds the drawing
+  live.doc = copy.doc
+  document.body.className = "studio viewing"
+  build(app, id, live, copy)
+}
+
+function build(app: HTMLElement, id: string, live: Live, copy?: Copy) {
   const { say, toast } = toaster()
 
   const canvas = el("canvas", { className: "board", tabIndex: 0, role: "application", "aria-label": t("view.board"), "aria-describedby": "where" })
@@ -22,19 +39,23 @@ export async function openView(app: HTMLElement, id: string) {
 
   const print = printBox(), title = el("h1", { className: "title" }), counts = el("p", { className: "counts" }), offline = el("p", { className: "offline", role: "status" })
   const colours = el("ul", { className: "colours" }), settings = el("dl", { className: "facts" }), changes = el("span", {})
-  const menu = downloadMenu(id, live, toast), share = shareView(id)
+  const menu = copy ? "" : downloadMenu(id, live, toast), share = copy ? "" : shareView(id), until = copy?.until
   app.replaceChildren(
     el("header", { className: "bar" }, wordmark(), title,
-      counts, el("p", { className: "badge" }, icon("eye"), t("view.only")),
-      el("button", { type: "button", className: "secondary", onclick: () => share.showModal() }, t("head.share")), downloadButton()),
+      ...(copy ? [el("p", { className: "badge" }, icon("eye"), t("offline.copyShort")), el("button", { type: "button", className: "primary", id: "save-copy", onclick: () => saveAsFile(copy.doc) }, t("save.file"))]
+        : [counts, el("p", { className: "badge" }, icon("eye"), t("view.only")),
+          el("button", { type: "button", className: "secondary", onclick: () => (share as HTMLDialogElement).showModal() }, t("head.share")), downloadButton()])),
     el("section", { className: "mat", "aria-label": t("draw.drawing") }, canvas, showAll(stage), el("div", { className: "foot" }, where, offline)),
-    el("aside", { className: "side", "aria-label": t("draw.print") }, print.view, print.facts, print.problems, print.notes,
+    el("aside", { className: "side", "aria-label": t("draw.print") },
+      copy && el("section", { className: "copy-note", role: "status" }, el("p", {}, t("offline.copy", { when: from(copy.at) })),
+        !!until && el("p", {}, until > Date.now() ? t("offline.until", { when: when(until) }) : t("offline.past")), el("p", {}, t("offline.download"))),
+      print.view, print.facts, print.problems, print.notes,
       el("section", {}, el("h2", {}, t("list.colours")), colours),
       el("section", {}, el("h2", {}, t("set.title")), settings),
-      nameLine(live),
+      !copy && nameLine(live),
       foot(el("a", { href: startPage() }, t("view.own")))),
     menu, share, print.large, say)
-  placeMenus([["#download", menu]])
+  if (menu) placeMenus([["#download", menu]])
 
   let wait = 0
   const show = () => {
@@ -50,13 +71,10 @@ export async function openView(app: HTMLElement, id: string) {
     wait ||= requestAnimationFrame(() => { wait = 0; const r = print.show(live.doc); stage.loose = r.loose; changes.textContent = r.size_mm[0] ? t("view.about", { n: r.filament_changes }) : "–"; stage.draw() })
   }
   const showCounts = () => { const { drawing, watching } = live.counts; counts.textContent = t("view.counts", { drawing, watching }) }
-  const showStatus = () => tellOnce(offline, live.online ? "" : tell(live.refusal) || t("view.offline"))
+  const showStatus = () => tellOnce(offline, live.online ? "" : tell(live.refusal) || t(copy ? "offline.copyShort" : "view.offline"))
   live.on("doc", show)
   live.on("counts", showCounts)
   live.on("status", showStatus)
   live.on("refused", (why) => toast(tell(why)))
   show(); showCounts(); showStatus()
-  recent.add(id, live.doc.name)
-  addEventListener("pagehide", () => { if (!live.removed) recent.add(id, live.doc.name) })
-  await offerTools(live, id)
 }

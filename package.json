@@ -10,6 +10,7 @@
     "build": "vite build",
     "start": "node server/main.ts",
     "dev": "vite build --watch & node --watch server/main.ts",
+    "pictures": "vite build && node scripts/pictures.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-force-exit --test-timeout=120000 test/*.test.ts",
     "test:browser": "node test/browser.ts && node test/accounts.browser.ts"

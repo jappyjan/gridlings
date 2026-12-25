@@ -187,6 +187,10 @@ const FORMAT = "gridlings-mini", VERSION = 1
 /** In bytes. A full one takes about 8 KB, or twice that when nicely indented. */
 export const LARGEST_FILE = 64 * 1024
 
+/** What the 3MF of a mini is called */
+export const fileName = (d: Doc) =>
+  (d.name.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "mini") + ".3mf"
+
 /** Without history, names of people or anything else about the mini. */
 export const toFile = (d: Doc) => JSON.stringify({ format: FORMAT, version: VERSION, mini: cleanDoc(d) }, null, 1) + "\n"
 

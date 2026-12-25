@@ -151,16 +151,16 @@ export class Preview {
   }
 }
 
-/** Still pictures for the start page, all from one renderer. */
-export function portraits(docs: Doc[], w: number, h: number): string[] {
+/** Still pictures, all from one renderer. Only scripts/pictures.ts uses this. */
+export function portraits(docs: Doc[], w: number, h: number, how: Pose = "standing"): string[] {
   const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
   gl.shadowMap.enabled = true
   gl.setSize(w, h, false)
   const scene = stage(1024), cam = new THREE.PerspectiveCamera(24, w / h, 1, 2000)
   const out = docs.map((d) => {
-    const g = pose(d, "standing")
+    const g = pose(d, how)
     scene.add(g)
-    frame(cam, g, VIEW.standing)
+    frame(cam, g, VIEW[how])
     gl.render(scene, cam)
     scene.remove(g)
     free(g)

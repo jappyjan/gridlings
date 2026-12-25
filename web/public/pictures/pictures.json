@@ -1,0 +1,133 @@
+{
+ "pictures": {
+  "starters/axolotl.webp": {
+   "w": 440,
+   "h": 440,
+   "hash": "851e049ca24d"
+  },
+  "starters/knight.webp": {
+   "w": 440,
+   "h": 440,
+   "hash": "75b552d26be5"
+  },
+  "starters/goblin.webp": {
+   "w": 440,
+   "h": 440,
+   "hash": "af9a1037bfda"
+  },
+  "starters/slime.webp": {
+   "w": 440,
+   "h": 440,
+   "hash": "aa751f417621"
+  },
+  "starters/potion.webp": {
+   "w": 440,
+   "h": 440,
+   "hash": "54d7722e87a7"
+  },
+  "starters/sword.webp": {
+   "w": 440,
+   "h": 440,
+   "hash": "4a77c49f4533"
+  },
+  "starters/mushroom.webp": {
+   "w": 440,
+   "h": 440,
+   "hash": "0830a735458f"
+  },
+  "guides/parts.webp": {
+   "w": 1200,
+   "h": 750,
+   "hash": "ca307d9c39aa"
+  },
+  "og/start.jpg": {
+   "w": 1200,
+   "h": 630,
+   "hash": "d4c4409bac87"
+  },
+  "og/pixel-art-to-3d-print.jpg": {
+   "w": 1200,
+   "h": 630,
+   "hash": "4102e85cd284"
+  },
+  "og/multicolour-3mf-bambu-studio-orcaslicer.jpg": {
+   "w": 1200,
+   "h": 630,
+   "hash": "1569cacd51ad"
+  },
+  "og/draw-with-ai-agents.jpg": {
+   "w": 1200,
+   "h": 630,
+   "hash": "e7f9fa2d95da"
+  },
+  "guides/editor-en.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "e37a763a565d"
+  },
+  "guides/download-en.webp": {
+   "w": 640,
+   "h": 400,
+   "hash": "0c69dbe52f73"
+  },
+  "guides/agent-en.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "8da83b7e921e"
+  },
+  "guides/editor-de.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "1d9e830796e5"
+  },
+  "guides/download-de.webp": {
+   "w": 640,
+   "h": 400,
+   "hash": "14a988d3693a"
+  },
+  "guides/agent-de.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "8a5855278a59"
+  },
+  "guides/editor-fr.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "df2c967170d5"
+  },
+  "guides/download-fr.webp": {
+   "w": 640,
+   "h": 400,
+   "hash": "9ec43dabbaf3"
+  },
+  "guides/agent-fr.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "9e051dbc0b5a"
+  },
+  "guides/editor-es.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "0e4dc8706477"
+  },
+  "guides/download-es.webp": {
+   "w": 640,
+   "h": 400,
+   "hash": "ca7d73bbf5fa"
+  },
+  "guides/agent-es.webp": {
+   "w": 1280,
+   "h": 800,
+   "hash": "c4ff87780ba0"
+  }
+ },
+ "drawings": {
+  "axolotl": "5d6ba1151569",
+  "knight": "40b5d250c75b",
+  "goblin": "08ab9cd8bc98",
+  "slime": "79c81bfa5187",
+  "potion": "6b7dcae68528",
+  "sword": "363d630ca0ea",
+  "mushroom": "09f81bf321f8"
+ }
+}

@@ -14,6 +14,7 @@ export async function fetchTexts(lang: Lang) { if (!knows(lang)) learn(lang, awa
 
 const KEY = "gridlings.lang", FROM = "gridlings.from"
 const chosen = (): Lang | null => { const v = read<unknown>(KEY, null); return isLang(v) ? v : null }
+export const hasChosen = () => !!chosen()
 const cameFrom = (): Lang | null => { try { const v = sessionStorage.getItem(FROM); return isLang(v) ? v : null } catch { return null } }
 const browsers = (): Lang | undefined => navigator.languages.map((l) => l.slice(0, 2).toLowerCase()).find(isLang)
 /** What somebody chose, else the language of the public page they came from, else what their browser prefers of what there is. */
@@ -24,13 +25,15 @@ export function choose(lang: Lang) {
   document.cookie = `gridlings-lang=${lang}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`
 }
 
-/** Before anything is shown. A public page is in the language of its address, a page that the server wrote in that of the server. */
+/** Before anything is shown. A public page is in the language of its address, any other that the server wrote in that of the server.
+ * A guide is only read, so it does without the texts of the app. */
 export async function settle() {
-  const place = placeOf(location.pathname), written = document.getElementById("app")?.dataset.written
+  const place = placeOf(location.pathname), written = document.getElementById("app")?.dataset.page
   if (place) try { sessionStorage.setItem(FROM, place.lang) } catch { /* private mode */ }
-  const lang = place?.lang ?? (isLang(written) ? written : preferred())
+  const lang = place?.lang ?? (written ? (document.documentElement.lang as Lang) : preferred())
   document.documentElement.lang = lang
   speak(lang)
+  if (written === "guide") return
   // Without a connection only the languages used before are there.
   await fetchTexts(lang).catch(async (e) => {
     for (const other of LANGS) if (await fetchTexts(other).then(() => true, () => false)) { document.documentElement.lang = other; return speak(other) }
@@ -55,4 +58,11 @@ export function languageChoice() {
   } }, ...LANGS.map((l) => el("option", { value: l, lang: l }, LANGUAGES[l])))
   select.value = spoken()
   return el("span", { className: "language" }, select, said)
+}
+
+/** On pages that the server wrote: a link to another language is a choice, and one of them may offer the language that the browser prefers. */
+export function greet() {
+  const wanted = browsers()
+  for (const a of document.querySelectorAll<HTMLAnchorElement>(".languages a, a.offer")) a.addEventListener("click", () => choose(a.hreflang as Lang))
+  if (!chosen() && wanted) document.querySelector(`a.offer[hreflang="${wanted}"]`)?.removeAttribute("hidden")
 }

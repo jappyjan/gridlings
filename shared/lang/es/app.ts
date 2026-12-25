@@ -31,6 +31,7 @@ export const es: Texts = {
   "colour.unnamed": "Color",
   "colour.new": "Color {n}",
 
+  "starter.axolotl": "Ajolote",
   "starter.knight": "Caballero",
   "starter.goblin": "Goblin",
   "starter.slime": "Slime",
@@ -56,6 +57,8 @@ export const es: Texts = {
   "dye.brightSteel": "Acero brillante",
   "dye.white": "Blanco",
   "dye.cream": "Crema",
+  "dye.plum": "Ciruela",
+  "dye.raspberry": "Frambuesa",
 
   "when.today": "hoy a las {time}",
   "when.tomorrow": "mañana a las {time}",
@@ -241,6 +244,10 @@ export const es: Texts = {
 
   "home.missing": "Este enlace no abre ninguna mini. Compruébalo, pide un enlace nuevo o empieza aquí una mini nueva.",
   "home.recent": "Tus minis recientes",
+  "home.toRecent": "Minis recientes",
+  "home.you": "Tú",
+  "home.pause": "Pausar",
+  "home.play": "Reproducir",
   "home.viewOnly": "Solo mirar",
   "home.accountNav": "Cuenta",
   "home.down": "Las cuentas no están disponibles por el momento. Puedes seguir dibujando y, mientras tanto, no se retira ninguna mini.",
@@ -265,8 +272,9 @@ export const es: Texts = {
   "offline.mini": "No hay ninguna copia de esta mini en este dispositivo, así que no se puede mostrar sin conexión. Se abrirá sola cuando la recuperes.",
   "offline.copy": "Copia sin conexión: {when}. Puedes verla, pero no cambiarla. La mini en directo se abrirá sola cuando recuperes la conexión.",
   "offline.copyShort": "Copia sin conexión",
-  "offline.until": "Se retirará {when} si nadie la cambia.",
-  "offline.deleted": "Se eliminará {when}.",
+  "offline.until": "Según esta copia, se eliminará {when}.",
+  "offline.past": "Es probable que ya se haya eliminado.",
+  "offline.reading": "No tienes conexión. Puedes seguir leyendo, pero para dibujar hace falta.",
   "offline.download": "Para el archivo 3MF hace falta conexión.",
 
   "gallery.loading": "Cargando tus minis…",

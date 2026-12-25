@@ -34,6 +34,7 @@ export const en = {
   "colour.new": "Colour {n}",
 
   // ---- the examples ----
+  "starter.axolotl": "Axolotl",
   "starter.knight": "Knight",
   "starter.goblin": "Goblin",
   "starter.slime": "Slime",
@@ -59,6 +60,8 @@ export const en = {
   "dye.brightSteel": "Bright steel",
   "dye.white": "White",
   "dye.cream": "Cream",
+  "dye.plum": "Plum",
+  "dye.raspberry": "Raspberry",
 
   // ---- times: {when} in the sentences below is one of the first three or the next three ----
   "when.today": "today at {time}",
@@ -254,6 +257,10 @@ export const en = {
   // ---- start page: what only shows up now and then. The rest of it is in public.ts. ----
   "home.missing": "This link opens no mini. Check it, ask for a new link, or start a new mini here.",
   "home.recent": "Your recent minis",
+  "home.toRecent": "Recent minis",
+  "home.you": "You",
+  "home.pause": "Pause",
+  "home.play": "Play",
   "home.viewOnly": "View only",
   "home.accountNav": "Account",
   "home.down": "Accounts are temporarily unavailable. Drawing still works, and no mini is removed meanwhile.",
@@ -279,8 +286,9 @@ export const en = {
   "offline.mini": "There is no copy of this mini on this device, so it cannot be shown without a connection. It opens by itself once you are connected again.",
   "offline.copy": "Offline copy from {when}. You can look at it, but not change it. The live mini opens by itself once you are connected again.",
   "offline.copyShort": "Offline copy",
-  "offline.until": "It will be removed {when} unless somebody changes it.",
-  "offline.deleted": "It will be deleted {when}.",
+  "offline.until": "As things stood then, it will be removed {when}.",
+  "offline.past": "It has probably been removed since then.",
+  "offline.reading": "You are offline. You can read on, but drawing needs a connection.",
   "offline.download": "The 3MF file needs a connection.",
 
   // ---- your gallery ----

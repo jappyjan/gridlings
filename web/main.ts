@@ -1,8 +1,11 @@
 import "@fontsource-variable/archivo"
 import "@fontsource/pixelify-sans/600.css"
 import "./style.css"
-import { settle } from "./language.ts"
+import { addressOf, placeOf } from "../shared/places.ts"
+import { isApp, watchInstall } from "./install.ts"
+import { greet, preferred, settle } from "./language.ts"
 import { takeSecret } from "./site.ts"
+import { startWorker } from "./worker.ts"
 
 // The page never zooms by gesture, like an app. iOS ignores the viewport and touch-action here, so take the gestures:
 // a double tap, a pinch in Safari, and a pinch on a trackpad (a wheel with ctrlKey). The browser's zoom keys and menu still work.
@@ -12,14 +15,32 @@ document.addEventListener("gesturestart", take, { passive: false })
 document.addEventListener("gesturechange", take, { passive: false })
 document.addEventListener("wheel", (e) => { if (e.ctrlKey) take(e) }, { passive: false })
 
-const app = document.getElementById("app")!
-const [, way, id] = /^\/([mv])\/([\w-]+)$/.exec(location.pathname) ?? []
+const app = document.getElementById("app")!, { page } = app.dataset, offline = "offline" in app.dataset, path = location.pathname
+const [, way, id] = /^\/([mv])\/([\w-]+)$/.exec(path) ?? [], place = placeOf(path)
 if (id && way === "m") takeSecret(id)
-await settle()
-if (id && way === "v") void import("./view.ts").then((m) => m.openView(app, id))
-else if (id) void import("./studio.ts").then((m) => m.openStudio(app, id))
-else if (location.pathname === "/gallery") void import("./gallery.ts").then((m) => m.openGallery(app))
-else if (location.pathname === "/account") void import("./account.ts").then((m) => m.openAccount(app))
-else if (location.pathname === "/privacy") void import("./legal.ts").then((m) => m.openPrivacy(app))
-else if (location.pathname === "/imprint") void import("./legal.ts").then((m) => m.openImprint(app))
-else void import("./home.ts").then((m) => m.openHome(app))
+watchInstall()
+
+/** The app always opens at "/", which is English. This is the only place where the address follows the person. */
+function goHome(): boolean {
+  if (path !== "/" || !isApp() || preferred() === "en") return false
+  location.replace(addressOf({ lang: preferred() }) + location.search)
+  return true
+}
+async function open() {
+  await settle()
+  startWorker()
+  document.body.classList.add("settled") // see "installed app" in style.css
+  if (id && way === "v") return (await import("./view.ts")).openView(app, id)
+  if (id) return (await import("./studio.ts")).openStudio(app, id)
+  if (page) greet()
+  if (page === "start") return (await import("./home.ts")).openHome(app)
+  if (page === "guide") return (await import("./guide.ts")).openGuide(app)
+  if (page) return (await import("./guide.ts")).openMessage(app)
+  // An address that the server answers with a page of its own, but this one comes from the device.
+  if (offline || place) return (await import("./net.ts")).offlinePage(app)
+  if (path === "/gallery") return (await import("./gallery.ts")).openGallery(app)
+  if (path === "/account") return (await import("./account.ts")).openAccount(app)
+  if (path === "/privacy") return (await import("./legal.ts")).openPrivacy(app)
+  if (path === "/imprint") return (await import("./legal.ts")).openImprint(app)
+}
+if (!goHome()) void open()

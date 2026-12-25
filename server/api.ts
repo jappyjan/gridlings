@@ -9,7 +9,7 @@ import type { Addresses } from "./address.ts"
 import { claims, creations, LIMITS, lookups, Refusal, tooMany, tooManyMinis, work } from "./limits.ts"
 import { viewOnly } from "./links.ts"
 import { humanPerson, whoIs, type Rooms } from "./rooms.ts"
-import { TERMS } from "./settings.ts"
+import { terms } from "./settings.ts"
 import { endSession, sessionOf } from "./signin.ts"
 import { refusal } from "./words.ts"
 
@@ -55,7 +55,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     send(200, {
       accounts: accounts.status, ...(me && { account: { id: me.id, minis: accounts.count(me), unlimited: me.plan === "unlimited" } }),
       operator: accounts.operator,
-      terms: { anonymousHours: TERMS.anonymous / 3_600_000, minis: TERMS.most, freeDays: TERMS.free / 86_400_000, lockedDays: TERMS.locked / 86_400_000, backupDays: TERMS.backupDays },
+      terms: terms(),
       cloudflare: addresses.cloudflare,
     } satisfies Site)
     return true

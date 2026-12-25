@@ -3,7 +3,8 @@ import type { Entry, Person } from "../shared/protocol.ts"
 import { t, tell, type Said } from "../shared/say.ts"
 import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColours, report, usedColours } from "../shared/solid.ts"
 import { resize } from "../shared/tools.ts"
-import { el, icon, recent } from "./dom.ts"
+import { follow } from "./copies.ts"
+import { el, icon } from "./dom.ts"
 import { leaving } from "./language.ts"
 import { newStroke, type Live } from "./live.ts"
 import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
@@ -343,8 +344,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
   live.on("life", showLock)
   show(); showHistory(); showPeople(); showStatus(); showLock()
-  recent.add(id, live.doc.name)
-  addEventListener("pagehide", () => { if (!live.moving && !live.removed) recent.add(id, live.doc.name) })
+  follow(live, id)
 
   addEventListener("keydown", (e) => {
     const target = e.target as HTMLElement

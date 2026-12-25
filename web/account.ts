@@ -1,4 +1,5 @@
 import { t } from "../shared/say.ts"
+import { checkRecent } from "./copies.ts"
 import { el } from "./dom.ts"
 import { loadGallery, notIn, saveAll } from "./gallery.ts"
 import { ask, cameBack, confirm, page, Refused, sayNow, site, startPage, wordsOf } from "./site.ts"
@@ -36,6 +37,7 @@ export async function openAccount(app: HTMLElement) {
       if (e instanceof Refused && e.status === 409) showUsed((await site())?.account?.minis ?? now)
       throw e
     }
+    void checkRecent()
     page(app, t("account.gone"), el("p", { role: "status" }, now ? t("account.goneWith", { n: now }) : t("account.goneAll")), el("a", { className: "primary", href: startPage() }, t("account.toStart")))
     app.querySelector("h1")!.focus()
   })

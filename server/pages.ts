@@ -12,9 +12,10 @@ import { es } from "../shared/lang/es/public.ts"
 import { fr } from "../shared/lang/fr/public.ts"
 import type { Block, Picture, PublicTexts } from "../shared/lang/public.ts"
 import { addressOf, GUIDES, type Guide, type Place } from "../shared/places.ts"
-import { decimal, LANGS, LANGUAGES, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
+import { LANGS, LANGUAGES, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
 import type { Site } from "../shared/protocol.ts"
-import { STARTERS } from "../shared/starters.ts"
+import { report } from "../shared/solid.ts"
+import { starterIn, STARTERS } from "../shared/starters.ts"
 import { COMMON, DIST, readable, unchanged } from "./files.ts"
 
 export const TEXTS: Record<Lang, PublicTexts> = { en, de, fr, es }
@@ -26,7 +27,7 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c")
 
 type Pictures = Record<string, { w: number; h: number; hash: string }>
-type Build = { html: string; pictures: Pictures; preload(...chunks: string[]): string; fonts: string }
+type Build = { html: string; pictures: Pictures; preload(...chunks: string[]): string; fonts(wide: boolean): string }
 /** A page, and the same compressed as soon as somebody wants it so */
 type Sheet = { body: Buffer; etag: string; small: Partial<Record<"br" | "gzip", Promise<Buffer>>> }
 /** What a page depends on besides its address */
@@ -59,7 +60,7 @@ export class Pages {
       this.#build = { of, it: {
         html, pictures: pictures.pictures ?? {},
         preload: (...chunks) => [...new Set(chunks.flatMap((c) => [...files(c)]))].filter((f) => !entry.has(f)).map((f) => `<link rel="modulepreload" href="/${f}">`).join(""),
-        fonts: ["archivo-latin-wght-normal", "pixelify-sans-latin-600-normal"].flatMap((f) => known.find((k) => k.includes(`/${f}`) && k.endsWith(".woff2")) ?? [])
+        fonts: (wide) => ["archivo-latin-wght-normal", "pixelify-sans-latin-600-normal", ...(wide ? ["archivo-wide"] : [])].flatMap((f) => known.find((k) => k.includes(`/${f}`) && k.endsWith(".woff2")) ?? [])
           .map((f) => `<link rel="preload" href="/${f}" as="font" type="font/woff2" crossorigin>`).join(""),
       } }
     }
@@ -97,7 +98,7 @@ export class Pages {
   /** Something went wrong, or there is nothing here: a page that needs no script. */
   async message(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status: number, title: string, why: string): Promise<void> {
     const write = (b: Build) => frame(b, lang, generic(b, lang, origin, title), `<header class="page-head">${wordmark(lang)}<h1>${esc(title)}</h1></header><p>${esc(why)}</p>`
-      + `<a class="primary" href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${foot(lang, choice(lang))}`, ` class="home page"`, ` data-written="${lang}"`)
+      + `<a class="primary" href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${foot(lang, choice(lang))}`, ` class="home page"`, ` data-page="message"`)
     // Not kept: the reason can name the address of whoever asks.
     if (!(await this.#send(req, res, `${origin} ${lang} ${status} ${why}`, write, status, PRIVATE))) res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(why)
   }
@@ -115,7 +116,6 @@ function inline(lang: Lang, text: string, origin = ""): string {
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "<code>$1</code>")
     .replace(/\[([^\]]+)\]\(([\w-]+)\)/g, (_, words, to) => `<a href="${addressOf(to === "start" ? { lang } : { lang, guide: to })}">${words}</a>`)
 }
-/** The text of a page without its marks, for places that show plain text */
 const wordmark = (lang: Lang) => `<a class="wordmark" href="${addressOf({ lang })}">Gridlings</a>`
 /** The address of a picture changes with the picture, so browsers may keep it for good. */
 const pictureAt = (b: Build, name: string) => `/pictures/${name}${b.pictures[name] ? `?v=${b.pictures[name].hash}` : ""}`
@@ -150,33 +150,44 @@ function publicHead(b: Build, at: Place, origin: string, title: string, descript
     + meta("og:locale", LOCALES[at.lang]) + LANGS.filter((l) => l !== at.lang).map((l) => meta("og:locale:alternate", LOCALES[l])).join("")
     + meta("og:image", image) + meta("og:image:width", "1200") + meta("og:image:height", "630") + meta("og:image:alt", pictureSays)
     + meta("twitter:card", "summary_large_image") + meta("twitter:title", title) + meta("twitter:description", description) + meta("twitter:image", image) + meta("twitter:image:alt", pictureSays)
-    + manifest(at.lang) + b.fonts + b.preload(...chunks) + `<script type="application/ld+json">${json({ "@context": "https://schema.org", ...data(url, image) })}</script>`
+    + manifest(at.lang) + b.fonts(!at.guide) + b.preload(...chunks) + `<script type="application/ld+json">${json({ "@context": "https://schema.org", ...data(url, image) })}</script>`
 }
 const TYPE_AND_NAME = { "@type": "WebApplication", name: "Gridlings" }
 
 // ---- the pages ----
 
+const facts = (() => {
+  const d = STARTERS.axolotl!, r = report(d)
+  return { d, layers: r.layers, filaments: r.filaments.length, grams: Math.round(r.grams), changes: r.filament_changes, height: Math.round(r.size_mm[1]) }
+})()
+
 function startPage(b: Build, lang: Lang, { origin, accounts, terms }: About): string {
-  const x = TEXTS[lang], on = accounts !== "off"
+  const x = TEXTS[lang], on = accounts !== "off", starting = (key: string, className: string, inside: string) => `<button type="button" class="${className}" data-start="${key}">${inside}</button>`
   const head = publicHead(b, { lang }, origin, x.title, x.description, "og/start.jpg", x.pictureSays, ["home.ts", `../shared/lang/${lang}/app.ts`], (url, image) =>
     ({ ...TYPE_AND_NAME, url, description: x.description, inLanguage: lang, applicationCategory: "DesignApplication", operatingSystem: "Any", browserRequirements: "Requires JavaScript", image }))
-  const starters = Object.entries(STARTERS).filter(([key]) => key !== "empty").map(([key, d], i) =>
-    `<button type="button" class="starter" data-start="${key}">${image(b, `starters/${key}.webp`, "", i ? LAZY : "")}<span class="starter-name">${say(lang, `starter.${key}` as "starter.knight")}</span>`
-    + `<span class="starter-size">${esc(x.size.replace(/\{(\w)\}/g, (_, k) => String({ w: d.w, h: d.h, n: new Set(d.palette.map((s) => s.hex)).size }[k as "w"])))}</span></button>`).join("")
+  const both = `<div class="tools-row">${starting("empty", "primary", esc(x.startDrawing))}${starting("axolotl", "secondary", esc(x.change))}</div>`
+  const step = (title: string, says: string, more = "", long = "") => `<div class="step${long}"><div class="words"><h2>${esc(title)}</h2><p>${esc(says)}</p>${more}</div></div>`
+  const number = (what: string, n: string | number) => `<div><dt>${esc(what)}</dt><dd>${n}</dd></div>`
   const answer = (q: PublicTexts["faq"][number]) => inline(lang, (on ? picked(lang, q.answer, terms.anonymousHours) : q.without ?? picked(lang, q.answer, terms.anonymousHours))
     .replace(/\{(n|free|locked)\}/g, (_, k) => String({ n: terms.anonymousHours, free: terms.freeDays, locked: terms.lockedDays }[k as "n"])))
   // For whoever is not signed in. The script of the page changes it for the others.
   const keeping = accounts === "on" ? say(lang, "home.noAccount", { n: terms.anonymousHours }) : accounts === "down" ? say(lang, "home.down") : ""
-  const main = offers({ lang }) + `<header class="home-head"><div class="top"><p class="wordmark">Gridlings</p><nav class="account" aria-label="${say(lang, "home.accountNav")}">`
-    + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div>`
-    + `<h1>${esc(x.heading)}</h1><p class="lead">${esc(x.lead)}</p>`
-    + `<div class="tools-row"><button type="button" class="primary" data-start="empty">${esc(x.empty)}</button><button type="button" class="secondary" id="open-file">${esc(x.file)}</button>`
-    + `<button type="button" class="secondary" id="install" hidden>${esc(x.install)}</button></div><p role="status" class="status"></p><p class="keeping">${keeping}</p></header>`
-    + `<section class="shelf" aria-labelledby="shelf-title"><h2 id="shelf-title">${esc(x.shelf)}</h2><div class="starters">${starters}</div></section>`
-    + `<section class="how" aria-labelledby="how-title"><h2 id="how-title">${esc(x.how)}</h2><ol>${x.steps.map((s) => `<li><h3>${esc(s.title)}</h3><p>${esc(s.says)}</p></li>`).join("")}</ol></section>`
+  const main = `<header class="top"><p class="wordmark">Gridlings</p><div class="ways-in"><button type="button" class="link install" hidden>${esc(x.install)}</button><button type="button" class="link" id="open-file">${esc(x.file)}</button><nav class="account" aria-label="${say(lang, "home.accountNav")}">`
+    + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div></header>${offers({ lang })}`
+    + `<section class="film"><div class="scene3d" role="img" aria-label="${esc(x.film)}"><canvas></canvas><canvas class="solid"></canvas><noscript>${image(b, "starters/axolotl.webp", "")}</noscript></div><div class="steps-text">`
+    + `<div class="step"><div class="words"><h1>${esc(x.heading[0])}<br> ${esc(x.heading[1])}</h1><p>${esc(x.lead)}</p>${both}</div></div>`
+    + step(x.heights.title, x.heights.says, `<ul class="heights">${starterIn(lang, "axolotl").palette.map((s) => `<li style="--c:${s.hex};--h:${s.height}"><span>${esc(s.name)}</span><i></i><b>${say(lang, "mm", { n: s.height })}</b></li>`).join("")}</ul><p class="aside">${esc(x.heights.note)}</p>`)
+    + step(x.lying.title, x.lying.says, `<dl class="numbers">${number(x.lying.layers, facts.layers)}${number(x.lying.filaments, facts.filaments)}${number(x.lying.weight, say(lang, "facts.weightValue", { n: facts.grams }))}${number(x.lying.changes, facts.changes)}</dl>`)
+    + step(x.snap.title, x.snap.says, "", " long") + step(x.done.title.replace("{n}", String(facts.height)), x.done.says, both) + `</div></section>`
+    + `<section class="with"><div><h2>${esc(x.company.title)}</h2><p>${esc(x.company.says)}</p><p>${esc(x.company.agents)}</p><code tabindex="0">claude mcp add --transport http gridlings ${esc(origin)}/mcp</code></div>`
+    + `<div class="together"><canvas role="img" aria-label="${esc(x.company.picture)}"></canvas><button type="button" class="pause" hidden></button></div></section>`
+    + `<section class="shelf" aria-labelledby="shelf-title"><h2 id="shelf-title">${esc(x.shelf)}</h2><div class="starters">`
+    + Object.keys(STARTERS).filter((key) => key !== "empty").map((key) => starting(key, "starter", image(b, `starters/${key}.webp`, "", LAZY) + say(lang, `starter.${key}` as "starter.knight"))).join("")
+    + starting("empty", "starter blank", `<span class="sheet"></span>${esc(x.empty)}`) + `</div></section><section class="past" id="past" aria-labelledby="past-title" hidden></section>`
     + `<section class="faq" aria-labelledby="faq-title"><h2 id="faq-title">${esc(x.questions)}</h2><div>${x.faq.map((q) => `<section><h3>${esc(q.ask)}</h3><p>${answer(q)}</p></section>`).join("")}</div></section>`
-    + guideCards(lang, x.guides, GUIDES) + foot(lang, languageLinks({ lang }))
-  return frame(b, lang, head, main, ` class="home"`)
+    + guideCards(lang, x.guides, GUIDES) + `<div class="end"><p class="keeping">${keeping}</p>${foot(lang, languageLinks({ lang }))}</div>`
+    + `<div class="notice"><p role="status" class="status"></p><button type="button" class="link">${say(lang, "close")}</button></div>`
+  return frame(b, lang, head, main, ` class="start${lang === "en" ? " undecided" : ""}"`, ` data-page="start"`)
 }
 const guideCards = (lang: Lang, title: string, guides: readonly Guide[]) => `<section class="guides" aria-labelledby="guides-title"><h2 id="guides-title">${esc(title)}</h2><ul>${guides.map((g) =>
   `<li><a href="${addressOf({ lang, guide: g })}">${esc(TEXTS[lang].guide[g].heading)}</a><p>${esc(TEXTS[lang].guide[g].about)}</p></li>`).join("")}</ul></section>`
@@ -197,7 +208,7 @@ function guidePage(b: Build, lang: Lang, guide: Guide, { origin }: About): strin
     + `<article class="text"><p class="lead">${inline(lang, g.lead)}</p>${start}${g.blocks.map(block).join("")}${start}</article>`
     + guideCards(lang, x.otherGuides, GUIDES.filter((o) => o !== guide))
     + foot(lang, `<a href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${languageLinks({ lang, guide })}`)
-  return frame(b, lang, head, main, ` class="home page guide"`)
+  return frame(b, lang, head, main, ` class="home page guide"`, ` data-page="guide"`)
 }
 
 // ---- for search engines and browsers ----

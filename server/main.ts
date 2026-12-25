@@ -1,40 +1,37 @@
-import { open } from "node:fs/promises"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { extname, join, normalize } from "node:path"
-import { pipeline } from "node:stream"
-import { BadEdit } from "../shared/doc.ts"
-import { isLang } from "../shared/say.ts"
+import { join } from "node:path"
+import { BadEdit, fileName } from "../shared/doc.ts"
+import { addressOf, placeOf } from "../shared/places.ts"
+import { isLang, sayIn, type Lang } from "../shared/say.ts"
 import { starterIn, STARTERS } from "../shared/starters.ts"
-import { fileName, ORCA_PRINTERS } from "../shared/threemf.ts"
+import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
+import { COMMON, sendFile } from "./files.ts"
 import { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { isId, isView } from "./links.ts"
 import { serveLive } from "./live.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
+import { appManifest, Pages, robots, sitemap } from "./pages.ts"
 import { removeInTime } from "./removal.ts"
 import { Rooms } from "./rooms.ts"
-import { signIn } from "./settings.ts"
+import { signIn, terms } from "./settings.ts"
 import { CALLBACK, finishSignIn, startSignIn } from "./signin.ts"
 import { Storage } from "./storage.ts"
-import { refusal } from "./words.ts"
+import { langOf, refusal } from "./words.ts"
 
 const PORT = Number(process.env.PORT ?? 4747)
 const HOST = process.env.HOST ?? "127.0.0.1"
-const DIST = join(import.meta.dirname, "../dist")
 const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
 const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
-const addresses = new Addresses(process.env), heavy = new Heavy()
+const addresses = new Addresses(process.env), heavy = new Heavy(), pages = new Pages()
 
-const TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
-  ".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png",
-}
-
-/** All of them are the same file, which looks at the address. */
-const PAGES = new Set(["/", "/gallery", "/account", "/privacy", "/imprint"])
+/** The same empty page, which looks at the address: they are for one person or need no search engine. */
+const FRAMES = new Set(["/gallery", "/account", "/privacy", "/imprint"])
+/** Removes itself and everything it stored from every browser that still has a worker, see the README. */
+const NO_WORKER = `self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",(e)=>e.waitUntil((async()=>{for(const n of await caches.keys())await caches.delete(n);await self.registration.unregister()})()))`
 
 async function readJson(req: IncomingMessage, most: number): Promise<any> {
   if (Number(req.headers["content-length"]) > most) throw new Refusal(413, ["bad.large"])
@@ -50,26 +47,12 @@ const send = (res: ServerResponse, code: number, v: unknown) => {
   res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(v))
 }
 
-async function sendFile(res: ServerResponse, path: string, priv = false, status = 200): Promise<boolean> {
-  const name = normalize(join(DIST, path))
-  if (!name.startsWith(DIST + "/") || name.includes("\0")) return false
-  const file = await open(name).catch(() => null)
-  if (!file) return false
-  if (!(await file.stat().catch(() => null))?.isFile()) { await file.close(); return false }
-  // Whoever has left meanwhile gets nothing, and pipeline() would not close the file.
-  if (res.destroyed) { await file.close(); return true }
-  res.writeHead(status, {
-    "content-type": TYPES[extname(name)] ?? "application/octet-stream",
-    "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
-    "x-content-type-options": "nosniff",
-    // The link of a mini is its key: keep it out of search engines and other sites' logs.
-    "referrer-policy": "same-origin",
-    ...(priv && { "x-robots-tag": "noindex" }),
-    "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'",
-  })
-  // Closes the file and the connection, also if the visitor leaves halfway or reading fails.
-  pipeline(file.createReadStream(), res, () => {})
-  return true
+const sendText = (res: ServerResponse, type: string, text: string) => void res.writeHead(200, { ...COMMON, "content-type": `${type}; charset=utf-8`, "cache-control": "no-cache" }).end(text)
+/** For people who opened an address: a page in their language. Anything else gets the reason in English. */
+async function sayOnPage(req: IncomingMessage, res: ServerResponse, status: number, title: (lang: Lang) => string, why: (lang: Lang) => string) {
+  if (!/text\/html/.test(req.headers.accept ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" }).end(why("en"))
+  const prefix = /^\/(\w\w)(\/|$)/.exec(req.url ?? "")?.[1], lang = isLang(prefix) ? prefix : langOf(req)
+  await pages.message(req, res, lang, addresses.origin(req), status, title(lang), why(lang))
 }
 
 async function route(req: IncomingMessage, res: ServerResponse) {
@@ -128,10 +111,25 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       if (!(e instanceof Refusal && e.status === 410)) throw e
       status = 410
     }
-    if (!there) return void res.writeHead(302, { location: "/?missing" }).end()
-    if (await sendFile(res, "/index.html", true, status)) return
-  } else if (PAGES.has(path) ? await sendFile(res, "/index.html", path === "/gallery" || path === "/account") : await sendFile(res, path)) return
-  res.writeHead(404, { "content-type": "text/plain" }).end(PAGES.has(path) || page ? "The pages are missing. Run: pnpm build" : "There is no such page.")
+    if (!there) return void res.writeHead(302, { location: `${addressOf({ lang: langOf(req) })}?missing`, vary: "cookie, accept-language, referer" }).end()
+    if (await pages.frame(req, res, langOf(req), addresses.origin(req), status)) return
+    return void res.writeHead(404, { "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
+  }
+  const place = placeOf(path)
+  // "/index.html" is what the service worker opens for an address it has no page for.
+  if (place || FRAMES.has(path) || path === "/index.html") {
+    const about = () => ({ origin: addresses.origin(req), accounts: accounts.status, terms: terms() })
+    if (place ? await pages.public(req, res, place, about()) : await pages.frame(req, res, langOf(req), addresses.origin(req))) return
+    return void res.writeHead(404, { "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
+  }
+  if (path === "/robots.txt") return sendText(res, "text/plain", robots(addresses.origin(req)))
+  if (path === "/sitemap.xml") return sendText(res, "application/xml", sitemap(addresses.origin(req)))
+  const app = /^(?:\/(de|fr|es))?\/manifest\.webmanifest$/.exec(path)
+  if (app) return sendText(res, "application/manifest+json", appManifest((app[1] ?? "en") as Lang))
+  if (path === "/sw.js" && process.env.SERVICE_WORKER === "off") return sendText(res, "text/javascript", NO_WORKER)
+  // The address of a picture names its content, see pictureAt() in pages.ts.
+  if (await sendFile(req, res, path, path.startsWith("/pictures/") && url.searchParams.has("v"))) return
+  await sayOnPage(req, res, 404, (l) => sayIn(l, ["no.pageTitle"]), (l) => sayIn(l, path.includes(".") ? ["no.page"] : ["no.pageWhy"]))
 }
 
 // Whoever sends too slowly is cut off. The time for headers must be the shorter one, or Node swaps the two.
@@ -141,11 +139,12 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
     // Someone who left in the middle of sending is no problem of ours.
     if (!refused && !req.destroyed) complain(String(e?.code ?? e?.message), "A request failed:", e)
     if (res.headersSent) return void res.destroy()
-    const status = e instanceof Refusal ? e.status : refused ? 400 : 500, error = refused ? e.message : "The server has a problem. Try again in a few minutes."
+    const status = e instanceof Refusal ? e.status : refused ? 400 : 500, why: BadEdit = refused ? e : new BadEdit("no.trouble")
     if (e instanceof Refusal && (status === 429 || status === 503)) res.setHeader("retry-after", String(e.retryAfter))
     // A page shows the text itself, not JSON.
-    if (/^\/(m|v|auth)\//.test(req.url ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
-    send(res, status, { error })
+    const path = (req.url ?? "").split("?")[0]!
+    if (!/^\/(api\/|mcp$|healthz$)/.test(path)) return void sayOnPage(req, res, status, (l) => sayIn(l, ["no.title"]), (l) => (typeof why.why === "string" ? why.why : sayIn(l, why.why))).catch(() => res.destroy())
+    send(res, status, refusal(why))
   })
 })
 // Connections that do nothing. An agent may wait up to 50 seconds for its answer.
