@@ -118,7 +118,7 @@ try {
   await says(anna, "dialog[open]", /It is read-only/); assert.equal(await anna.getByText("Bring an agent").isVisible(), false)
   await shot(anna, "08-invite-locked"); await anna.keyboard.press("Escape")
   await anna.getByRole("button", { name: "Download 3MF" }).click()
-  await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: /Bambu Studio/ }).click()])
+  await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: /^Bambu Studio and others/ }).click()])
   await anna.goto(`${site}/m/${old}`)
   await says(anna, ".life", /then read-only for 30 days, then deleted/)
   await shot(anna, "09-editor-ends-soon")

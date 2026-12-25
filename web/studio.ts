@@ -9,6 +9,7 @@ import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
 import { lifeBar } from "./life.ts"
 import { legalLinks, saveAsFile } from "./site.ts"
+import { SLICERS, slicerLink, systemOf } from "./slicers.ts"
 
 const TOOLS: [ToolName, string, string][] = [
   ["pencil", "Pencil", "B"], ["eraser", "Eraser", "E"], ["fill", "Fill", "G"], ["line", "Line", "L"],
@@ -39,7 +40,7 @@ export async function openStudio(app: HTMLElement, id: string) {
 
   const say = el("p", { role: "status", className: "toast" })
   let quiet = 0
-  const toast = (text: string) => { say.textContent = text; say.classList.add("on"); clearTimeout(quiet); quiet = window.setTimeout(() => say.classList.remove("on"), 4500) }
+  const toast = (text: string, ms = 4500) => { say.textContent = text; say.classList.add("on"); clearTimeout(quiet); quiet = window.setTimeout(() => say.classList.remove("on"), ms) }
   const edit = (ops: Op[], label: string, stroke?: string) => {
     try { live.edit(ops, label, { stroke }).catch(() => {}) } catch (e) { toast((e as Error).message) }
   }
@@ -267,21 +268,39 @@ export async function openStudio(app: HTMLElement, id: string) {
   const rename = el("button", { type: "button", className: "rename", "aria-label": "Rename the mini", title: "Rename", onclick: () => { title.focus(); title.select() } }, icon("pencil"))
   const people = el("ul", { className: "people", "aria-label": "People here" })
   const invite = inviteDialog(id, live, toast)
+  /** Says what is in the way of a print file. */
+  const printable = () => {
+    const no = !live.online ? "You are offline. Try again once you are reconnected."
+      : !live.settled ? "Your last changes are still being saved. Try again in a moment."
+      : !/[^.]/.test(live.doc.cells) ? "Nothing is drawn yet, so there is nothing to print." : ""
+    if (no) toast(no)
+    else menu.hidePopover?.()
+    return !no
+  }
+  const refusal = async (r: Response | null, otherwise: string): Promise<string> => {
+    const answer = r && !r.ok ? await r.json().catch(() => null) : null
+    return typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : otherwise
+  }
   const get = async (orca?: string) => {
-    if (!live.online) return toast("You are offline. Download again once you are reconnected.")
-    if (!live.settled) return toast("Your last changes are still being saved. Try again in a moment.")
-    if (!/[^.]/.test(live.doc.cells)) return toast("Nothing is drawn yet, so there is nothing to print.")
-    menu.hidePopover?.()
+    if (!printable()) return
     toast("Making the file.")
     const r = await fetch(`/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`).catch(() => null), file = r?.ok ? await r.blob().catch(() => null) : null
-    if (!file) {
-      const answer = r && !r.ok ? await r.json().catch(() => null) : null
-      return toast(typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : "The download failed. Check your connection and try again.")
-    }
+    if (!file) return toast(await refusal(r, "The download failed. Check your connection and try again."))
     const href = URL.createObjectURL(file)
     el("a", { href, download: /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "mini.3mf" }).click()
     setTimeout(() => URL.revokeObjectURL(href), 60_000)
     toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : "Downloaded. In Bambu Studio, click Next, Complete All, Confirm to match the filaments.")
+  }
+  const system = systemOf(navigator, matchMedia("(any-pointer: fine)").matches)
+  const openIn = async (slicer: (typeof SLICERS)[number]) => {
+    if (!printable()) return
+    toast(`Making a link for ${slicer.name}.`)
+    const r = await fetch(`/api/minis/${id}/print-link`, { method: "POST", body: JSON.stringify(slicer.name === "OrcaSlicer" ? { orca: printer.value } : {}) }).catch(() => null)
+    const file: unknown = r?.ok ? (await r.json().catch(() => null))?.file : null
+    if (typeof file !== "string") return toast(await refusal(r, "The link could not be made. Check your connection and try again."))
+    el("a", { href: slicerLink(slicer, file, system) }).click()
+    // Whether a program opened is something no browser tells.
+    toast(`Asked your browser to open ${slicer.name}. ${slicer.hint ? slicer.hint + " " : ""}If nothing happens, install ${slicer.name} or use the normal download.`, 15_000)
   }
   const printer = el("select", { id: "orca-printer", onchange: () => prefs.set("orca", printer.value) }, ...Object.entries(ORCA_PRINTERS).map(([k, p]) => el("option", { value: k }, p.name)))
   printer.value = prefs.get("orca", "a1mini")
@@ -289,6 +308,9 @@ export async function openStudio(app: HTMLElement, id: string) {
     el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
     el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
     el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
+    system !== "mobile" && el("div", { role: "group", "aria-labelledby": "open-in", className: "open-in" },
+      el("h2", { id: "open-in" }, "Open in"), el("p", {}, "Without downloading first. OrcaSlicer gets the printer above."),
+      ...SLICERS.map((s) => el("button", { type: "button", onclick: () => openIn(s) }, `Open in ${s.name}`))),
     el("button", { type: "button", onclick: () => save() }, el("strong", {}, "Save as file"), el("span", {}, "The drawing itself, not for printing. Open it again on the start page to go on.")))
   const save = () => {
     menu.hidePopover?.()
@@ -490,6 +512,6 @@ function placeMenus(list: [string, HTMLElement][]) {
     const b = document.querySelector(sel)!.getBoundingClientRect(), m = box.getBoundingClientRect()
     box.style.inset = "auto"
     box.style.left = `${Math.max(8, Math.min(b.right - m.width, innerWidth - m.width - 8))}px`
-    box.style.top = `${b.bottom + m.height + 8 < innerHeight ? b.bottom + 6 : b.top - m.height - 6}px`
+    box.style.top = `${b.bottom + m.height + 8 < innerHeight ? b.bottom + 6 : Math.max(8, b.top - m.height - 6)}px`
   })
 }

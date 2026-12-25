@@ -1,0 +1,86 @@
+// Opening a mini in a slicer: the addresses, and the temporary links the slicers fetch the file from.
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { unzipSync } from "fflate"
+import { LIMITS, Refusal } from "../server/limits.ts"
+import { PrintLinks } from "../server/links.ts"
+import { SLICERS, slicerLink, systemOf } from "../web/slicers.ts"
+import { startServer, visitor } from "./harness.ts"
+
+test("every slicer gets the address it understands", () => {
+  const file = "https://example.org/print/ab12/sir-pixel.3mf", U = "https%3A%2F%2Fexample.org%2Fprint%2Fab12%2Fsir-pixel.3mf"
+  const all = (system: "mac" | "other") => SLICERS.map((s) => [s.name, slicerLink(s, file, system)])
+  assert.deepEqual(all("other"), [
+    ["Bambu Studio", `bambustudio://open?file=${U}`], ["OrcaSlicer", `orcaslicer://open?file=${U}`], ["Creality Print", `crealityprintlink://open?file=${U}`],
+    ["ElegooSlicer", `elegooslicer://open?file=${U}`], ["Snapmaker Orca", `snapmaker-orca://open?file=${U}`], ["QIDI Studio", `qidistudio://open?file=${U}`], ["Cura", `cura://open?file=${U}`],
+  ])
+  assert.deepEqual(all("mac"), all("other").map(([name, link]) => [name, name === "Bambu Studio" ? `bambustudioopen://${U}` : name === "QIDI Studio" ? `qidistudioopen://${U}` : link]))
+})
+
+test("phones and tablets are told apart from computers", () => {
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", linux = "Mozilla/5.0 (X11; Linux x86_64)"
+  for (const [userAgent, maxTouchPoints, mouse, system] of [
+    [mac, 0, true, "mac"], [mac, 5, false, "mobile"], [mac, 5, true, "mobile"],
+    ["Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)", 5, false, "mobile"], ["Mozilla/5.0 (Linux; Android 16; K)", 5, false, "mobile"],
+    [linux, 0, true, "other"], [linux, 10, true, "other"], [linux, 5, false, "mobile"], ["Mozilla/5.0 (Windows NT 10.0; Win64; x64)", 10, true, "other"],
+  ] as const) assert.equal(systemOf({ userAgent, maxTouchPoints }, mouse), system, `${userAgent} ${maxTouchPoints} ${mouse}`)
+})
+
+test("links are limited per visitor and in total, and make room once their time is over", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 })
+  const links = new PrintLinks(), refused = (status: number) => (e: unknown) => e instanceof Refusal && e.status === status
+  const first = links.add("a", "mini", "h2s")
+  for (let i = 1; i < LIMITS.visitorPrintLinks; i++) links.add("a", "mini")
+  assert.throws(() => links.add("a", "mini"), refused(429))
+  for (let i = LIMITS.visitorPrintLinks; i < LIMITS.printLinks; i++) links.add(`v${i}`, "mini")
+  assert.throws(() => links.add("b", "mini"), refused(503))
+  t.mock.timers.tick(LIMITS.printLinkMs - 1)
+  assert.equal(links.find(first)?.orca, "h2s")
+  t.mock.timers.tick(1)
+  assert.equal(links.find(first), null)
+  assert.ok(links.find(links.add("a", "mini")))
+})
+
+test("a print link gives out one file for ten minutes, and nothing else", async () => {
+  const s = await startServer({ TRUST_PROXY: "1" }, { clock: true })
+  try {
+    const mini = await s.create("knight"), me = visitor()
+    const ask = (body: unknown, headers: Record<string, string> = me, id = mini) => fetch(`${s.url}/api/minis/${id}/print-link`, { method: "POST", body: JSON.stringify(body), headers })
+    const link = async (body: unknown = {}) => { const r = await ask(body); assert.equal(r.status, 201); return ((await r.json()) as { file: string }).file }
+    const inside = async (file: string) => Object.keys(unzipSync(new Uint8Array(await (await fetch(file)).arrayBuffer())))
+    const settings = (names: string[]) => names.filter((n) => /^Metadata\/.*\.config$/.test(n)).length
+
+    const file = await link(), name = file.split("/").at(-1)!
+    assert.match(file, /^http:\/\/127\.0\.0\.1:\d+\/print\/[0-9a-f]{32}\/[\w-]+\.3mf$/); assert.ok(!file.includes(mini))
+    assert.notEqual(await link(), file)
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch(file)
+      assert.equal(r.status, 200); assert.equal(r.headers.get("content-type"), "model/3mf"); assert.equal(r.headers.get("cache-control"), "no-store")
+      assert.equal(r.headers.get("content-disposition"), `attachment; filename="${name}"`)
+      await r.arrayBuffer()
+    }
+    assert.equal(settings(await inside(file)), 0)
+    assert.ok(settings(await inside(await link({ orca: "h2s" }))) > 0)
+    for (const orca of ["nope", "__proto__", "toString", 1, null, ["h2s"], { toString: 1 }]) assert.equal(settings(await inside(await link({ orca }))), 0)
+    assert.equal(settings(await inside(await link(null))), 0)
+
+    assert.equal((await ask({}, { ...me, origin: "https://example.org" })).status, 403)
+    assert.equal((await ask({}, me, "brave-owl-zzzzzz")).status, 404)
+    // What the slicer gets is the drawing as it is by then
+    await s.tool("set_mini", { mini, name: "New name" })
+    assert.equal((await fetch(file)).headers.get("content-disposition"), 'attachment; filename="new-name.3mf"')
+
+    const invented = file.replace(/[0-9a-f]{32}/, "0".repeat(32)), gone = async (url: string) => {
+      const r = await fetch(url), text = await r.text()
+      assert.equal(r.status, 404); assert.match(r.headers.get("content-type")!, /text\/plain/); assert.match(text, /does not work any more/); assert.ok(!text.includes(mini))
+    }
+    await gone(invented)
+    await s.advance(9 * 60_000)
+    assert.equal((await fetch(file)).status, 200)
+    await s.advance(61_000)
+    await gone(file)
+    // Guessing counts like any other wrong link
+    const guesses = await Promise.all(Array.from({ length: 40 }, () => fetch(invented, { headers: me }).then((r) => r.status)))
+    assert.ok(guesses.includes(429))
+  } finally { await s.stop() }
+})
