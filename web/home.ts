@@ -1,6 +1,7 @@
 import "@fontsource-variable/archivo/wdth.css" // the wide headlines, only needed here
 import { STARTERS } from "../shared/starters.ts"
 import { fromFile, LARGEST_FILE, type Doc } from "../shared/doc.ts"
+import { fromPicture, isPng, LARGEST_PICTURE } from "../shared/picture.ts"
 import { report } from "../shared/solid.ts"
 import { el, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
@@ -17,9 +18,13 @@ async function start(button: HTMLButtonElement, status: HTMLElement, path: strin
   button.ariaDisabled = null
 }
 
+/** A picture with the drawing in it, or the drawing alone, as files were until December 2026. */
 async function readFile(file: File): Promise<string> {
-  if (file.size > LARGEST_FILE) throw new Error("This file is too large to be a mini. Choose one that was saved with “Save as file”.")
-  const text = await file.text().catch(() => { throw new Error("The file could not be read. Try again.") })
+  const picture = file.type.startsWith("image/")
+  if (file.size > (picture ? LARGEST_PICTURE : LARGEST_FILE)) throw new Error("This file is too large to be a mini. Choose one that was saved with “Save as file”.")
+  const bytes = new Uint8Array(await file.arrayBuffer().catch(() => { throw new Error("The file could not be read. Try again.") }))
+  const text = isPng(bytes) ? fromPicture(bytes) : picture ? null : new TextDecoder().decode(bytes)
+  if (text === null) throw new Error("There is no mini in this picture. Choose one that was saved with “Save as file”. Messengers and picture editors often remove the mini from it, so use the original file.")
   let content: unknown
   try { content = JSON.parse(text) } catch { /* fromFile says it */ }
   fromFile(content)
@@ -96,7 +101,7 @@ export function openHome(app: HTMLElement) {
     const img = el("img", { alt: "", width: 440, height: 440, src: picture(d) })
     return { b: starting(k, "starter", img, d.name), img }
   })
-  const chooser = el("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => {
+  const chooser = el("input", { type: "file", accept: ".png,.json,image/png,application/json", hidden: true, onchange: () => {
     const file = chooser.files?.[0]
     chooser.value = "" // so the same file can be chosen again
     if (file) void start(open, status, "/api/minis/from-file", () => readFile(file))
