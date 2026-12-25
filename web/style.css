@@ -607,6 +607,8 @@ a.secondary { color: inherit; }
 .links { flex-wrap: wrap; align-items: center; }
 .languages { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .languages a { padding: 6px 0; }
+.languages .language-said { flex: 0 0 100%; }
+.languages .language-said:empty { display: none; }
 .languages [aria-current] { font-weight: 700; text-decoration: none; }
 .language { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .language select { min-height: 34px; max-width: 100%; padding: 4px 6px; border: 1px solid; border-radius: 4px; background: none; }

@@ -2,8 +2,10 @@ import "@fontsource-variable/archivo"
 import "@fontsource/pixelify-sans/600.css"
 import "./style.css"
 import { addressOf, placeOf } from "../shared/places.ts"
+import { LANGS, type Lang } from "../shared/say.ts"
 import { isApp, watchInstall } from "./install.ts"
 import { fetchShopTexts, greet, preferred, settle } from "./language.ts"
+import { reachable } from "./reach.ts"
 import { takeSecret } from "./site.ts"
 import { startWorker } from "./worker.ts"
 
@@ -22,12 +24,14 @@ watchInstall()
 
 /** The app always opens at "/", which is English. This is the only place where the address follows the person. */
 async function goHome(): Promise<boolean> {
-  if (path !== "/" || !isApp() || preferred() === "en") return false
-  const home = addressOf({ lang: preferred() })
+  if (path !== "/") return false
+  const go = (lang: Lang) => { location.replace(addressOf({ lang }) + location.search); return true }
+  const here = (lang: Lang) => caches.match(addressOf({ lang }), { ignoreVary: true }).catch(() => undefined)
   // Without a connection that page may not be on this device. This one is, and leads to the copies.
-  if (offline && !(await caches.match(home, { ignoreVary: true }).catch(() => null))) return false
-  location.replace(home + location.search)
-  return true
+  if (isApp() && preferred() !== "en" && (!offline || (await here(preferred())))) return go(preferred())
+  // Not even this one is here, only the empty page. A start page in another language leads to the copies as well.
+  if (offline && !page && !(await reachable())) for (const lang of [preferred(), ...LANGS]) if (await here(lang)) return go(lang)
+  return false
 }
 async function open() {
   await settle()

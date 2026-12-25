@@ -63,7 +63,7 @@ try {
   step("every page about paid plans, too")
 
   // Changing the language in the middle of something: what was typed stays, an order goes on, and what was sent is shown again.
-  const buyer = await page(await context("de")), choose = async (l: Lang) => { await buyer.locator(".language select").first().focus(); await Promise.all([buyer.waitForEvent("load"), buyer.locator(".language select").first().selectOption(l)]); await until(l, async () => (await buyer.locator("html").getAttribute("lang")) === l); await buyer.waitForLoadState("networkidle"); assert.ok(await buyer.evaluate(() => !!document.activeElement?.matches(".language select")), "the keyboard is where it was") }
+  const buyer = await page(await context("de")), choose = async (l: Lang) => { await buyer.locator(".language select").first().focus(); await Promise.all([buyer.waitForEvent("load"), buyer.locator(".language select").first().selectOption(l)]); await until(l, async () => (await buyer.locator("html").getAttribute("lang")) === l); await buyer.waitForLoadState("networkidle"); await until("the keyboard is where it was", () => buyer.evaluate(() => !!document.activeElement?.matches(".language select"))) }
   await buyer.goto(`${shop}/cancel`); await buyer.locator("input[name=type][value=cause]").check(); await buyer.locator("[name=reason]").fill("Zu viele Drachen"); await buyer.locator("#contract").fill("GL-AAAAA-BBBBB"); await buyer.locator("#email").fill("eve@example.net")
   await choose("fr"); await buyer.locator("#contract").waitFor()
   assert.deepEqual(await buyer.evaluate(() => [...new FormData(document.querySelector("main form") as HTMLFormElement).values()]), ["cause", "Zu viele Drachen", "GL-AAAAA-BBBBB", "eve@example.net", "soon", ""])
@@ -79,6 +79,21 @@ try {
   await buyer.getByLabel("Save for future payments").check(); await buyer.getByRole("button", { name: "Pay", exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.es["paid.title"] }).waitFor()
   await until("the confirmation is in the language of the order", async () => smtp.mails.some((m) => m.to === "buyer@example.org" && /Vielen Dank|Danke/.test(m.text) && /Widerruf/.test(m.text)))
   assert.deepEqual(await buyer.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat().filter((x) => /pricing|checkout|terms|cancel|withdraw|account$|api|shop|GL-/.test(x))), [], "nothing of it is stored on the device")
+  // Also if the language is changed just when the page is built once more: the page that goes away keeps its hands off the note for the next one.
+  await buyer.goto(`${shop}/account`); await buyer.locator(".danger").waitFor()
+  await buyer.addInitScript(() => {
+    const build = Element.prototype.replaceChildren
+    Element.prototype.replaceChildren = function (...kids) {
+      build.apply(this, kids)
+      const select = this.id === "app" && this.querySelector(".danger") && this.querySelector<HTMLSelectElement>(".language select")
+      if (!select || sessionStorage.getItem("changed")) return
+      sessionStorage.setItem("changed", "1"); select.focus(); select.value = select.value === "de" ? "fr" : "de"; select.dispatchEvent(new Event("change"))
+    }
+  })
+  for (const l of ["de", "fr"]) {
+    await buyer.evaluate(() => sessionStorage.removeItem("changed")); await buyer.reload(); await until(l, async () => (await buyer.locator("html").getAttribute("lang")) === l); await buyer.locator(".danger").waitFor()
+    await until("the keyboard is where it was", () => buyer.evaluate(() => !!document.activeElement?.matches(".language select")))
+  }
   await buyer.context().close()
   step("changing the language in a form or while paying loses nothing, and a contract keeps its language")
   assert.deepEqual(wrong, [])

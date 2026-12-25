@@ -241,9 +241,13 @@ try {
   await opened.goto(site + "/"); await opened.waitForURL("**/fr"); assert.equal(await opened.locator(".install").isVisible(), false)
   await away(); await opened.goto(site + "/"); await opened.waitForURL("**/fr"); await says(opened, ".offline-bar", /hors ligne/); assert.equal(await opened.locator("html").getAttribute("lang"), "fr")
   // A language that is not on this device must not lock anybody out of the start page.
-  await opened.locator('.languages a[lang="es"]').click(); await until("it says so", async () => (await opened.locator(".offline-bar").textContent()) === fr["language.offline"]); assert.equal(new URL(opened.url()).pathname, "/fr")
+  await opened.locator('.languages a[lang="es"]').click(); await until("it says so", async () => (await opened.locator(".languages .language-said").textContent()) === fr["language.offline"])
+  assert.ok(await opened.locator(".languages .language-said").evaluate((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight }), "where the person can see it"); assert.equal(new URL(opened.url()).pathname, "/fr")
   await opened.evaluate(() => localStorage.setItem("gridlings.lang", '"es"'))
   await opened.goto(site + "/"); await says(opened, ".offline-bar", /./); await opened.locator('[data-start="knight"]').waitFor(); assert.equal(new URL(opened.url()).pathname, "/")
+  // Somebody who was only ever at the German page types the short address.
+  const only = await page(await context("de-DE")); await back(); await only.goto(site + "/de"); await ready(only, "/index.html"); await ready(only, "/de")
+  await away(); await only.goto(site + "/"); await only.waitForURL("**/de"); await only.locator('[data-start="knight"]').waitFor(); await says(only, ".offline-bar", /offline/)
   await back()
   step("the app can be installed when the browser says so, and opens in the language of the person")
   // On phones the button hangs below the row of links, where the offer of another language is too. A tap must reach what is written there.

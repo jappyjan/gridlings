@@ -80,6 +80,9 @@ try {
   // After too many wrong links the server answers for every mini, and the page leaves its words alone. On a phone, nothing covers anything.
   const lost = await browser.newContext({ locale: "de", viewport: { width: 360, height: 740 }, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.77" }, serviceWorkers: "block" }), r = await page(lost)
   await r.goto(site + "/"); await r.locator('.offer[lang="de"]').waitFor()
+  // What somebody chose counts more than what their browser says.
+  await r.evaluate(() => localStorage.setItem("gridlings.lang", '"fr"')); await r.reload(); await r.locator('.offer[lang="fr"]').waitFor(); assert.equal(await r.locator('.offer[lang="de"]').isVisible(), false)
+  await r.evaluate(() => localStorage.removeItem("gridlings.lang")); await r.reload(); await r.locator('.offer[lang="de"]').waitFor()
   assert.ok(await r.evaluate(() => {
     const box = (e: Element) => e.getBoundingClientRect(), offer = box(document.querySelector(".offer:not([hidden])")!)
     return [...document.querySelectorAll(".ways-in > *, .ways-in a, .words h1")].map(box).filter((b) => b.width).every((b) => b.bottom <= offer.top || b.top >= offer.bottom)

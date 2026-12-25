@@ -53,6 +53,10 @@ export async function settle() {
 /** A drawing sets `ready`: the page may go away only once everything is sent. */
 export const leaving: { ready: () => boolean; waits: (go: () => void) => void; /** A form: what was typed is put aside for the page that opens next. */ keeps?: () => void } = { ready: () => true, waits: (go) => go() }
 
+// Read once, when the page opens: a page that is about to open again must not use up what it has just left for the next one.
+let back = false
+try { back = !!sessionStorage.getItem(BACK); sessionStorage.removeItem(BACK) } catch { /* private mode */ }
+
 /** Opens this page again. Whoever has just used the choice is back at it then, and can go on with the keyboard. */
 function again() {
   leaving.keeps?.()
@@ -76,25 +80,28 @@ export function languageChoice() {
   select.value = spoken()
   requestAnimationFrame(() => {
     if (!select.isConnected) return
-    try { if (sessionStorage.getItem(BACK)) { sessionStorage.removeItem(BACK); select.focus() } } catch { /* private mode */ }
+    if (back) { back = false; select.focus() }
   })
   return el("span", { className: "language" }, select, said)
 }
 
-/** On pages that the server wrote: a link to another language is a choice, and one of them may offer the language that the browser prefers. */
+/** On pages that the server wrote: a link to another language is a choice, and one of them may offer the language that somebody chose before, or that the browser prefers. */
 export function greet() {
-  const wanted = browsers()
+  const wanted = chosen() ?? browsers(), list = document.querySelector(".languages"), said = el("span", { role: "status", className: "language-said" })
+  list?.append(said)
   for (const a of document.querySelectorAll<HTMLAnchorElement>(".languages a, a.offer")) a.addEventListener("click", (e) => {
     const lang = a.hreflang as Lang, bar = document.querySelector(".offline-bar")
     if (!bar?.textContent || e.ctrlKey || e.metaKey || e.shiftKey) return choose(lang)
     // Without a connection only the languages used before are there. Another one would lead to a page without the copies.
     e.preventDefault()
+    said.textContent = ""
     void (async () => {
       const here = await caches.match(a.pathname, { ignoreVary: true }).catch(() => undefined)
-      if (!here && !(await reachable())) return void (bar.textContent = t("language.offline"))
+      // Said where the person is: the bar at the top may be far out of sight from the links at the end of the page.
+      if (!here && !(await reachable())) return void ((list?.contains(a) ? said : bar).textContent = t("language.offline"))
       choose(lang)
       location.href = a.href
     })()
   })
-  if (!chosen() && wanted) document.querySelector(`a.offer[hreflang="${wanted}"]`)?.removeAttribute("hidden")
+  if (wanted) document.querySelector(`a.offer[hreflang="${wanted}"]`)?.removeAttribute("hidden")
 }
