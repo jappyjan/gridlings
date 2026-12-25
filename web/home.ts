@@ -193,6 +193,8 @@ export function openHome(app: HTMLElement) {
     keeping.textContent = s.account && full ? t("home.full", { minis: s.account.minis, most: s.terms.minis, n })
       : s.account ? t("home.intoGallery") : t("home.noAccount", { n })
     if (full && sells(s)) keeping.append(" ", ...plansHint())
+    // Whoever has no limits need not read what more would cost.
+    if (s.account?.unlimited) find(".storage")?.remove()
   }
   const askServer = async () => {
     void site().then((s) => s && showSite(s))

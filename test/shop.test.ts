@@ -40,7 +40,7 @@ test("only the page with the payment form may load anything from the provider", 
   // The page of the buyer's bank opens in a frame, and can be anywhere. Scripts still come from SumUp only.
   assert.match(await rules("/checkout"), /frame-src 'self' https: /); assert.doesNotMatch(await rules("/checkout"), /script-src[^;]* https: /); assert.doesNotMatch(await rules("/"), /https:/)
   for (const p of ["/", "/pricing", "/terms", "/cancel", "/withdraw", "/account"]) assert.ok(!(await rules(p)).includes(sumup.url), p)
-  assert.deepEqual((await b.go("GET", "/api/site")).body.shop, { prices: { month: 100, year: 1000, lifetime: 2500 } })
+  assert.deepEqual((await b.go("GET", "/api/site")).body.shop, { prices: { month: 100, year: 1000, lifetime: 2500, commercial: 2000 } })
   // Back to the chosen plan after signing in, and nowhere else
   assert.equal((await b.leave("/checkout?plan=year")).pathname, "/login/oauth/authorize")
   for (const back of ["/checkout?plan=week", "/checkout?order=a&x=//evil.example", "/checkout?plan=year&x=1"]) assert.equal((await b.go("GET", `/auth/github?back=${encodeURIComponent(back)}`)).status, 400, back)

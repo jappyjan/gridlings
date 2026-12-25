@@ -37,6 +37,8 @@ export const en = {
   "order.thanks": "Thank you! Your payment has arrived and your plan is active. All your minis now stay for as long as it runs, and you can keep as many as you like.",
   "order.number": "Contract number:",
   "order.credit": "{credit} were taken off for the unused time of your subscription, so you paid {price}.",
+  "order.commercial": "While it runs, you may sell what you make with Gridlings and use it in your business. The terms below say more under “Commercial use”.",
+  "order.waits": "Your lifetime plan waits meanwhile. It goes on by itself when this one ends.",
   "order.plan": "Plan:",
   "order.on": "Ordered on:",
   "order.email": "Email address:",
@@ -64,6 +66,7 @@ export const en = {
 
   // ---- the end of a plan ----
   "after.granted": "Your minis stay for as long as you want anyway, because the owner of this site lifted the limits for your account.",
+  "after.lifetime": "Your lifetime plan goes on, so all your minis stay. It is for private use.",
   "after.save": "To have them for longer, save them as files. “{zip}” in your gallery does it for all at once: {url}",
   "after.fresh": "All your minis can be changed until {date}. Then they are read-only until {end}, and after that they are deleted.",
   "after.limits": "The usual free limits apply again: a mini can be changed for {free} from the day you kept it. Those that are over this time are read-only now. None of them is deleted before {date}.",
@@ -84,7 +87,7 @@ export const en = {
   "withdrawn.subject": "your withdrawal from {id}",
   "withdrawn.received": "We received your withdrawal from contract {id} on {time}.",
   "withdrawn.refund": "The contract has ended. We are giving back everything you paid for it, {price}, to the means of payment you used. This can take a few days.",
-  "withdrawn.restored": "Your subscription goes on until {date}, for the days that were left when you bought lifetime. It does not renew.",
+  "withdrawn.restored": "Your subscription goes on until {date}, for the days that were left when you changed to the other plan. It does not renew.",
   "ended.subject": "your plan {id} has ended",
   "chargeback.what": "The payment for your plan was charged back by your bank, so the plan has ended.",
   "chargeback.mistake": "If this was a mistake, please write to us.",

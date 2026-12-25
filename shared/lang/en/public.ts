@@ -2,9 +2,9 @@ import type { PublicTexts } from "../public.ts"
 
 export const en: PublicTexts = {
   title: "Gridlings: pixel art to 3D print, as a multicolour 3MF",
-  description: "Draw pixel art in your browser and get a small multicolour figure as a 3MF for Bambu Studio and OrcaSlicer. Prints without supports. Draw with friends or an AI agent.",
+  description: "Draw pixel art in your browser, free and without an account. Get a small multicolour figure as a 3MF for Bambu Studio and OrcaSlicer. Prints without supports.",
   heading: ["Draw it in pixels.", "Print it in colour."],
-  lead: "Gridlings turns pixel art into small figures for your 3D printer. Scroll to see how this axolotl is made.",
+  lead: "Gridlings turns pixel art into small figures for your 3D printer. It is free and needs no sign-up. Scroll to see how this axolotl is made.",
   change: "Change this axolotl",
   film: "The axolotl on its way from a drawing to a finished figure",
   heights: {
@@ -31,11 +31,14 @@ export const en: PublicTexts = {
     agents: "Agents join over MCP. For Claude Code:",
     picture: "Two people and an AI agent drawing a goblin on the same canvas, each with their own cursor",
   },
-  pictureSays: "Small printed pixel figures in several colours, standing on round bases",
+  pictureSays: "A pixel art axolotl as a flat drawing, and as a finished 3D figure on its base",
   empty: "Start with an empty canvas",
   file: "Open a file",
   install: "Install app",
   shelf: "Or start from one of these",
+  free: { title: "Free to draw, free to print", says: "Drawing, sharing and the files for your printer cost nothing. So does saving a mini as a file: a normal picture with the whole mini in it.",
+    storage: "Only storage costs money, and only if you want more of it.", storagePrivate: "For private use, only storage costs money, and only if you want more of it.", gallery: "The free gallery holds {minis} minis for {free} each. More minis, for longer, cost {price}.", from: "from {price}",
+    sell: "If you want to sell what you make, there is a plan for {price}.", eu: "Paid plans are available in the EU for now.", prices: "See the prices" },
   questions: "Common questions",
   faq: [
     { ask: "Do I need supports?", answer: "No. The halves, the clips and the base all lie flat on the print bed and are made to print without supports." },

@@ -3,14 +3,23 @@ import type { TermsTexts } from "../en/terms.ts"
 // Drafts, for the owner of the site to have checked. The withdrawal notice follows the model of the EU (Directive 2011/83, Annex I).
 export const de: TermsTexts = {
   title: "AGB für bezahlte Pläne",
-  intro: "Diese Bedingungen gelten, wenn Sie einen Plan kaufen. Zeichnen, Teilen und Exportieren sind kostenlos und brauchen keinen Vertrag.",
+  intro: "Diese Bedingungen gelten, wenn Sie einen Plan kaufen. Für private Nutzung sind Zeichnen, Teilen und Exportieren kostenlos und brauchen keinen Vertrag.",
   noSeller: "Die Angaben stehen unter /imprint.",
   sections: [
     { title: "Wer verkauft", body: ["{seller}"] },
     { title: "Was Sie kaufen", body: [
-      "Mit einem bezahlten Plan können Sie beliebig viele Minis in Ihrer Galerie behalten und ändern, solange der Plan läuft. Ohne Plan können Sie {minis} Minis behalten, jedes {free} ändern und danach noch {locked} ansehen und exportieren; dann wird es gelöscht. Das ist der einzige Unterschied: Zeichnen, Teilen, 3D-Dateien und das Speichern von Minis als Dateien sind für alle kostenlos. Sie brauchen hier ein Konto, einen Browser und eine Internetverbindung.",
+      "Mit einem bezahlten Plan können Sie beliebig viele Minis in Ihrer Galerie behalten und ändern, solange der Plan läuft. Ohne Plan können Sie {minis} Minis behalten, jedes {free} ändern und danach noch {locked} ansehen und exportieren; dann wird es gelöscht. Zeichnen, Teilen, 3D-Dateien und das Speichern von Minis als Dateien sind für alle kostenlos. Was Sie mit dem tun dürfen, was Sie hier machen, steht unter „Kommerzielle Nutzung“. Sie brauchen hier ein Konto, einen Browser und eine Internetverbindung.",
     ] },
-    { title: "Wer kaufen kann", body: ["Bezahlte Pläne richten sich an Privatpersonen ab 18 Jahren, die in einem Mitgliedstaat der Europäischen Union wohnen."] },
+    { title: "Kommerzielle Nutzung", id: "commercial", body: [
+      "Ohne Plan sowie mit dem Monatsabo, dem Jahresabo und dem unbefristeten Plan ist Gridlings für private Nutzung: für Sie selbst, als Geschenk oder für eine Schule, einen Verein oder einen Makerspace. Auch wenn Sie Ihre Modelle auf Seiten wie Printables kostenlos weitergeben, ist das private Nutzung, selbst wenn Sie dafür Punkte bekommen.",
+      "Mit dem Jahresabo für kommerzielle Nutzung dürfen Sie außerdem mit dem, was Sie hier machen, Geld verdienen: Drucke und Dateien verkaufen, für Kunden drucken und beides in Ihrem Unternehmen nutzen. Es gilt für Sie oder für ein einzelnes Unternehmen.",
+      "Was Sie während der Laufzeit für den Verkauf hergestellt haben, dürfen Sie auch danach noch verkaufen. Um mehr für den Verkauf herzustellen, brauchen Sie es wieder.",
+      "Es gibt Ihnen keine Rechte, die anderen gehören, etwa an einer Zeichnung von jemand anderem oder an bekannten Figuren und Marken.",
+    ] },
+    { title: "Wer kaufen kann", body: [
+      "Bezahlte Pläne richten sich an Privatpersonen ab 18 Jahren, die in einem Mitgliedstaat der Europäischen Union wohnen. Das Abo für kommerzielle Nutzung richtet sich auch an Unternehmen dort.",
+      "Diese Bedingungen gelten für alle, die kaufen, gleichermaßen, mit dem Widerrufsrecht und allem anderen, was darin steht.",
+    ] },
     { title: "Wie der Vertrag zustande kommt", body: [
       "Sie wählen einen Plan und geben Ihr Land und Ihre E-Mail-Adresse ein. Vor der Bestellung zeigt eine Übersicht noch einmal alles, und Sie können es dort korrigieren. Mit „Zahlungspflichtig bestellen“ geben Sie ein verbindliches Angebot ab. Der Vertrag kommt zustande, wenn Ihre Zahlung eingegangen ist und Ihr Plan beginnt, in der Regel innerhalb von Sekunden. Wir bestätigen ihn per E-Mail, zusammen mit diesen Bedingungen und den Angaben zu Ihrer Bestellung. Sie können beides auch auf Ihrer Kontoseite herunterladen. Vertragssprache ist Deutsch.",
     ] },
@@ -19,7 +28,7 @@ export const de: TermsTexts = {
       "Der Preis Ihres Abos bleibt wie vereinbart, solange es läuft.",
     ] },
     { title: "Verlängerung", body: [
-      "Ein Abo läuft je nach Ihrer Wahl einen Monat oder ein Jahr und verlängert sich um dieselbe Zeit, bis es gekündigt wird. Der Preis wird am Tag der Verlängerung abgebucht.",
+      "Ein Abo läuft je nach gewähltem Plan einen Monat oder ein Jahr und verlängert sich um dieselbe Zeit, bis es gekündigt wird. Der Preis wird am Tag der Verlängerung abgebucht.",
       "Bevor sich ein Jahr verlängert, erinnern wir Sie {remind} vorher per E-Mail. Nach jeder Abbuchung schicken wir einen Beleg.",
       "Schlägt eine Abbuchung fehl, teilen wir Ihnen das per E-Mail mit und versuchen es {retry} und {last} Tage nach der Fälligkeit erneut. Ihr Plan läuft in dieser Zeit weiter. Schlägt auch der letzte Versuch fehl, endet das Abo. Für diese Zeit schulden Sie nichts, und es fällt keine Gebühr an.",
     ] },
@@ -30,7 +39,10 @@ export const de: TermsTexts = {
     ] },
     { title: "Unbefristeter Plan", body: [
       "{lifetime} Sie zahlen einmal, und nichts verlängert sich.",
-      "Wenn Sie ein Abo haben und den unbefristeten Plan kaufen, wird der Preis der restlichen Tage des bezahlten Zeitraums abgezogen, und das Abo endet. Widerrufen Sie diesen Kauf, erhalten Sie zurück, was Sie dafür bezahlt haben, und Ihr Abo läuft für die restlichen Tage weiter. Es verlängert sich nicht.",
+    ] },
+    { title: "Wechsel zu einem anderen Plan", body: [
+      "Wenn Sie ein Monats- oder Jahresabo haben und den unbefristeten Plan oder das Abo für kommerzielle Nutzung kaufen, wird der Preis der restlichen Tage des bezahlten Zeitraums von der ersten Zahlung abgezogen, und das bisherige Abo endet. Widerrufen Sie diesen Kauf, erhalten Sie zurück, was Sie dafür bezahlt haben, und Ihr Abo läuft für die restlichen Tage weiter. Es verlängert sich nicht.",
+      "Wenn Sie den unbefristeten Plan haben, können Sie das Abo für kommerzielle Nutzung hinzufügen, sobald die {withdraw} Tage für den Widerruf des unbefristeten Plans vorbei sind. Der unbefristete Plan ruht dann und läuft von selbst weiter, wenn dieses Abo endet, aus welchem Grund auch immer.",
     ] },
     { title: "Nach dem Ende Ihres Plans", body: [
       "Wenn ein Abo endet, lassen sich alle Ihre Minis noch {free} ändern. Dann sind sie {locked} schreibgeschützt und werden danach gelöscht. Sie können jederzeit alle als Dateien speichern.",

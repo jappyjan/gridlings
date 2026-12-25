@@ -2,9 +2,9 @@ import type { PublicTexts } from "../public.ts"
 
 export const es: PublicTexts = {
   title: "Gridlings: de pixel art a impresión 3D multicolor (3MF)",
-  description: "Dibuja pixel art en el navegador y descarga una figura multicolor en 3MF para Bambu Studio y OrcaSlicer. Sin soportes. Por tu cuenta, en grupo o con un agente de IA.",
+  description: "Dibuja pixel art en el navegador, gratis y sin cuenta, y descarga una figura multicolor en 3MF para Bambu Studio y OrcaSlicer. Se imprime sin soportes.",
   heading: ["Dibuja en píxeles.", "Imprime en color."],
-  lead: "Gridlings convierte el pixel art en pequeñas figuras para tu impresora 3D. Desplázate para ver cómo se hace este ajolote.",
+  lead: "Gridlings convierte el pixel art en pequeñas figuras para tu impresora 3D. Es gratis y no hace falta registrarse. Desplázate para ver cómo se hace este ajolote.",
   change: "Cambiar este ajolote",
   film: "El ajolote, del dibujo a la figura terminada",
   heights: {
@@ -36,6 +36,9 @@ export const es: PublicTexts = {
   file: "Abrir un archivo",
   install: "Instalar la app",
   shelf: "O empieza con una de estas",
+  free: { title: "Dibujar e imprimir es gratis", says: "Dibujar, compartir y los archivos para tu impresora no cuestan nada. Guardar una mini como archivo tampoco: es una imagen normal que lleva dentro la mini entera.",
+    storage: "Solo cuesta dinero el espacio, y solo si quieres más.", storagePrivate: "Para uso privado, solo cuesta dinero el espacio, y solo si quieres más.", gallery: "En la galería gratuita caben {minis} minis, cada una durante {free}. Tener más minis y más tiempo cuesta {price}.", from: "desde {price}",
+    sell: "Si quieres vender lo que haces, hay un plan por {price}.", eu: "Por ahora, los planes de pago solo están disponibles en la UE.", prices: "Ver los precios" },
   questions: "Preguntas frecuentes",
   faq: [
     { ask: "¿Hacen falta soportes?", answer: "No. Las mitades, los clips y la peana van planos sobre la cama y están hechos para imprimirse sin soportes." },

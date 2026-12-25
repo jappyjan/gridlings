@@ -64,13 +64,14 @@ export function shop(env: Record<string, string | undefined>, accounts: boolean)
     if (/^\d{1,5}([.,]\d{1,2})?$/.test(text) && Number(text.replace(",", ".")) >= 1) return Math.round(Number(text.replace(",", ".")) * 100)
     missing.push(`${k} (it must be an amount in euros of at least 1, such as 10 or 2.50)`)
   }
-  const all: Record<Plan, number | undefined> = { month: price("PRICE_MONTH", "1"), year: price("PRICE_YEAR", "10"), lifetime: price("PRICE_LIFETIME", "25") }
-  if (!subscriptions) all.month = all.year = undefined
+  const year = price("PRICE_YEAR", "10")
+  const all: Record<Plan, number | undefined> = { month: price("PRICE_MONTH", "1"), year, lifetime: price("PRICE_LIFETIME", "25"), commercial: price("PRICE_COMMERCIAL", String((2 * (year ?? 1000)) / 100)) }
+  if (!subscriptions) all.month = all.year = all.commercial = undefined
   const prices = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as Prices
   if (!accounts) missing.push("the settings for accounts")
   for (const k of ["SUMUP_API_KEY", "SUMUP_MERCHANT_CODE", "SMTP_URL", "MAIL_FROM"]) if (!has(k)) missing.push(k)
   if (has("SMTP_URL") && !mail) missing.push("SMTP_URL (it must start with smtp:// or smtps://)")
-  if (!Object.keys(prices).length && !missing.some((m) => m.startsWith("PRICE"))) missing.push("a price for something that is on sale (PRICE_LIFETIME, or PRICE_MONTH and PRICE_YEAR with SUBSCRIPTIONS=1)")
+  if (!Object.keys(prices).length && !missing.some((m) => m.startsWith("PRICE"))) missing.push("a price for something that is on sale (PRICE_LIFETIME, or PRICE_MONTH, PRICE_YEAR and PRICE_COMMERCIAL with SUBSCRIPTIONS=1)")
   const ninja = site(has("INVOICE_NINJA_URL")), token = has("INVOICE_NINJA_TOKEN"), asked = has("INVOICE_NINJA_URL")
   // Only the tests change this: they bring their own stand-in for SumUp.
   const own = site(env.SUMUP_URL)?.origin, owner = has("OPERATOR_EMAIL") || has("MAIL_FROM")

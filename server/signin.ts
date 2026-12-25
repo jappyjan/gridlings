@@ -30,7 +30,7 @@ export const sessionOf = (accounts: Accounts, req: IncomingMessage) => accounts.
 export const endSession = (accounts: Accounts, res: ServerResponse) => setCookie(res, accounts.config!, SESSION, "", 0)
 
 /** Only pages people can sign in from. Anything else could lead them to another site. */
-const isBack = (path: string) => { const at = placeOf(path); return at ? !at.guide : /^\/(m\/[\w-]{1,100}|gallery|account|pricing|checkout\?(plan=(month|year|lifetime)|order=[\w-]{1,40}|card))$/.test(path) }
+const isBack = (path: string) => { const at = placeOf(path); return at ? !at.guide : /^\/(m\/[\w-]{1,100}|gallery|account|pricing|checkout\?(plan=(month|year|lifetime|commercial)|order=[\w-]{1,40}|card))$/.test(path) }
 function goBack(res: ServerResponse, path: string, outcome: Outcome) {
   res.writeHead(302, { location: `${path}${path.includes("?") ? "&" : "?"}signin=${outcome}`, "cache-control": "no-store" }).end()
 }

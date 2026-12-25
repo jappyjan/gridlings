@@ -50,8 +50,9 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `LOCKED_DAYS` | `30` | then only be looked at and saved for so long. After that it is deleted |
 | `BACKUP_DAYS` | `14` | how long your backups are kept. The privacy page says so |
 | `PAYMENTS` | off | `1` puts paid plans on sale, once everything they need is set, see [paid plans](#paid-plans) |
-| `SUBSCRIPTIONS` | off | `1` also sells the monthly and the yearly one. Without it only lifetime is on sale |
+| `SUBSCRIPTIONS` | off | `1` also sells the monthly and yearly ones. Without it only lifetime is on sale |
 | `PRICE_MONTH`, `PRICE_YEAR`, `PRICE_LIFETIME` | `1`, `10`, `25` | total prices in euros, for new contracts. Set to nothing, a plan is not on sale |
+| `PRICE_COMMERCIAL` | twice `PRICE_YEAR` | the same for a year of [commercial use](#commercial-use) |
 | `SUMUP_API_KEY`, `SUMUP_MERCHANT_CODE` | | who gets the money. The key can do a lot in your SumUp account: keep it only here |
 | `SMTP_URL`, `MAIL_FROM` | | the mailbox that sends confirmations and receipts, such as `smtps://user:password@mail.example.com` and `Gridlings <shop@example.com>` |
 | `INVOICE_NINJA_URL`, `INVOICE_NINJA_TOKEN` | off | copies payments and refunds to your [Invoice Ninja](#copies-in-invoice-ninja). The address must start with `https://`, unless it is this computer |
@@ -208,6 +209,16 @@ that are declined or ask the bank. Use a `DATA_DIR` of its own for it.
 There is **no webhook to set up**. Each payment tells SumUp to report to `<PUBLIC_URL>/api/sumup`, if that is https. A report only says where to
 look: the server then asks SumUp itself, and looks once a minute without any report, too.
 
+### Commercial use
+
+The free version and the monthly, yearly and lifetime plans are for private use. Whoever wants to sell what they make here needs the yearly
+plan for commercial use. It is a rule in the terms and on the pricing page: the server does not check what anybody does with their prints.
+`terms.ts` and `plan.private` in `shop.ts` say what counts as private, in each folder of `shared/lang/`: change both together.
+
+- In place of a **subscription**, the days left are taken off its first payment. After a withdrawal the subscription has them back.
+- **Lifetime** waits while it runs and goes on when it ends, for whatever reason. It can be added once the 14 days to withdraw from lifetime are over.
+- An account that you made `unlimited` can buy it, too.
+
 ### What the server does by itself
 
 - **Buying:** a subscription first saves the card at SumUp and then charges it. Plans start once SumUp confirms the right amount.
@@ -247,7 +258,7 @@ deletes it 8 years after the end of the year in which the contract ended.
 If you do your bookkeeping in [Invoice Ninja](https://invoiceninja.com) 5, the server can enter every payment and refund there. Buyers do not
 notice: their receipt comes from Gridlings, and nothing waits for Invoice Ninja.
 
-The privacy page then says that you run this program yourself. If somebody else hosts it for you, change that sentence in `web/legal.ts` and name them.
+The privacy page then says that you run this program yourself. If somebody else hosts it for you, change `planCopies` in all four `shared/lang/*/legal.ts` and name them.
 
 1. In Invoice Ninja, create a token under *Settings > Account Management > API Tokens*. Only an administrator
    can do that, and the token may do whatever they may. So keep it only here, use it for nothing else, and delete it there if it ever gets out.
@@ -275,10 +286,10 @@ the account or anything about the card. The privacy page mentions the copy while
 
 An earlier version does not open a database that a newer one changed: it runs, but without accounts.
 
-**One version back:** this version adds one column to the table of contracts, for their language. The version before, with PDFs and Invoice Ninja, does not
+**One version back:** this version adds one column to the table of contracts, for their language. The version before, with the plan for commercial use, does not
 mind the column. So stop the server, set the number back, and start the earlier version. Nothing is lost:
 
-    node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.env.DATA_DIR + "/gridlings.db").exec("PRAGMA user_version = 3")'
+    node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.env.DATA_DIR + "/gridlings.db").exec("PRAGMA user_version = 4")'
 
 Do this only with this version's database, and only for that version. Starting this version again later brings the database up to date again.
 

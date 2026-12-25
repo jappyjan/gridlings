@@ -134,6 +134,17 @@ try {
   await s.advance(3 * DAY); await until("the next try", () => paid(month, 2)?.state === "paid"); assert.equal(sql("SELECT failing_since f FROM contracts WHERE id = ?", month)[0].f, null)
   step("a declined renewal keeps the plan, and is tried again three days later")
 
+  // Commercial use in its place: the days that are left are taken off. After withdrawing, the subscription is back. Ben was signed out after a month.
+  await signIn(ben, 102)
+  const business = await order(ben, "commercial"); await fill(ben, EASY, true); await approve(ben); await shot(ben, "commercial")
+  const { credit } = sql("SELECT credit FROM contracts WHERE id = ?", business)[0], bought = paid(business, 1).tx, cost = (2000 - credit) / 100
+  assert.ok(credit > 0 && credit <= 100, `${credit} taken off`); assert.equal((await transaction(bought)).amount, cost)
+  assert.equal(sql("SELECT state FROM contracts WHERE id = ?", month)[0].state, "ended")
+  await ben.goto(`${site}/account`); await ben.getByRole("button", { name: /^Withdraw and/ }).click(); await ben.getByRole("dialog").getByRole("button", { name: "Confirm withdrawal" }).click()
+  await until("the price of it back", async () => Math.abs((await back(bought)) - cost) < 0.001)
+  assert.deepEqual(sql("SELECT state FROM contracts WHERE id IN (?, ?) ORDER BY state", business, month).map((c) => c.state), ["active", "ended"])
+  step("commercial use in place of a subscription costs less by the days that are left, and goes back in full")
+
   assert.deepEqual(refused, [], "nothing that SumUp or the bank needs is blocked")
   assert.doesNotMatch(s.log.join(""), /sup_sk|@example/)
 } catch (e) {

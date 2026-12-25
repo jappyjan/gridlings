@@ -55,7 +55,7 @@ const send = (res: ServerResponse, code: number, v: unknown) => {
   res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(v))
 }
 
-const selling = () => (billing.here ? { sells: billing.selling } : undefined)
+const selling = () => (billing.here ? { sells: billing.selling, prices: billing.shop.prices } : undefined)
 /** For people who opened an address: a page in their language. Anything else gets the reason in English. */
 async function sayOnPage(req: IncomingMessage, res: ServerResponse, status: number, title: (lang: Lang) => string, why: (lang: Lang) => string) {
   if (!/text\/html/.test(req.headers.accept ?? "")) return void res.writeHead(status, { ...COMMON, "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" }).end(why("en"))

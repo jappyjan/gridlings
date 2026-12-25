@@ -2,10 +2,10 @@
 // transaction of the database, so a contract, its payments, refunds and mails always change together.
 import { randomInt } from "node:crypto"
 import type { StatementSync } from "node:sqlite"
-import { addMonths, cleanNumber, KEEP_YEARS, REMIND_DAYS, RETRY_DAYS, startsOver, unused, WITHDRAW_DAYS, type Contract, type Plan } from "../shared/plans.ts"
+import { addMonths, cleanNumber, isYearly, KEEP_YEARS, REMIND_DAYS, RETRY_DAYS, startsOver, unused, WITHDRAW_DAYS, type Contract, type Plan } from "../shared/plans.ts"
 import type { Lang } from "../shared/say.ts"
 import * as letters from "./letters.ts"
-import type { From, Letter } from "./letters.ts"
+import type { From, Letter, Stays } from "./letters.ts"
 import { complain, Refusal } from "./limits.ts"
 import type { Paper, Receipt } from "./papers.ts"
 import type { Look, Provider } from "./till.ts"
@@ -32,7 +32,7 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR
 const LATE_MS = (RETRY_DAYS.at(-1)! + 0.5) * DAY
 /** After this the owner hears of renewals that nobody could even try. */
 const STUCK_MS = 3 * DAY
-/** So long may an order for lifetime that is not paid yet hold up a renewal. */
+/** So long may an order for another plan that is not paid yet hold up a renewal. */
 const WAIT_MS = 6 * HOUR
 /** One that was only just made gets the time to pay it, but not for ever by ordering again and again. */
 const FORM_MS = 2 * HOUR, WAIT_MOST_MS = DAY
@@ -53,6 +53,10 @@ export class Contracts {
   payment(q: Q, id: number) { return q("SELECT * FROM payments WHERE id = ?").get(id) as Pay | undefined }
   payments(q: Q, contract: string) { return q("SELECT * FROM payments WHERE contract = ? ORDER BY id").all(contract) as Pay[] }
   granted(q: Q, account: string | null) { return q("SELECT plan FROM accounts WHERE id = ?").get(account)?.plan === "unlimited" }
+  /** Lifetime that goes on once this contract has ended: before that it waits, right after it is active again. */
+  #lifetime(q: Q, c: Row) { const old = c.replaces ? this.get(q, c.replaces) : undefined; return old?.plan === "lifetime" && old.account && (old.why === "upgraded" || old.state === "active") ? old : undefined }
+  /** Why all minis stay although this contract ends */
+  #stays(q: Q, c: Row): Stays { return this.granted(q, c.account) ? "granted" : this.#lifetime(q, c) ? "lifetime" : undefined }
   /** Also what is only on its way back */
   refunded(q: Q, payment: number) { return q("SELECT coalesce(sum(amount), 0) n FROM refunds WHERE payment = ?").get(payment)!.n as number }
 
@@ -64,7 +68,7 @@ export class Contracts {
   renews(c: Row, now: number) { return c.state === "active" && !c.ends_at && !c.disputed_at && (!c.wanted || c.wanted > now) }
   /** What the days left are worth */
   left(c: Row, now: number) { return c.plan !== "lifetime" && c.state === "active" && c.paid_until! > now ? unused(c.price, c.paid_from!, c.paid_until!, now) : 0 }
-  mayEndNow(c: Row, now: number) { return c.plan === "year" && c.period > 1 && c.state === "active" && c.paid_until! > now }
+  mayEndNow(c: Row, now: number) { return isYearly(c.plan) && c.period > 1 && c.state === "active" && c.paid_until! > now }
 
   /** As its owner may see it */
   view(q: Q, c: Row, now: number): Contract {
@@ -74,14 +78,14 @@ export class Contracts {
       ...(renews && { next: { at: c.retry_at ?? c.paid_until!, amount: c.price, ...(c.failing_since && { failed: true }), ...(c.paid_until! <= now && { due: true }) } }),
       ...(running && c.ends_at && { endsAt: c.ends_at }), ...(renews && c.wanted && { wanted: c.wanted }),
       ...(this.mayWithdraw(c, now) && { withdrawUntil: c.started_at! + WITHDRAW_DAYS * DAY }),
-      ...(this.mayEndNow(c, now) && { endNow: this.left(c, now) }),
+      ...(this.mayEndNow(c, now) && { endNow: this.left(c, now) }), ...(c.plan === "lifetime" && c.why === "upgraded" && { waits: true as const }),
       payments: this.payments(q, c.id).filter((p) => p.amount > 0 && (p.state === "paid" || p.state === "extra")).map((p) => ({
         id: p.id, at: p.paid_at!, amount: p.amount, refunded: this.refunded(q, p.id), ...(this.#onItsWay(q, p.id) && { onItsWay: this.#onItsWay(q, p.id) }),
         ...(p.covers_from && p.covers_until && { from: p.covers_from, until: p.covers_until }), ...(p.state === "extra" && { twice: true }),
       })).reverse(),
     }
   }
-  receipt(q: Q, p: Pay): Receipt { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, c, this.#paid(p), q("SELECT amount, done_at AS at FROM refunds WHERE payment = ? AND state = 'done' ORDER BY id").all(p.id) as { amount: number; at: number }[], this.#onItsWay(q, p.id)) }
+  receipt(q: Q, p: Pay): Receipt { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, { ...c, credit: p.kind === "first" ? c.credit : 0 }, this.#paid(p), q("SELECT amount, done_at AS at FROM refunds WHERE payment = ? AND state = 'done' ORDER BY id").all(p.id) as { amount: number; at: number }[], this.#onItsWay(q, p.id)) }
   /** What goes with a mail about a payment. `body`: the mail, which says what was agreed */
   papers(q: Q, payment: number, body: string): Paper[] {
     const p = this.payment(q, payment)
@@ -153,7 +157,7 @@ export class Contracts {
     }
     // Paid far too late, after an outage: the time that has passed is not charged for.
     const late = p.kind === "renewal" && now - c.paid_until! > LATE_MS, start = p.kind === "first" || late
-    const anchor = start ? now : c.anchor!, anchorPeriod = start ? p.period : c.anchor_period!, months = c.plan === "year" ? 12 : 1
+    const anchor = start ? now : c.anchor!, anchorPeriod = start ? p.period : c.anchor_period!, months = isYearly(c.plan) ? 12 : 1
     const at = (period: number) => addMonths(anchor, (period - anchorPeriod) * months), from = c.plan === "lifetime" ? null : at(p.period), until = c.plan === "lifetime" ? null : at(p.period + 1)
     done("paid", from, until)
     if (p.kind === "first" && running) this.#end(q, running, "upgraded")
@@ -161,7 +165,7 @@ export class Contracts {
       retry_at = NULL, failing_since = NULL, unclear = 0 WHERE id = ?`).run(now, p.period, from, until, anchor, anchorPeriod, c.id)
     const paid = this.#paid(this.payment(q, p.id)!)
     if (p.kind === "first") {
-      const l = letters.confirmed(this.#from, c, paid, c.email ?? "")
+      const l = letters.confirmed(this.#from, c, paid, c.email ?? "", !!this.#lifetime(q, c))
       q("UPDATE contracts SET confirmation = ? WHERE id = ?").run(letters.withFiles(l.body, "", [], []), c.id)
       return this.send(q, c.email, l, p.id)
     }
@@ -184,7 +188,7 @@ export class Contracts {
     const again = RETRY_DAYS.map((d) => since + d * DAY).find((t) => t > now + HOUR)
     if (!again) {
       this.#end(q, c, "unpaid")
-      return this.send(q, c.email, letters.over(this.#from, c, now, "unpaid", 0, this.granted(q, c.account)))
+      return this.send(q, c.email, letters.over(this.#from, c, now, "unpaid", 0, this.#stays(q, c)))
     }
     q("UPDATE contracts SET failing_since = ?, retry_at = ?, unclear = 0 WHERE id = ?").run(since, again, c.id)
     this.send(q, c.email, letters.declined(this.#from, c, again))
@@ -225,6 +229,8 @@ export class Contracts {
     q("UPDATE contracts SET state = 'ended', ended_at = ?, why = ?, card = NULL, retry_at = NULL WHERE id = ?").run(now, why, c.id)
     this.#forget(q, c)
     if (why === "upgraded" || !c.account) return
+    const lifetime = this.#lifetime(q, c)
+    if (lifetime) return void q("UPDATE contracts SET state = 'active', ended_at = NULL, why = NULL WHERE id = ?").run(lifetime.id)
     q("UPDATE accounts SET free_since = ? WHERE id = ?").run(now, c.account)
     if (startsOver(why)) q("UPDATE minis SET kept_at = ? WHERE owner = ? AND kept_at IS NOT NULL").run(now, c.account)
   }
@@ -261,7 +267,7 @@ export class Contracts {
     const ends = Math.max(c.paid_until!, now)
     this.#forget(q, c)
     q("UPDATE contracts SET cancelled_at = ?, ends_at = ?, wanted = NULL, card = NULL, retry_at = NULL, failing_since = NULL WHERE id = ?").run(now, ends, c.id)
-    this.send(q, c.email, letters.cancelled(this.#from, c, now, ends, this.mayEndNow(c, now), this.granted(q, c.account), own))
+    this.send(q, c.email, letters.cancelled(this.#from, c, now, ends, this.mayEndNow(c, now), this.#stays(q, c), own))
     return ends
   }
   /** From the second year on. Returns what goes back. */
@@ -271,7 +277,7 @@ export class Contracts {
     this.#stopUpgrade(q, c)
     const back = this.refund(q, p.id, this.left(c, now))
     this.#end(q, c, "cancelled")
-    if (!quiet) this.send(q, c.email, letters.over(this.#from, c, now, "now", back, this.granted(q, c.account), own))
+    if (!quiet) this.send(q, c.email, letters.over(this.#from, c, now, "now", back, this.#stays(q, c), own))
     return back
   }
   /** Returns what goes back. */
@@ -285,10 +291,10 @@ export class Contracts {
     const old = this.#before(q, c, now), until = old?.paid_until ?? null
     if (old) q("UPDATE contracts SET state = 'active', ended_at = NULL, why = NULL, cancelled_at = ?, ends_at = ?, paid_from = ?, paid_until = ?, wanted = NULL, failing_since = NULL WHERE id = ?")
       .run(now, until, old.paid_from, until, old.id)
-    if (!quiet) this.send(q, c.email, letters.withdrawn(this.#from, c, now, back, until, this.granted(q, c.account), own))
+    if (!quiet) this.send(q, c.email, letters.withdrawn(this.#from, c, now, back, until, this.#stays(q, c), own))
     return back
   }
-  /** The subscription that lifetime replaced, as it is back after withdrawing from lifetime now */
+  /** The subscription that this contract replaced, as it is back after withdrawing from this one now */
   #before(q: Q, c: Row, now: number): Row | undefined {
     const old = c.replaces ? this.get(q, c.replaces) : undefined
     if (old?.why !== "upgraded" || !old.account || !c.unused) return undefined
@@ -302,7 +308,7 @@ export class Contracts {
     const c = this.of(q, account, "active"), now = Date.now()
     if (!c) return 0
     if (!this.mayWithdraw(c, now)) return this.mayEndNow(c, now) ? this.left(c, now) : 0
-    // The subscription from before lifetime is back for a moment, and may give something back, too.
+    // The subscription from before is back for a moment, and may give something back, too. Lifetime does not: it can only wait once nobody can withdraw from it.
     const first = this.#current(q, c)?.amount ?? 0, before = this.#before(q, c, now)
     return first + (!before ? 0 : this.mayWithdraw(before, now) ? before.price : this.mayEndNow(before, now) ? this.left(before, now) : 0)
   }
@@ -331,19 +337,20 @@ export class Contracts {
       -- Cancelled for a day that has come before anybody could charge for it, such as after an outage
       UNION ALL SELECT id FROM contracts c WHERE state = 'active' AND paid_until <= ?1 AND wanted <= ?1 AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.contract = c.id AND p.kind = 'renewal' AND p.state IN ('new', 'open')))`).all(now) as Row[]
     for (const c of due) {
-      const granted = this.granted(q, c.account)
+      const stays = this.#stays(q, c)
       if (c.disputed_at) this.#stopUpgrade(q, c)
       this.#end(q, c, c.disputed_at ? "chargeback" : "cancelled")
-      this.send(q, c.email, c.disputed_at ? letters.chargedBack(this.#from, c, now, granted) : letters.over(this.#from, c, now, "cancelled", 0, granted))
+      this.send(q, c.email, c.disputed_at ? letters.chargedBack(this.#from, c, now, stays) : letters.over(this.#from, c, now, "cancelled", 0, stays))
     }
-    for (const c of q("SELECT * FROM contracts WHERE state = 'active' AND plan = 'year' AND ends_at IS NULL AND reminded < period AND paid_until > ?1 AND paid_until <= ?1 + ?2").all(now, REMIND_DAYS * DAY) as Row[]) {
+    for (const c of q("SELECT * FROM contracts WHERE state = 'active' AND plan IN ('year', 'commercial') AND ends_at IS NULL AND reminded < period AND paid_until > ?1 AND paid_until <= ?1 + ?2").all(now, REMIND_DAYS * DAY) as Row[]) {
       q("UPDATE contracts SET reminded = period WHERE id = ?").run(c.id)
       this.send(q, c.email, letters.reminder(this.#from, c, c.paid_until!))
     }
     // Declined, or the card was saved and nobody came back to pay with it
     for (const c of q("SELECT * FROM contracts WHERE state = 'open' AND created_at < ? AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.contract = contracts.id AND p.state IN ('new', 'open'))").all(now - 3 * HOUR) as Row[]) this.giveUp(q, c)
     const old = Date.UTC(new Date(now).getUTCFullYear() - KEEP_YEARS, 0)
-    q("DELETE FROM contracts WHERE state = 'ended' AND ended_at < ?").run(old)
+    // Lifetime may wait for longer than that.
+    q("DELETE FROM contracts WHERE state = 'ended' AND ended_at < ? AND NOT EXISTS (SELECT 1 FROM contracts o WHERE o.replaces = contracts.id AND o.state = 'active')").run(old)
     q("DELETE FROM contracts WHERE state = 'ended' AND why = 'abandoned' AND started_at IS NULL AND ended_at < ? AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.contract = contracts.id AND (p.state IN ('new', 'open', 'extra') OR (p.state = 'paid' AND p.amount > 0)))").run(now - 30 * DAY)
     // Until then it may be needed to have a card forgotten that was saved in the last moment.
     q("UPDATE contracts SET customer = NULL WHERE account IS NULL AND customer IS NOT NULL AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.contract = contracts.id AND (p.state IN ('new', 'open') OR p.look_at IS NOT NULL))").run()
@@ -351,7 +358,7 @@ export class Contracts {
     if (lost) complain("lost mail", `${lost} mails about paid plans could not be delivered for ${MAIL_MS / DAY} days and are given up. Look at SMTP_URL and MAIL_FROM.`)
     return due.length > 0
   }
-  /** Subscriptions to charge now. Not while a try is still open, nor for some hours while their owner is just buying lifetime. `id`: only this one. */
+  /** Subscriptions to charge now. Not while a try is still open, nor for some hours while their owner is just changing to another plan. `id`: only this one. */
   dueRenewals(q: Q, id: string | null = null): Row[] {
     return q(`SELECT * FROM contracts c WHERE state = 'active' AND plan <> 'lifetime' AND ends_at IS NULL AND disputed_at IS NULL AND card IS NOT NULL AND paid_until <= ?1 AND coalesce(retry_at, 0) <= ?1 AND (wanted IS NULL OR wanted > ?1) AND (?2 IS NULL OR id = ?2)
       AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.contract = c.id AND p.kind = 'renewal' AND p.state IN ('new', 'open'))

@@ -13,6 +13,7 @@ import { fr } from "../shared/lang/fr/public.ts"
 import type { Block, Picture, PublicTexts } from "../shared/lang/public.ts"
 import { addressOf, GUIDES, type Guide, type Place } from "../shared/places.ts"
 import { LANGS, LANGUAGES, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
+import { euro, PLANS, type Plan, type Prices } from "../shared/plans.ts"
 import type { Site } from "../shared/protocol.ts"
 import { report } from "../shared/solid.ts"
 import { starterIn, STARTERS } from "../shared/starters.ts"
@@ -33,8 +34,8 @@ type Build = { html: string; pictures: Pictures; preload(...chunks: string[]): s
 type Sheet = { body: Buffer; etag: string; small: Partial<Record<"br" | "gzip", Promise<Buffer>>> }
 /** What a page depends on besides its address */
 export type About = { origin: string; accounts: Site["accounts"]; terms: Site["terms"]; shop?: Selling }
-/** Something is or was sold here. `sells`: it can still be bought. */
-export type Selling = { sells: boolean }
+/** Something is or was sold here. `sells`: it can still be bought, for `prices`. */
+export type Selling = { sells: boolean; prices: Prices }
 
 const pack = {
   br: (b: Buffer) => promisify(brotliCompress)(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }),
@@ -98,7 +99,7 @@ export class Pages {
   }
   /** One of the sixteen that everybody can find */
   public(req: IncomingMessage, res: ServerResponse, place: Place, about: About): Promise<boolean> {
-    return this.#send(req, res, `${about.origin} ${addressOf(place)} ${about.accounts} ${about.shop?.sells}`, (b) => (place.guide ? guidePage(b, place.lang, place.guide, about) : startPage(b, place.lang, about)))
+    return this.#send(req, res, `${about.origin} ${addressOf(place)} ${about.accounts} ${JSON.stringify(about.shop)}`, (b) => (place.guide ? guidePage(b, place.lang, place.guide, about) : startPage(b, place.lang, about)))
   }
   /** Every page that only shows something once its script runs. It is the same for all of them, whatever the address. */
   frame(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status = 200, headers: OutgoingHttpHeaders = {}): Promise<boolean> {
@@ -129,6 +130,8 @@ const wordmark = (lang: Lang) => `<a class="wordmark" href="${addressOf({ lang }
 const noScript = (lang: Lang) => `<noscript class="no-script">${say(lang, "noscript")}</noscript>`
 /** The address of a picture changes with the picture, so browsers may keep it for good. */
 const pictureAt = (b: Build, name: string) => `/pictures/${name}${b.pictures[name] ? `?v=${b.pictures[name].hash}` : ""}`
+/** What stands beside a link to the app that is posted somewhere. The one with words in it is in English. */
+const preview = (b: Build, lang: Lang) => (lang === "en" ? "/preview.png" : pictureAt(b, "og/start.jpg"))
 const image = (b: Build, name: string, alt: string, more = "") => `<img src="${pictureAt(b, name)}" width="${b.pictures[name]?.w ?? 440}" height="${b.pictures[name]?.h ?? 440}" alt="${esc(alt)}" decoding="async"${more}>`
 const LAZY = ` loading="lazy"`
 
@@ -153,10 +156,10 @@ const manifest = (lang: Lang) => `<link rel="manifest" href="${manifestAt(lang)}
 /** The same for every page that is nobody else's business: nothing about the mini, not even its address */
 const generic = (b: Build, lang: Lang, origin: string, title = "Gridlings") => `<title>${esc(title === "Gridlings" ? title : `${title} · Gridlings`)}</title>`
   + meta("description", TEXTS[lang].description) + meta("og:title", "Gridlings") + meta("og:site_name", "Gridlings") + meta("og:description", TEXTS[lang].description)
-  + meta("og:image", origin + pictureAt(b, "og/start.jpg")) + meta("twitter:card", "summary_large_image") + manifest(lang)
+  + meta("og:image", origin + preview(b, lang)) + meta("twitter:card", "summary_large_image") + manifest(lang)
 
 function publicHead(b: Build, at: Place, origin: string, title: string, description: string, picture: string, pictureSays: string, chunks: string[], data: (url: string, image: string) => object) {
-  const url = origin + addressOf(at), image = origin + pictureAt(b, picture)
+  const url = origin + addressOf(at), image = origin + picture
   return `<title>${esc(title)}</title>` + meta("description", description) + `<link rel="canonical" href="${esc(url)}">`
     + LANGS.map((lang) => `<link rel="alternate" hreflang="${lang}" href="${esc(origin + addressOf({ ...at, lang }))}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${esc(origin + addressOf({ ...at, lang: "en" }))}">`
     + meta("og:type", at.guide ? "article" : "website") + meta("og:site_name", "Gridlings") + meta("og:title", title) + meta("og:description", description) + meta("og:url", url)
@@ -176,7 +179,7 @@ const facts = (() => {
 
 function startPage(b: Build, lang: Lang, { origin, accounts, terms, shop }: About): string {
   const x = TEXTS[lang], on = accounts !== "off", starting = (key: string, className: string, inside: string) => `<button type="button" class="${className}" data-start="${key}">${inside}</button>`
-  const head = publicHead(b, { lang }, origin, x.title, x.description, "og/start.jpg", x.pictureSays, ["home.ts", `../shared/lang/${lang}/app.ts`], (url, image) =>
+  const head = publicHead(b, { lang }, origin, x.title, x.description, preview(b, lang), x.pictureSays, ["home.ts", `../shared/lang/${lang}/app.ts`], (url, image) =>
     ({ ...TYPE_AND_NAME, url, description: x.description, inLanguage: lang, applicationCategory: "DesignApplication", operatingSystem: "Any", browserRequirements: "Requires JavaScript", image }))
   const both = `<div class="tools-row">${starting("empty", "primary", esc(x.startDrawing))}${starting("axolotl", "secondary", esc(x.change))}</div>`
   const step = (title: string, says: string, more = "", long = "") => `<div class="step${long}"><div class="words"><h2>${esc(title)}</h2><p>${esc(says)}</p>${more}</div></div>`
@@ -187,6 +190,12 @@ function startPage(b: Build, lang: Lang, { origin, accounts, terms, shop }: Abou
     + (shop?.sells && typeof q.answer !== "string" ? ` ${say(lang, "plans.noLimit")} <a href="/pricing">${say(lang, "plans.see")}</a>` : "")
   // For whoever is not signed in. The script of the page changes it for the others.
   const keeping = accounts === "on" ? say(lang, "home.noAccount", { n: terms.anonymousHours }) : accounts === "down" ? say(lang, "home.down") : ""
+  // What it costs. Only what is on sale here is named, the cheapest one for storage.
+  const { commercial } = shop?.prices ?? {}, [plan, ...others] = PLANS.filter((p) => p !== "commercial" && shop?.prices[p]), f = x.free
+  const costs = (p: Plan) => `${euro(shop!.prices[p]!, lang)} ${sayIn(lang, [`per.${p}`])}`, put = (text: string, values: Record<string, string>) => esc(text.replace(/\{(\w+)\}/g, (_, k) => values[k]!))
+  const storage = !shop?.sells ? "" : `<p class="storage">${[...(plan ? [esc(commercial ? f.storagePrivate : f.storage), put(f.gallery, { minis: String(terms.minis), free: sayIn(lang, ["days", { n: terms.freeDays }]), price: others.length ? f.from.replace("{price}", costs(plan)) : costs(plan) })] : []),
+    ...(commercial ? [put(f.sell, { price: costs("commercial") })] : []), esc(f.eu)].join(" ")} <a href="/pricing">${esc(f.prices)}</a></p>`
+  const free = `<section class="for-free" aria-labelledby="for-free-title"><h2 id="for-free-title">${esc(f.title)}</h2><p>${esc(f.says)}</p><p class="keeping">${keeping}</p>${storage}</section>`
   const main = `<header class="top"><p class="wordmark">Gridlings</p><div class="ways-in"><button type="button" class="link install" hidden>${esc(x.install)}</button><button type="button" class="link" id="open-file">${esc(x.file)}</button><nav class="account" aria-label="${say(lang, "home.accountNav")}">`
     + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div>${offers({ lang })}${noScript(lang)}</header>`
     + `<section class="film"><div class="scene3d" role="img" aria-label="${esc(x.film)}"><canvas></canvas><canvas class="solid"></canvas><noscript>${image(b, "starters/axolotl.webp", "")}</noscript></div><div class="steps-text">`
@@ -200,7 +209,7 @@ function startPage(b: Build, lang: Lang, { origin, accounts, terms, shop }: Abou
     + Object.keys(STARTERS).filter((key) => key !== "empty").map((key) => starting(key, "starter", image(b, `starters/${key}.webp`, "", LAZY) + say(lang, `starter.${key}` as "starter.knight"))).join("")
     + starting("empty", "starter blank", `<span class="sheet"></span>${esc(x.empty)}`) + `</div></section><section class="past" id="past" aria-labelledby="past-title" hidden></section>`
     + `<section class="faq" aria-labelledby="faq-title"><h2 id="faq-title">${esc(x.questions)}</h2><div>${x.faq.map((q) => `<section><h3>${esc(q.ask)}</h3><p>${answer(q)}</p></section>`).join("")}</div></section>`
-    + guideCards(lang, x.guides, GUIDES) + `<div class="end"><p class="keeping">${keeping}</p>${foot(lang, languageLinks({ lang }), shop)}</div>`
+    + free + guideCards(lang, x.guides, GUIDES) + `<div class="end">${foot(lang, languageLinks({ lang }), shop)}</div>`
     + `<div class="notice"><p role="status" class="status"></p><button type="button" class="link">${say(lang, "close")}</button></div>`
   return frame(b, lang, head, main, ` class="start${lang === "en" ? " undecided" : ""}"`, ` data-page="start"`)
 }
@@ -218,7 +227,7 @@ function guidePage(b: Build, lang: Lang, guide: Guide, { origin, shop }: About):
     "h" in k ? `<h2>${inline(lang, k.h)}</h2>` : "p" in k ? `<p>${inline(lang, k.p, origin)}</p>` : "code" in k ? `<pre><code>${esc(k.code.replaceAll("{origin}", origin))}</code></pre>`
     : "list" in k ? `<ul class="points">${k.list.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ul>` : "steps" in k ? `<ol class="points">${k.steps.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ol>`
     : `<figure>${image(b, guidePicture(lang, k.picture), k.alt, k === first ? ` fetchpriority="high"` : LAZY)}<figcaption>${esc(k.says)}</figcaption></figure>`
-  const head = publicHead(b, { lang, guide }, origin, g.title, g.description, `og/${guide}.jpg`, g.pictureSays, [], (url, image) =>
+  const head = publicHead(b, { lang, guide }, origin, g.title, g.description, pictureAt(b, `og/${guide}.jpg`), g.pictureSays, [], (url, image) =>
     ({ "@type": "TechArticle", headline: g.heading, description: g.description, inLanguage: lang, url, mainEntityOfPage: url, image, isPartOf: { ...TYPE_AND_NAME, url: origin + addressOf({ lang }) }, publisher: { "@type": "Organization", name: "Gridlings", url: origin + "/" } }))
   const start = `<p><a class="primary" href="${addressOf({ lang })}">${esc(x.startDrawing)}</a></p>`
   const main = offers({ lang, guide }) + `<header class="page-head">${wordmark(lang)}<h1>${esc(g.heading)}</h1></header>`

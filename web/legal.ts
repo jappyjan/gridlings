@@ -47,8 +47,9 @@ export async function openTerms(app: HTMLElement) {
   page(app, x.title, el("div", { className: "text terms-text" },
     p(x.intro), ...parts,
     el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(`${x.title.toLocaleUpperCase(lang)}\n\n${x.intro}\n\n\n${asText(all, lang)}`, "gridlings-terms.txt", "text/plain") }, t("shop.save")))))
-  if (location.hash !== "#withdrawal") return
-  const there = () => document.getElementById("withdrawal")!.scrollIntoView()
+  const wanted = all.find((x) => x.id && location.hash === `#${x.id}`)?.id
+  if (!wanted) return
+  const there = () => document.getElementById(wanted)!.scrollIntoView()
   there()
   // The text moves once its fonts have arrived.
   void document.fonts.ready.then(there)

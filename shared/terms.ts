@@ -17,7 +17,7 @@ export function terms(f: Facts, x: TermsTexts, lang: Lang): Section[] {
     minis: f.terms.minis, free: days(f.terms.freeDays), locked: days(f.terms.lockedDays), noVat: sayIn(lang, ["plan.noVat"]), lifetime: sayIn(lang, ["plan.lifetimeMeans"]),
     withdraw: WITHDRAW_DAYS, remind: days(REMIND_DAYS), retry: RETRY_DAYS.slice(0, -1).join(", "), last: RETRY_DAYS.at(-1)!,
   }
-  const filled = ({ title, body }: { title: string; body: readonly string[] }): Section => ({ title, body: body.map((text) => fill(text, values, lang)) })
+  const filled = ({ title, id, body }: { title: string; id?: string; body: readonly string[] }): Section => ({ title, ...(id && { id }), body: body.map((text) => fill(text, values, lang)) })
   const [first, ...rest] = x.withdrawal.map(filled)
   return [...x.sections.map(filled), { ...first!, id: "withdrawal" }, ...rest]
 }

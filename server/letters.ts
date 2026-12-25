@@ -3,7 +3,7 @@
 // was concluded in, which is that of the page it was ordered on: also years later, whatever its owner reads the site in.
 import { LETTERS, TERMS_TEXTS } from "../shared/lang/shop.ts"
 import type { en } from "../shared/lang/en/letters.ts"
-import { euro, REMIND_DAYS, WITHDRAW_DAYS, type Plan } from "../shared/plans.ts"
+import { euro, isYearly, REMIND_DAYS, WITHDRAW_DAYS, type Plan } from "../shared/plans.ts"
 import { fill, first, isLang, sayIn, type Lang, type Names, type Value } from "../shared/say.ts"
 import { asText, terms } from "../shared/terms.ts"
 import type { Agreement, Paper, Receipt } from "./papers.ts"
@@ -15,6 +15,8 @@ export type Letter = { subject: string; body: string }
 /** Who writes, and from which site */
 export type From = { url: string; operator?: Operator }
 export type Deal = { id: string; provider: Provider; plan: Plan; price: number; credit: number; lang: string | null }
+/** Why the minis of somebody stay although a plan ends: the owner lifted the limits, or lifetime goes on */
+export type Stays = "granted" | "lifetime" | undefined
 type Of = Lang | { lang: string | null } | undefined
 type What = "cancellation" | "withdrawal"
 
@@ -98,14 +100,15 @@ export function agreement(id: string, confirmation: string, lang: Lang = "en"): 
 const files = (d: Deal) => `{{files:${langOf(d)}}}`
 /** agreement() reads this again for the contract as PDF: the blank lines, the facts, which begin with the contract number, and after the last line a heading
  * and the terms. Whoever changes that changes both. What is kept from before must stay readable. */
-export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
+export function confirmed(f: From, d: Deal, p: Paid, email: string, lifetime = false): Letter {
   const lang = langOf(d), names = [say(d, "order.number"), say(d, "order.plan"), say(d, "order.on"), say(d, "order.email")] as const, row = columns([...names])
   const renews = d.plan === "lifetime" ? say(d, "order.once", { lifetime: { say: ["plan.lifetimeMeans"] } })
-    : `${say(d, "order.renews", { price: each(d), date: date(p.until!, lang) })}${d.plan === "year" ? ` ${say(d, "order.year", { days: days(REMIND_DAYS) })}` : ""}`
+    : `${say(d, "order.renews", { price: each(d), date: date(p.until!, lang) })}${isYearly(d.plan) ? ` ${say(d, "order.year", { days: days(REMIND_DAYS) })}` : ""}`
   return letter(f, d, say(d, "order.subject", { id: d.id }),
     say(d, "order.thanks"),
     [row(names[0], d.id), row(names[1], `${sayIn(lang, [`plan.${d.plan}`])}, ${each(d)}`), row(names[2], date(p.at, lang)), row(names[3], email)].join("\n"),
     d.credit > 0 && say(d, "order.credit", { credit: euro(d.credit, lang, true), price: euro(p.amount, lang, true) }),
+    d.plan === "commercial" && say(d, "order.commercial"), lifetime && say(d, "order.waits"),
     renews, sayIn(lang, ["plan.noVat"]), manage(f, d), d.plan !== "lifetime" && stop(f, d), say(d, "order.withdraw", { days: days(WITHDRAW_DAYS), url: `${f.url}/withdraw` }),
     files(d), LINE, say(d, "order.terms"), contractTerms(f.operator, d))
 }
@@ -113,7 +116,7 @@ export function renewed(f: From, d: Deal, p: Paid, ends: boolean) {
   const until = date(p.until!, langOf(d))
   return letter(f, d, say(d, "renewed.subject", { id: d.id }),
     say(d, "renewed.until", { plan: named(d), date: until }), ends ? say(d, "renewed.ends") : say(d, "renewed.next", { price: euro(d.price, langOf(d)), date: until }),
-    !ends && stop(f, d), d.plan === "year" && say(d, "renewed.endNow", { url: `${f.url}/account` }), files(d))
+    !ends && stop(f, d), isYearly(d.plan) && say(d, "renewed.endNow", { url: `${f.url}/account` }), files(d))
 }
 export const reminder = (f: From, d: Deal, until: number) => letter(f, d, say(d, "remind.subject"),
   say(d, "remind.when", { id: d.id, date: date(until, langOf(d)), price: euro(d.price, langOf(d)) }), say(d, "remind.fine"), say(d, "remind.stop", { url: `${f.url}/cancel` }), manage(f, d))
@@ -122,27 +125,27 @@ export const declined = (f: From, d: Deal, again: number) => letter(f, d, say(d,
   say(d, "declined.last"), say(d, "declined.stop", { url: `${f.url}/cancel` }))
 
 /** What becomes of the minis. `fresh`: they start over with their free time. */
-function after(f: From, d: Deal, now: number, fresh: boolean, granted: boolean): string {
-  if (granted) return say(d, "after.granted")
+function after(f: From, d: Deal, now: number, fresh: boolean, stays: Stays): string {
+  if (stays) return say(d, `after.${stays}`)
   const lang = langOf(d), save = say(d, "after.save", { zip: { say: ["gallery.zip"] }, url: `${f.url}/gallery` })
   return `${fresh ? say(d, "after.fresh", { date: date(now + TERMS.free, lang), end: date(now + TERMS.free + TERMS.locked, lang) })
     : say(d, "after.limits", { free: days(TERMS.free / DAY), date: date(now + TERMS.locked, lang) })}\n\n${save}`
 }
-export const cancelled = (f: From, d: Deal, at: number, ends: number, now: boolean, granted: boolean, own = "") => letter(f, d, say(d, "cancelled.subject", { id: d.id }),
+export const cancelled = (f: From, d: Deal, at: number, ends: number, now: boolean, stays: Stays, own = "") => letter(f, d, say(d, "cancelled.subject", { id: d.id }),
   say(d, "cancelled.received", { time: time(at, langOf(d)) }) + own,
   `${ends > at ? say(d, "cancelled.ends", { plan: named(d), time: time(ends, langOf(d)) }) : say(d, "cancelled.now", { plan: named(d) })} ${say(d, "cancelled.card", { provider: PROVIDERS[d.provider] })}`,
-  !granted && sayIn(langOf(d), ["plan.after", { free: days(TERMS.free / DAY), locked: days(TERMS.locked / DAY) }]), now && say(d, "cancelled.sooner", { url: `${f.url}/cancel` }), manage(f, d))
+  !stays ? sayIn(langOf(d), ["plan.after", { free: days(TERMS.free / DAY), locked: days(TERMS.locked / DAY) }]) : stays === "lifetime" && sayIn(langOf(d), ["plan.afterLifetime"]), now && say(d, "cancelled.sooner", { url: `${f.url}/cancel` }), manage(f, d))
 export const cancelledFor = (f: From, d: Deal, at: number, wanted: number, until: number, own = "") => letter(f, d, say(d, "cancelled.subject", { id: d.id }),
   say(d, "later.received", { date: date(wanted, langOf(d)), time: time(at, langOf(d)) }) + own, say(d, "later.why", { date: date(until, langOf(d)), price: each(d) }), say(d, "later.sooner", { url: `${f.url}/cancel` }))
-export const over = (f: From, d: Deal, now: number, why: "cancelled" | "unpaid" | "now", refund: number, granted: boolean, own = "") => letter(f, d, say(d, "over.subject", { id: d.id }),
+export const over = (f: From, d: Deal, now: number, why: "cancelled" | "unpaid" | "now", refund: number, stays: Stays, own = "") => letter(f, d, say(d, "over.subject", { id: d.id }),
   why === "now" && say(d, "cancelled.received", { time: time(now, langOf(d)) }) + own,
   why === "unpaid" ? say(d, "over.unpaid") : `${say(d, why === "now" ? "over.asked" : "over.ended", { plan: named(d) })} ${say(d, "nothingMore")}`,
-  refund > 0 && say(d, "refund", { price: euro(refund, langOf(d), true) }), after(f, d, now, true, granted), say(d, "over.receipts", { url: `${f.url}/account` }))
-export const withdrawn = (f: From, d: Deal, at: number, refund: number, restored: number | null, granted: boolean, own = "") => letter(f, d, say(d, "withdrawn.subject", { id: d.id }),
+  refund > 0 && say(d, "refund", { price: euro(refund, langOf(d), true) }), after(f, d, now, true, stays), say(d, "over.receipts", { url: `${f.url}/account` }))
+export const withdrawn = (f: From, d: Deal, at: number, refund: number, restored: number | null, stays: Stays, own = "") => letter(f, d, say(d, "withdrawn.subject", { id: d.id }),
   say(d, "withdrawn.received", { id: d.id, time: time(at, langOf(d)) }) + own, say(d, "withdrawn.refund", { price: euro(refund, langOf(d), true) }),
-  restored ? say(d, "withdrawn.restored", { date: date(restored, langOf(d)) }) : after(f, d, at, false, granted))
-export const chargedBack = (f: From, d: Deal, now: number, granted: boolean) => letter(f, d, say(d, "ended.subject", { id: d.id }),
-  say(d, "chargeback.what"), after(f, d, now, false, granted), say(d, "chargeback.mistake"))
+  restored ? say(d, "withdrawn.restored", { date: date(restored, langOf(d)) }) : after(f, d, at, false, stays))
+export const chargedBack = (f: From, d: Deal, now: number, stays: Stays) => letter(f, d, say(d, "ended.subject", { id: d.id }),
+  say(d, "chargeback.what"), after(f, d, now, false, stays), say(d, "chargeback.mistake"))
 export const accountDeleted = (f: From, d: Deal, at: number, refund: number) => letter(f, d, say(d, "ended.subject", { id: d.id }),
   say(d, "deleted.what", { time: time(at, langOf(d)), id: d.id }), refund > 0 && say(d, "deleted.refund", { price: euro(refund, langOf(d), true) }))
 export const paidTwice = (f: From, d: Deal, refund: number) => letter(f, d, say(d, "twice.subject"), say(d, "twice.what", { price: euro(refund, langOf(d), true), id: d.id }))

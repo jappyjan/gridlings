@@ -15,6 +15,8 @@ export const money = (cents: number) => euro(cents, spoken())
 export const planName = (plan: Plan) => t(`plan.${plan}`)
 /** a month */
 export const per = (plan: Plan) => t(`per.${plan}`)
+/** €10 a year */
+export const priceOf = (plan: Plan, amount: number) => `${money(amount)} ${per(plan)}`
 export const priced = (plan: Plan, amount: number) => t("plan.priced", { plan: planName(plan), price: money(amount), per: per(plan) })
 /** "Then you can [withdraw] and …": the words in brackets lead somewhere */
 export function linked(text: string, href: string): (Node | string)[] {

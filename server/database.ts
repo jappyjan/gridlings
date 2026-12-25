@@ -109,6 +109,14 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
     CREATE INDEX payments_copy ON payments (copy_at) WHERE copied_at IS NULL AND amount > 0 AND state IN ('paid', 'extra');
     CREATE INDEX refunds_copy ON refunds (copy_at) WHERE copied_at IS NULL AND state = 'done';
   `),
+  // The plan for commercial use. SQLite cannot change what a column allows, so the table is made anew, with every column and index it has by now.
+  (db) => {
+    const all = db.prepare("SELECT type, sql FROM sqlite_master WHERE tbl_name = 'contracts' AND sql IS NOT NULL").all() as { type: string; sql: string }[], table = all.find((x) => x.type === "table")!.sql
+    if (table.includes("'commercial'")) return
+    const made = table.replace("'lifetime')", "'lifetime', 'commercial')").replace(/^CREATE TABLE "?contracts"?/, "CREATE TABLE contracts_new")
+    db.exec(`${made}; INSERT INTO contracts_new SELECT * FROM contracts; DROP TABLE contracts; ALTER TABLE contracts_new RENAME TO contracts;`)
+    for (const x of all) if (x.type === "index") db.exec(x.sql)
+  },
   // The language a contract was concluded in, and so of its mails and receipts. NULL is from before there was a choice: English.
   // It is there already if somebody went back to the version before, as the README says, and returns now.
   (db) => { if (!db.prepare("SELECT 1 FROM pragma_table_info('contracts') WHERE name = 'lang'").get()) db.exec("ALTER TABLE contracts ADD COLUMN lang TEXT") },

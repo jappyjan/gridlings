@@ -4,7 +4,7 @@ import { t } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import type { Site } from "../shared/protocol.ts"
 import { download } from "./file.ts"
-import { afterwards, draft, emailField, fillIn, money, planName, press, priced, values } from "./shop.ts"
+import { afterwards as limits, draft, emailField, fillIn, money, planName, press, priced, priceOf, values } from "./shop.ts"
 import { ask, confirm, days, onDate, serverSays } from "./site.ts"
 
 export const loadPlan = () => ask<PlanInfo>("GET", "/api/plan")
@@ -21,8 +21,10 @@ const file = (status: HTMLElement, href: string, text: string, label: string) =>
   return a
 }
 
+/** Lifetime that goes on once the plan for commercial use has ended */
+const waiting = (i: PlanInfo) => i.ended.some((e) => e.waits)
 /** What the end of the account means for a plan, for the question before it. */
-export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? "" : [t(i.contract.plan === "lifetime" ? "plan.lostLifetime" : "plan.lostCard"),
+export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? "" : [t(i.contract.plan === "lifetime" || waiting(i) ? "plan.lostLifetime" : "plan.lostCard"),
   i.whenDeleted ? t(i.contract.withdrawUntil ? "plan.lostAll" : "plan.lostDays", { price: money(i.whenDeleted) }) : t("plan.lostNothing"), t("plan.lostReceipts")].join(" ")
 
 const history = (status: HTMLElement, c: Contract) => c.payments.length > 0 && el("table", { className: "payments", "aria-label": t("plan.paymentsFor", { id: c.id }) },
@@ -43,7 +45,7 @@ export function planSection(info: PlanInfo, terms: Site["terms"], sold: Prices, 
     return b
   }
   const fact = (k: string, ...v: (Node | string | false)[]) => el("div", {}, el("dt", {}, k), el("dd", {}, ...v))
-  const kids: (Node | false | undefined)[] = [], left = info.granted ? [] : [afterwards(terms)]
+  const kids: (Node | false | undefined)[] = [], after = info.granted ? "" : waiting(info) ? t("plan.afterLifetime") : limits(terms), left = after ? [after] : []
   if (c) {
     const renews = !!c.next, change: HTMLButtonElement = el("button", { type: "button", className: "quiet", "aria-expanded": "false" }, t("plan.change"))
     const address = emailField(c.email), save = el("button", { type: "submit", className: "secondary" }, t("plan.saveEmail"))
@@ -68,18 +70,20 @@ export function planSection(info: PlanInfo, terms: Site["terms"], sold: Prices, 
       edit,
       c.next?.failed && el("p", { className: "urgent" }, t("plan.declined")),
       !!c.wanted && el("p", {}, t("plan.wanted", { date: onDate(c.wanted!) })),
-      !!c.endsAt && el("p", {}, [t("plan.nothingMore", { date: onDate(c.endsAt!) }), ...left, ...(sold.month || sold.year ? [t("plan.buyAgain")] : []), ...(info.lifetime ? [t("plan.lifetimeAnytime")] : [])].join(" ")),
+      !!c.endsAt && el("p", {}, [t("plan.nothingMore", { date: onDate(c.endsAt!) }), ...left, ...(sold.month || sold.year || sold.commercial ? [t("plan.buyAgain")] : []), ...(info.lifetime ? [t("plan.lifetimeAnytime")] : [])].join(" ")),
       c.plan === "lifetime" && el("p", {}, t("plan.lifetimeStays")),
+      c.plan === "commercial" && el("p", {}, t("plan.maySell"), " ", el("a", { href: "/terms#commercial" }, t("plan.moreCommercial"))),
       el("div", { className: "acts" },
         renews && button(t("plan.cancel"), t("plan.cancelAsk"), t("plan.cancel"), [c.next!.due ? t("plan.cancelNow") : t("plan.cancelOn", { date: onDate(c.next!.at) }), t("plan.cancelCard"), ...left], "/api/plan/cancel", (a: { endsAt: number }) => a.endsAt > Date.now() ? t("plan.cancelled", { date: onDate(a.endsAt) }) : t("plan.cancelledNow")),
         c.endNow !== undefined && c.endNow > 0 && button(t("plan.end", { price: money(c.endNow) }), t("plan.endAsk"), t("plan.endYes"), [t("plan.endWhy", { price: money(c.endNow) }), ...left], "/api/plan/end-now", (a: { refund: number }) => t("plan.ended", { price: money(a.refund) })),
         !!c.withdrawUntil && button(t("plan.withdraw"), t("plan.withdrawAsk"), t("back.button"), [t("plan.withdrawWhy", { date: onDate(c.withdrawUntil) }), ...(info.restores ? [t("plan.withdrawRestores", { date: onDate(info.restores) })]
-          : info.granted ? [] : [t("plan.withdrawLimits", { locked: days(terms.lockedDays) })])], "/api/plan/withdraw", (a: { refund: number }) => t("plan.withdrawn", { price: money(a.refund) }), { contract: c.id }),
+          : info.granted ? [] : waiting(info) ? [after] : [t("plan.withdrawLimits", { locked: days(terms.lockedDays) })])], "/api/plan/withdraw", (a: { refund: number }) => t("plan.withdrawn", { price: money(a.refund) }), { contract: c.id }),
         renews && el("a", { className: "secondary", href: "/checkout?card" }, t("card.title")),
-        c.plan !== "lifetime" && info.lifetime && el("a", { className: "secondary", href: "/checkout?plan=lifetime" }, t("plan.buyLifetime", { price: money(info.lifetime.amount) }))),
+        c.plan !== "lifetime" && info.lifetime && el("a", { className: "secondary", href: "/checkout?plan=lifetime" }, t("plan.buyLifetime", { price: money(info.lifetime.amount) })),
+        info.commercial && el("a", { className: "secondary", href: "/checkout?plan=commercial" }, t("plan.addCommercial", { price: info.commercial.credit ? money(info.commercial.amount) : priceOf("commercial", info.commercial.amount) }))),
       el("h3", {}, t("plan.payments")), history(status, c) || el("p", {}, t("plan.noPayments")),
       el("p", {}, file(status, `/api/plan/contract/${c.id}`, t("plan.contract"), `${t("plan.contractOf", { id: c.id })}, ${t("plan.contractWith")}`), `, ${t("plan.contractWith")}.`))
   }
-  if (ended.length) kids.push(el("h3", {}, t("plan.earlier")), ...ended.flatMap((e) => [el("p", {}, `${priced(e.plan, e.price)}, ${e.id}. `, file(status, `/api/plan/contract/${e.id}`, t("plan.contract"), t("plan.contractOf", { id: e.id }))), history(status, e) as HTMLElement]))
+  if (ended.length) kids.push(el("h3", {}, t(waiting(info) ? "plan.others" : "plan.earlier")), ...ended.flatMap((e) => [el("p", {}, `${priced(e.plan, e.price)}, ${e.id}. ${e.waits ? `${t("plan.waits")} ` : ""}`, file(status, `/api/plan/contract/${e.id}`, t("plan.contract"), t("plan.contractOf", { id: e.id }))), history(status, e) as HTMLElement]))
   return el("section", { className: "plan", "aria-labelledby": "plan" }, el("h2", { id: "plan" }, t("plan.yours")), ...kids.filter((k): k is Node => !!k))
 }

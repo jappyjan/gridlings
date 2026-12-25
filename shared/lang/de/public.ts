@@ -2,9 +2,9 @@ import type { PublicTexts } from "../public.ts"
 
 export const de: PublicTexts = {
   title: "Gridlings: Pixel-Art als mehrfarbiger 3D-Druck (3MF)",
-  description: "Zeichne Pixel-Art im Browser und lade sie als mehrfarbige 3MF-Datei für Bambu Studio und OrcaSlicer. Druckt ohne Stützen. Allein, mit Freunden oder einem KI-Agenten.",
+  description: "Zeichne Pixel-Art im Browser, kostenlos und ohne Konto, und lade sie als mehrfarbige 3MF-Datei für Bambu Studio und OrcaSlicer. Druckt ohne Stützen.",
   heading: ["In Pixeln zeichnen.", "In Farbe drucken."],
-  lead: "Gridlings macht aus Pixel-Art kleine Figuren für deinen 3D-Drucker. Scrolle und sieh zu, wie dieser Axolotl entsteht.",
+  lead: "Gridlings macht aus Pixel-Art kleine Figuren für deinen 3D-Drucker. Das ist kostenlos und geht ohne Anmeldung. Scrolle und sieh zu, wie dieser Axolotl entsteht.",
   change: "Diesen Axolotl ändern",
   film: "Der Axolotl auf dem Weg von der Zeichnung zur fertigen Figur",
   heights: {
@@ -36,6 +36,9 @@ export const de: PublicTexts = {
   file: "Datei öffnen",
   install: "App installieren",
   shelf: "Oder beginne mit einer davon",
+  free: { title: "Kostenlos zeichnen, kostenlos drucken", says: "Zeichnen, Teilen und die Dateien für deinen Drucker kosten nichts. Auch das Speichern eines Minis als Datei ist kostenlos: Das ist ein normales Bild, in dem das ganze Mini steckt.",
+    storage: "Nur Speicherplatz kostet Geld, und nur, wenn du mehr davon möchtest.", storagePrivate: "Für private Nutzung kostet nur Speicherplatz Geld, und nur, wenn du mehr davon möchtest.", gallery: "In die kostenlose Galerie passen {minis} Minis für jeweils {free}. Mehr Minis für längere Zeit kosten {price}.", from: "ab {price}",
+    sell: "Wenn du verkaufen möchtest, was du machst, gibt es einen Plan für {price}.", eu: "Bezahlte Pläne gibt es vorerst nur in der EU.", prices: "Preise ansehen" },
   questions: "Häufige Fragen",
   faq: [
     { ask: "Brauche ich Stützen?", answer: "Nein. Die Hälften, die Clips und der Sockel liegen flach auf dem Druckbett und sind dafür gemacht, ohne Stützen gedruckt zu werden." },

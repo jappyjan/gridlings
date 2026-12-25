@@ -50,6 +50,8 @@ export type PublicTexts = {
   file: string
   install: string
   shelf: string
+  /** What costs nothing, and what does. {price} comes with “a month” or the like, and with `from` where there are several. `storagePrivate`: where there is a plan for commercial use, too */
+  free: { title: string; says: string; storage: string; storagePrivate: string; gallery: string; from: string; sell: string; eu: string; prices: string }
   questions: string
   faq: readonly Question[]
   guides: string

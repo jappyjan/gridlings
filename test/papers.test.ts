@@ -77,7 +77,7 @@ test("a mail that is written while another one goes out is not taken for it", as
 })
 
 test("the contract is taken from the mail without losing or changing a part, whatever its wording is", () => {
-  for (const lang of LANGS) for (const plan of ["month", "year", "lifetime"] as const) {
+  for (const lang of LANGS) for (const plan of ["month", "year", "lifetime", "commercial"] as const) {
     const c = letters.agreement(deal.id, letters.withFiles(letters.confirmed(seller, { ...deal, plan, lang, credit: 834 }, { ...paid, from: at, until: at + 30 * DAY }, MAIL).body, "", [], []), lang)
     assert.deepEqual(c.rows.map(([k]) => k), (["order.number", "order.plan", "order.on", "order.email"] as const).map((k) => LETTERS[lang][k].replace(/\s?:$/, ""))); assert.deepEqual(c.rows[0]![1], deal.id); assert.deepEqual(c.seller, `${seller.operator.name}\n${seller.operator.address}\n${seller.operator.contact}`.split("\n"))
     assert.deepEqual(c.sections, terms({ operator: seller.operator, terms: siteTerms() }, TERMS_TEXTS[lang], lang).map(({ title, body }) => ({ title, body }))); assert.ok(c.notes.every((t) => t !== LETTERS[lang]["order.thanks"] && !/\{\{/.test(t)) && c.notes.length >= 4)
@@ -99,7 +99,7 @@ test("while the server is too busy for PDFs the mail waits a little, but not for
 
 test("every word that was agreed is in the contract, for each plan", async () => {
   const flat = (t: string) => t.replace(/\s+/g, "").toLowerCase().replaceAll("ß", "ss") /* lines also break after a hyphen */, f = { url: "https://g.example", operator: { name: "Test Operator", address: "Street 1\nTown", contact: "x@example.org" } }, now = Date.UTC(2026, 11, 25)
-  for (const lang of LANGS) for (const plan of ["month", "year", "lifetime"] as const) {
+  for (const lang of LANGS) for (const plan of ["month", "year", "lifetime", "commercial"] as const) {
     const { body } = letters.confirmed(f, { lang, id: "GL-ABCDE-FGHJK", provider: "sumup", plan, price: 2500, credit: plan === "lifetime" ? 834 : 0 }, { receipt: "R", at: now, amount: 1666, tx: "t", from: now, until: now + 30 * DAY }, MAIL)
     // Without the two lines at the end of each page
     const all = flat(pdfText(await asPdf(letters.agreement("GL-ABCDE-FGHJK", body, lang))).map((p) => p.split("\n").slice(0, -2).join(" ")).join(" "))

@@ -3,14 +3,23 @@ import type { TermsTexts } from "../en/terms.ts"
 // Drafts, for the owner of the site to have checked. The withdrawal notice follows the model of the EU (Directive 2011/83, Annex I).
 export const fr: TermsTexts = {
   title: "Conditions des formules payantes",
-  intro: "Ces conditions s’appliquent si vous achetez une formule. Dessiner, partager et exporter sont gratuits et ne nécessitent aucun contrat.",
+  intro: "Ces conditions s’appliquent si vous achetez une formule. Pour un usage privé, dessiner, partager et exporter sont gratuits et ne nécessitent aucun contrat.",
   noSeller: "Les coordonnées figurent sur /imprint.",
   sections: [
     { title: "Qui vend", body: ["{seller}"] },
     { title: "Ce que vous achetez", body: [
-      "Avec une formule payante, vous pouvez garder autant de minis que vous le souhaitez dans votre galerie et les modifier aussi longtemps que la formule est active. Sans formule, vous pouvez garder {minis} minis, modifier chacune pendant {free}, puis la regarder et l’exporter pendant encore {locked} ; elle est ensuite supprimée. C’est la seule différence : dessiner, partager, obtenir des fichiers 3D et enregistrer les minis dans des fichiers est gratuit pour tout le monde. Il vous faut un compte ici, un navigateur et une connexion internet.",
+      "Avec une formule payante, vous pouvez garder autant de minis que vous le souhaitez dans votre galerie et les modifier aussi longtemps que la formule est active. Sans formule, vous pouvez garder {minis} minis, modifier chacune pendant {free}, puis la regarder et l’exporter pendant encore {locked} ; elle est ensuite supprimée. Dessiner, partager, obtenir des fichiers 3D et enregistrer les minis dans des fichiers est gratuit pour tout le monde. Ce que vous pouvez faire de vos créations est indiqué sous « Usage commercial ». Il vous faut un compte ici, un navigateur et une connexion internet.",
     ] },
-    { title: "Qui peut acheter", body: ["Les formules payantes s’adressent aux particuliers de 18 ans ou plus qui résident dans un État membre de l’Union européenne."] },
+    { title: "Usage commercial", id: "commercial", body: [
+      "Sans formule, ainsi qu’avec l’abonnement mensuel, l’abonnement annuel et la formule à vie, Gridlings est réservé à un usage privé : pour vous-même, pour faire un cadeau, ou pour une école, une association ou un makerspace. Donner vos modèles gratuitement sur des sites comme Printables est aussi un usage privé, même si vous recevez des points pour cela.",
+      "L’abonnement annuel pour usage commercial vous permet en plus de gagner de l’argent avec ce que vous créez ici : vendre des impressions et des fichiers, imprimer pour des clients et les utiliser dans votre entreprise. Il vaut pour vous, ou pour une seule entreprise.",
+      "Ce que vous avez fabriqué pour la vente pendant sa durée, vous pouvez encore le vendre une fois qu’il a pris fin. Pour en fabriquer davantage pour la vente, il vous le faut de nouveau.",
+      "Il ne vous donne aucun droit appartenant à d’autres, par exemple sur le dessin d’une autre personne ou sur des personnages et des marques connus.",
+    ] },
+    { title: "Qui peut acheter", body: [
+      "Les formules payantes s’adressent aux particuliers de 18 ans ou plus qui résident dans un État membre de l’Union européenne. L’abonnement pour usage commercial s’adresse aussi aux entreprises qui y sont établies.",
+      "Ces conditions sont les mêmes pour toutes les personnes qui achètent, y compris le droit de rétractation et tout le reste.",
+    ] },
     { title: "Conclusion du contrat", body: [
       "Vous choisissez une formule et saisissez votre pays et votre adresse e-mail. Un récapitulatif affiche encore une fois toutes les données avant la commande, et vous pouvez les y corriger. En cliquant sur « Commander avec obligation de paiement », vous faites une offre ferme. Le contrat est conclu lorsque votre paiement est arrivé et que votre formule commence, en général en quelques secondes. Nous le confirmons par e-mail, avec les présentes conditions et le détail de votre commande. Vous pouvez aussi les télécharger sur la page de votre compte. Le contrat est conclu en français.",
     ] },
@@ -19,7 +28,7 @@ export const fr: TermsTexts = {
       "Le prix de votre abonnement reste celui convenu aussi longtemps qu’il est en cours.",
     ] },
     { title: "Renouvellement", body: [
-      "Un abonnement dure un mois ou un an, selon votre choix, et se renouvelle pour la même durée jusqu’à sa résiliation. Le prix est débité le jour du renouvellement.",
+      "Un abonnement dure un mois ou un an, selon la formule choisie, et se renouvelle pour la même durée jusqu’à sa résiliation. Le prix est débité le jour du renouvellement.",
       "Avant le renouvellement d’une année, nous vous le rappelons par e-mail {remind} à l’avance. Après chaque débit, nous envoyons un reçu.",
       "Si un débit échoue, nous vous en informons par e-mail et réessayons {retry} et {last} jours après l’échéance. Votre formule continue pendant ce temps. Si le dernier essai échoue aussi, l’abonnement prend fin. Vous ne devez rien pour cette période, et il n’y a pas de frais.",
     ] },
@@ -30,7 +39,10 @@ export const fr: TermsTexts = {
     ] },
     { title: "Formule à vie", body: [
       "{lifetime} Vous payez une seule fois, et rien ne se renouvelle.",
-      "Si vous avez un abonnement et achetez la formule à vie, le prix des jours restants de la période payée est déduit, et l’abonnement prend fin. Si vous vous rétractez de cet achat, nous vous remboursons ce que vous avez payé pour lui, et votre abonnement reprend pour les jours qui restaient. Il ne se renouvelle pas.",
+    ] },
+    { title: "Passer à une autre formule", body: [
+      "Si vous avez un abonnement mensuel ou annuel et achetez la formule à vie ou l’abonnement pour usage commercial, le prix des jours restants de la période payée est déduit du premier paiement, et l’abonnement en cours prend fin. Si vous vous rétractez de cet achat, nous vous remboursons ce que vous avez payé pour lui, et votre abonnement reprend pour les jours qui restaient. Il ne se renouvelle pas.",
+      "Si vous avez la formule à vie, vous pouvez ajouter l’abonnement pour usage commercial une fois passés les {withdraw} jours pour vous rétracter de la formule à vie. Celle-ci est alors en attente, et reprend d’elle-même quand cet abonnement prend fin, quelle qu’en soit la raison.",
     ] },
     { title: "Après la fin de votre formule", body: [
       "Lorsqu’un abonnement prend fin, toutes vos minis restent modifiables pendant encore {free}. Elles passent alors en lecture seule pendant {locked}, puis sont supprimées. Vous pouvez à tout moment les enregistrer toutes dans des fichiers.",

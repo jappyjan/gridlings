@@ -51,7 +51,7 @@ test("there are sixteen public pages, each complete without a script and in its 
       for (const what of [/\/home-.*js$/, /\/app-.*js$/, /archivo-latin.*woff2$/, /archivo-wide.*woff2$/, /pixelify.*woff2$/]) assert.equal(early.filter((f) => what.test(f)).length, 1, `${path} asks early for ${what}`)
     }
     const said = plain(html.replace(/<script[^]*?<\/script>|<[^>]+>/g, " ")), words = at.guide ? [x.guide[at.guide].heading, ...x.guide[at.guide].blocks.flatMap((b) => ("h" in b ? [b.h] : []))]
-      : [x.lead, x.shelf, x.questions, x.lying.says, ...x.faq.map((q) => q.ask)]
+      : [x.lead, x.shelf, x.questions, x.free.title, x.free.says, x.lying.says, ...x.faq.map((q) => q.ask)]
     for (const w of words.filter((w) => !/[{*`[]/.test(w))) assert.ok(said.includes(w), `${path} says "${w}"`)
     // Nothing that should have been filled in, and no picture that is not there
     assert.doesNotMatch(said, /\{[=\w.]+\}|undefined|NaN|\]\(/, path)
@@ -85,8 +85,10 @@ test("there are sixteen public pages, each complete without a script and in its 
     assert.deepEqual([m.get("og:title"), m.get("og:description"), m.get("og:url"), m.get("twitter:card"), m.get("twitter:title")], [title, description, url, "summary_large_image", title])
     assert.equal(m.get("og:locale")!.slice(0, 2), at.lang)
     const image = await raw(m.get("og:image")!.slice(s.url.length))
-    assert.equal(image.headers["content-type"], "image/jpeg")
-    assert.deepEqual(jpegSize(image.body), [1200, 630])
+    // The English start page has a picture with words in it.
+    const drawn = at.lang === "en" && !at.guide
+    assert.equal(image.headers["content-type"], drawn ? "image/png" : "image/jpeg")
+    assert.deepEqual(drawn ? [image.body.readUInt32BE(16), image.body.readUInt32BE(20)] : jpegSize(image.body), [1200, 630])
     const data = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]!)
     assert.equal(data["@type"], at.guide ? "TechArticle" : "WebApplication")
     assert.equal(data.inLanguage, at.lang)

@@ -2,9 +2,9 @@ import type { PublicTexts } from "../public.ts"
 
 export const fr: PublicTexts = {
   title: "Gridlings : du pixel art à l’impression 3D multicolore (3MF)",
-  description: "Dessine en pixel art dans ton navigateur et obtiens une figurine multicolore en 3MF pour Bambu Studio et OrcaSlicer. Sans supports. Seul, à plusieurs ou avec une IA.",
+  description: "Dessine en pixel art dans ton navigateur, gratuitement et sans compte. Obtiens une figurine multicolore en 3MF pour Bambu Studio et OrcaSlicer. Sans supports.",
   heading: ["Dessine en pixels.", "Imprime en couleurs."],
-  lead: "Gridlings transforme le pixel art en petites figurines pour ton imprimante 3D. Fais défiler la page pour voir comment naît cet axolotl.",
+  lead: "Gridlings transforme le pixel art en petites figurines pour ton imprimante 3D. C’est gratuit et sans inscription. Fais défiler la page pour voir comment naît cet axolotl.",
   change: "Modifier cet axolotl",
   film: "L’axolotl, du dessin à la figurine terminée",
   heights: {
@@ -36,6 +36,9 @@ export const fr: PublicTexts = {
   file: "Ouvrir un fichier",
   install: "Installer l’appli",
   shelf: "Ou pars de l’un de ces modèles",
+  free: { title: "Dessiner et imprimer, c’est gratuit", says: "Dessiner, partager et obtenir les fichiers pour ton imprimante ne coûte rien. Enregistrer une mini dans un fichier non plus : c’est une image normale qui contient toute la mini.",
+    storage: "Seul l’espace de stockage est payant, et seulement si tu en veux plus.", storagePrivate: "Pour un usage privé, seul l’espace de stockage est payant, et seulement si tu en veux plus.", gallery: "La galerie gratuite peut contenir {minis} minis, chacune pendant {free}. Garder plus de minis, et plus longtemps, coûte {price}.", from: "à partir de {price}",
+    sell: "Si tu veux vendre ce que tu crées, il existe une formule à {price}.", eu: "Pour l’instant, les formules payantes ne sont proposées que dans l’UE.", prices: "Voir les prix" },
   questions: "Questions fréquentes",
   faq: [
     { ask: "Faut-il des supports ?", answer: "Non. Les moitiés, les clips et le socle sont posés à plat sur le plateau et sont conçus pour s’imprimer sans supports." },

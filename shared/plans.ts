@@ -2,7 +2,8 @@
 // Money is always in cents.
 import type { Lang } from "./say.ts"
 
-export const PLANS = ["month", "year", "lifetime"] as const
+/** commercial: a yearly subscription that also allows making money with what people make here. The others are for private use. */
+export const PLANS = ["month", "year", "lifetime", "commercial"] as const
 export type Plan = (typeof PLANS)[number]
 export type Prices = Partial<Record<Plan, number>>
 export const isPlan = (v: unknown): v is Plan => PLANS.includes(v as Plan)
@@ -15,6 +16,8 @@ export function euro(cents: number, lang: Lang, exact = false) {
   const n = cents % 100 || exact ? (cents / 100).toFixed(2) : String(cents / 100)
   return lang === "en" ? `€${n}` : `${n.replace(".", ",")}\u00a0€`
 }
+/** Runs for a year at a time */
+export const isYearly = (plan: Plan) => plan === "year" || plan === "commercial"
 
 const DAY = 86_400_000
 /** So many days after buying, everything is refunded without a question. */
@@ -64,13 +67,17 @@ export type Contract = {
   /** Cancelled for a later day: until then it renews. */
   wanted?: number
   withdrawUntil?: number
+  /** Lifetime that somebody has besides the plan for commercial use: it goes on once that has ended. */
+  waits?: true
   /** What ending a renewed year right now gives back */
   endNow?: number
   payments: Payment[]
 }
-/** GET /api/plan. `ended`: for their receipts. `lifetime`: what it costs this person now, if it is on sale for them.
- * `whenDeleted`: what goes back if the account is deleted now. `restores`: until when the subscription from before lifetime goes on after a withdrawal. */
-export type PlanInfo = { granted: boolean; contract?: Contract; ended: Contract[]; lifetime?: { amount: number; credit: number }; whenDeleted: number; restores?: number }
+/** What a plan costs somebody now, and what was taken off for the days left in their subscription */
+export type Offer = { amount: number; credit: number }
+/** GET /api/plan. `ended`: for their receipts. `lifetime`, `commercial`: only if this person can buy it now, maybe in place of what they have.
+ * `whenDeleted`: what goes back if the account is deleted now. `restores`: until when the subscription from before goes on after a withdrawal. */
+export type PlanInfo = { granted: boolean; contract?: Contract; ended: Contract[]; lifetime?: Offer; commercial?: Offer; whenDeleted: number; restores?: number }
 /** What a page has to do next for an order. */
 export type Order = {
   id: string; plan: Plan; amount: number; email: string

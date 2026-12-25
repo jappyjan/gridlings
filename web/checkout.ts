@@ -1,10 +1,10 @@
 // Buying a plan, or saving another card. The only page that loads the form of the payment provider: it comes from
 // their server, into its own box, and card details never reach ours. What was paid is only ever told by our server.
-import { EU, isPlan, REMIND_DAYS, WITHDRAW_DAYS, type Order, type Plan, type PlanInfo } from "../shared/plans.ts"
+import { EU, isPlan, isYearly, REMIND_DAYS, WITHDRAW_DAYS, type Order, type Plan, type PlanInfo } from "../shared/plans.ts"
 import { spoken, t } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import { notIn } from "./gallery.ts"
-import { allRight, closed, draft, emailField, field, money, per, planName, press } from "./shop.ts"
+import { allRight, closed, draft, emailField, field, money, planName, press, priceOf } from "./shop.ts"
 import { ask, cameBack, days, onDate, page, sayNow, site } from "./site.ts"
 
 type Widget = { mount(o: Record<string, unknown>): { unmount?(): void } }
@@ -48,26 +48,31 @@ const typed = { country: "", email: "", ...draft.take<{ country: string; email: 
 
 function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, status: HTMLElement) {
   const title = t("order.title"), other = el("p", {}, el("a", { href: "/pricing" }, t("order.other")))
-  const no = info.granted ? t("shop.unlimited") : info.contract?.plan === "lifetime" ? t("shopNo.lifetime")
-    : info.contract?.endsAt && plan !== "lifetime" ? t("order.cancelled", { date: onDate(info.contract.endsAt) }) + (info.lifetime ? ` ${t("plan.lifetimeAnytime")}` : "")
-    : info.contract && plan !== "lifetime" ? t("shopNo.subscription") : plan === "lifetime" && !info.lifetime ? t("order.notNow") : ""
+  // The two that somebody can also buy in place of a subscription, or besides lifetime
+  const has = info.contract, business = plan === "commercial", offer = plan === "lifetime" || business ? info[plan] : undefined
+  const no = has?.plan === "commercial" ? (business ? t("shopNo.same") : has.endsAt ? t("order.commercialEnds", { date: onDate(has.endsAt) }) : t("shopNo.commercial"))
+    : business ? (offer ? "" : has?.plan === "lifetime" && has.withdrawUntil ? t("shopNo.withdrawFirst", { date: onDate(has.withdrawUntil + 86_400_000) }) : t("order.notNow"))
+    : info.granted ? t("shop.unlimited") : has?.plan === "lifetime" ? t("shopNo.lifetime")
+    : has?.endsAt && plan !== "lifetime" ? t("order.cancelled", { date: onDate(has.endsAt) }) + (info.lifetime ? ` ${t("plan.lifetimeAnytime")}` : "")
+    : has && plan !== "lifetime" ? t("shopNo.subscription") : plan === "lifetime" && !offer ? t("order.notNow") : ""
   if (no) return page(app, title, status, el("p", {}, no), el("a", { className: "primary", href: "/account" }, t("link.account")))
-  const { amount, credit } = plan === "lifetime" ? info.lifetime! : { amount: price, credit: 0 }
+  const { amount, credit } = offer ?? { amount: price, credit: 0 }
 
   const names = new Intl.DisplayNames([spoken()], { type: "region" }), countries = EU.map((c) => [c, names.of(c)!] as const).sort((a, b) => a[1].localeCompare(b[1], spoken()))
   const select = el("select", { name: "country", autocomplete: "country", required: true }, el("option", { value: "" }, t("order.choose")), ...countries.map(([value, text]) => el("option", { value }, text)), el("option", { value: "other" }, t("order.unlisted")))
   select.value = typed.country
-  const country = field(t("order.country"), select, () => (select.value ? "" : t("wrong.country")))
-  const email = emailField(typed.email || info.contract?.email, t("order.emailHint"))
+  const country = field(t(business ? "order.countryBusiness" : "order.country"), select, () => (select.value ? "" : t("wrong.country")))
+  const email = emailField(typed.email || has?.email, t("order.emailHint"))
   const mail = el("dd", {}), abroad = el("p", { className: "heed", role: "status" }), button = el("button", { type: "submit", className: "primary order" }, t("order.button"))
-  const rows: [string, string | HTMLElement][] = [[t("shop.plan"), planName(plan)], [t("order.get"), t("order.many")], [t("order.billing"), t(plan === "lifetime" ? "order.billOnce" : plan === "year" ? "order.billYear" : "order.billMonth")]]
-  const rules = plan === "lifetime" ? [t("plan.lifetimeMeans"), ...(info.contract ? [t("order.replaces")] : [])]
-    : [plan === "year" ? t("order.renewsYear", { days: days(REMIND_DAYS) }) : t("order.renewsMonth"), t("order.cancelAny"), t("order.cardSaved")]
+  const rows: [string, string | HTMLElement][] = [[t("shop.plan"), planName(plan)], [t("order.get"), `${business ? `${t("plan.maySell")} ` : ""}${t("order.many")}`], [t("order.billing"), t(plan === "lifetime" ? "order.billOnce" : isYearly(plan) ? "order.billYear" : "order.billMonth")]]
+  const ends = !has ? [] : [t(has.plan === "lifetime" ? "order.waits" : "order.replaces")]
+  const rules = plan === "lifetime" ? [t("plan.lifetimeMeans"), ...ends]
+    : [...ends, credit ? t("order.renewsFor", { price: money(price), days: days(REMIND_DAYS) }) : isYearly(plan) ? t("order.renewsYear", { days: days(REMIND_DAYS) }) : t("order.renewsMonth"), t("order.cancelAny"), t("order.cardSaved")]
   const sum = el("section", { className: "sum", "aria-labelledby": "sum" }, el("h2", { id: "sum" }, t("order.sum")),
-    el("p", { className: "total" }, `${money(amount)} ${per(plan)}`),
+    el("p", { className: "total" }, credit && business ? t("order.nowThen", { price: money(amount), later: priceOf(plan, price) }) : priceOf(plan, amount)),
     el("dl", { className: "facts" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))), ...(credit ? [el("div", {}, el("dt", {}, t("order.off")), el("dd", {}, t("order.offOf", { credit: money(credit), price: money(price) })))] : []), el("div", {}, el("dt", {}, t("shop.email")), mail)),
     el("ul", {}, ...rules.map((r) => el("li", {}, r)), el("li", {}, t("order.withdraw", { days: days(WITHDRAW_DAYS) })), el("li", {}, t("order.total", { noVat: t("plan.noVat") }))),
-    el("p", {}, link("/terms", t("link.terms")), " · ", link("/terms#withdrawal", t("order.notice"))), button)
+    el("p", {}, link("/terms", t("link.terms")), " · ", business && link("/terms#commercial", t("order.meaning")), business && " · ", link("/terms#withdrawal", t("order.notice"))), button)
   const show = () => {
     const out = select.value === "other"
     abroad.textContent = out ? t("order.abroad") : ""
@@ -106,7 +111,7 @@ function follow(app: HTMLElement, first: Order, focus = false) {
   const failed = (title: string, text: string) => [title, el("p", {}, text), el("button", { type: "button", className: "primary", onclick: () => void again() }, t("shop.again"))] as const
   run(app, first, focus, () => ask<Order>("POST", `/api/orders/${first.id}/check`), (o) => {
     switch (o.state) {
-      case "active": return [t("paid.title"), el("p", {}, o.email ? t("paid.textTo", { email: o.email }) : t("paid.text")),
+      case "active": return [t("paid.title"), el("p", {}, o.email ? t("paid.textTo", { email: o.email }) : t("paid.text")), ...(o.plan === "commercial" ? [el("p", {}, t("paid.maySell"))] : []),
         el("dl", { className: "facts" }, ...[[t("shop.number"), o.id], [t("shop.plan"), planName(o.plan)], [t("paid.amount"), money(o.amount)]].map(([k, v]) => el("div", {}, el("dt", {}, k!), el("dd", {}, v!)))),
         el("div", { className: "tools-row" }, el("a", { className: "primary", href: "/gallery" }, t("link.gallery")), el("a", { className: "secondary", href: "/account" }, t("link.account")))]
       case "unsaved": return failed(t("unsaved.title"), t("unsaved.text"))

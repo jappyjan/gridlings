@@ -520,6 +520,9 @@ a.secondary { color: inherit; }
 .starter { display: grid; align-content: start; justify-items: center; padding: 8px 8px 20px; border: 0; border-radius: 6px; background: none; color: inherit; font-size: 20px; font-weight: 750; }
 .starter img, .sheet { width: 100%; max-width: 300px; height: auto; aspect-ratio: 1; }
 .sheet { background: linear-gradient(rgb(22 32 28 / .16) 1px, transparent 1px) 0 0 / 12.5% 12.5%, linear-gradient(90deg, rgb(22 32 28 / .16) 1px, transparent 1px) 0 0 / 12.5% 12.5%, var(--paper); border-radius: 4px; scale: .7; }
+.for-free { display: grid; gap: 14px; padding: clamp(32px, 5vw, 72px) var(--pad) 32px; font-size: 19px; }
+.for-free p { max-width: 62ch; }
+.for-free a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .start .past { padding: 32px var(--pad); scroll-margin-top: 16px; }
 .start .past ul { margin-top: 16px; }
 .start .past a { color: inherit; }

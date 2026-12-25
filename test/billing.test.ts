@@ -29,12 +29,12 @@ test("months end where they should, and days left are rounded in favour of the b
 
 test("settings: what is missing is named without secrets, and nothing is on sale", () => {
   const all = { PAYMENTS: "1", SUBSCRIPTIONS: "1", SUMUP_API_KEY: "sup_sk_abc", SUMUP_MERCHANT_CODE: "M1", SMTP_URL: "smtp://u:hunter2@mail", MAIL_FROM: "a@example.org" }
-  assert.deepEqual(shopSettings(all, true).prices, { month: 100, year: 1000, lifetime: 2500 })
+  assert.deepEqual(shopSettings(all, true).prices, { month: 100, year: 1000, lifetime: 2500, commercial: 2000 })
   assert.deepEqual(shopSettings({}, true), { prices: {}, missing: [] })
   for (const k of ["SUMUP_API_KEY", "SUMUP_MERCHANT_CODE", "SMTP_URL", "MAIL_FROM"]) { const s = shopSettings({ ...all, [k]: " " }, true); assert.deepEqual([s.prices, s.missing], [{}, [k]]) }
   assert.deepEqual(shopSettings(all, false).missing, ["the settings for accounts"])
   assert.deepEqual(shopSettings({ ...all, SUBSCRIPTIONS: "" }, true).prices, { lifetime: 2500 })
-  assert.deepEqual(shopSettings({ ...all, PRICE_LIFETIME: "", PRICE_YEAR: "12,50" }, true).prices, { month: 100, year: 1250 })
+  assert.deepEqual(shopSettings({ ...all, PRICE_LIFETIME: "", PRICE_YEAR: "12,50" }, true).prices, { month: 100, year: 1250, commercial: 2500 })
   for (const PRICE_YEAR of ["free", "-1", "0", "1.234"]) assert.match(shopSettings({ ...all, PRICE_YEAR }, true).missing.join(), /PRICE_YEAR/)
   const text = shopSettings({ ...all, SMTP_URL: "http://u:hunter2@mail", PAYMENTS: "yes", PRICE_MONTH: "x" }, true).missing.join()
   assert.doesNotMatch(text, /hunter2|sup_sk/); assert.match(text, /PAYMENTS \(it must be 1 or 0\)/, "whoever wrote yes hears why nothing is on sale")
