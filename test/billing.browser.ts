@@ -90,7 +90,7 @@ try {
 
   await anna.goto(`${site}/account`); const plan = anna.locator(".plan")
   await until("the plan", async () => /Monthly subscription, €1 a month[\s\S]*Next charge\s*€1 on/.test(await plan.innerText())); await shot(anna, "5-account")
-  const [receipt] = await Promise.all([anna.waitForEvent("download"), plan.getByRole("link", { name: /Download the receipt/ }).click()]); assert.match(pdfText(await readFile((await receipt.path())!)).join(), /Receipt[\s\S]*€1\.00/); assert.match(receipt.suggestedFilename(), /^gridlings-receipt-GL-.*\.pdf$/)
+  const [receipt] = await Promise.all([anna.waitForEvent("download"), plan.getByRole("link", { name: /Download PDF: the receipt/ }).click()]); assert.match(pdfText(await readFile((await receipt.path())!)).join(), /Receipt[\s\S]*€1\.00/); assert.match(receipt.suggestedFilename(), /^gridlings-receipt-GL-.*\.pdf$/)
   const [contract] = await Promise.all([anna.waitForEvent("download"), plan.getByRole("link", { name: /Download the contract/ }).click()]); assert.match(pdfText(await readFile((await contract.path())!)).join(), new RegExp(`Contract[\\s\\S]*${number}[\\s\\S]*Form for withdrawal`)); assert.equal(contract.suggestedFilename(), `gridlings-contract-${number}.pdf`)
   await plan.getByRole("button", { name: "Change", exact: true }).click(); await plan.getByRole("textbox", { name: "Email address" }).fill("new@example.org"); await anna.keyboard.press("Enter")
   await until("the new address", async () => /new@example\.org/.test(await plan.locator("dl").innerText())); await mail(/address/)
