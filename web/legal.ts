@@ -37,7 +37,7 @@ export async function openPrivacy(app: HTMLElement) {
     part(x.responsible, operator(s, x)),
     part(x.visit, p(x.visitAddress), ...(s.cloudflare ? [p(x.visitCloudflare)] : []), p(x.visitBasis)),
     part(x.draw, p(fill(x.drawStored, { author: t("name.author"), guest: t("name.guest") })), p(x.drawVersions), p(x.drawLinks), p(x.drawNames), p(x.drawBasis)),
-    part(x.browser, p(x.browserKeeps), list([...x.browserList, accounts ? x.browserSecret : x.withoutSecret]), p(x.browserCopies), p(x.browserDelete),
+    part(x.browser, p(x.browserKeeps), list([...x.browserList, accounts ? x.browserSecret : x.withoutSecret]), p(x.browserCopies), p(x.browserAuthor), p(x.browserDelete),
       p(accounts ? x.browserSession : x.withoutSession), p(accounts ? x.browserCookies : x.withoutCookies)),
     ...(accounts ? [
       part(x.account, p(x.accountGitHub), p(x.accountStores), list(x.accountList), p(x.accountOthers), p(x.accountBasis)),

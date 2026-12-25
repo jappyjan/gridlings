@@ -74,7 +74,7 @@ export function versionsDialog(live: Live, toast: (text: string) => void) {
   const nameOf = (v: Version) => (v.before ? t("shot.before", { when: moment(v.at) }) : moment(v.at))
 
   live.on("versions", (all) => {
-    status.textContent = all.length ? "" : t("shot.none")
+    status.textContent = all.length ? "" : t(live.life?.state === "locked" ? "shot.noneLocked" : "shot.none")
     sight.disconnect()
     tiles.clear()
     list.replaceChildren(...all.map((v) => {

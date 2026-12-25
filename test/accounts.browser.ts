@@ -191,6 +191,8 @@ try {
 
   // A keep link from an agent
   const made = await s.tool("create_mini", { name: "Agent's ghost", start_from: "knight" })
+  const lost = await (await browser.newContext()).newPage()
+  await lost.goto(made.link + "?signin=cancelled"); await lost.getByText("Signing in was cancelled. Nothing has changed.").waitFor(); assert.ok(!lost.url().includes("signin")); await shot(lost, "13-name-cancelled"); await lost.context().close()
   await anna.goto(made.link); await anna.getByRole("heading", { name: "What is your name?" }).waitFor(); assert.equal(await anna.getByRole("link", { name: "Sign in with GitHub" }).isVisible(), false)
   await enter(anna, "Anna"); await says(anna, ".life", /Only the person who started it/)
   await anna.evaluate((to) => { location.href = to }, made.keep_link) // in the same tab

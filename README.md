@@ -83,7 +83,7 @@ provide disk space and updates.
   The author is never asked for a name, and is called "Author" without one. Nobody else can choose that name. The server
   decides who it is, with a secret given out when the mini is started. If an agent starts a mini on a server without accounts,
   or the mini is from before there were such secrets, it has no author until somebody owns it.
-- MCP agents are not asked. They go by `agent_name`.
+- MCP agents are not asked. They go by `agent_name`, so two agents with the same name count as one.
 - **Replace a link** that got into the wrong hands: only the signed-in owner of a mini can do it, in *Share*. The old link
   stops working at once, and everybody who came through it has to leave. The drawing, its history, its earlier versions
   and the other link stay. A mini nobody owns has to be put into a gallery first.
@@ -164,7 +164,7 @@ And for each mini. `<mini>` is the code of its first edit link, for good, also a
 | | |
 |---|---|
 | `<mini>.json` | the drawing and its history |
-| `<mini>.links` | which links count. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
+| `<mini>.links` | which links count, and a hash that shows who started the mini. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
 | `<code>.link` | leads from a link to its mini, or says that this first link was replaced. The server makes a missing one again when the mini is opened with its other link or shown in the gallery |
 | `<mini>.snaps` | the earlier versions. If it cannot be read, the mini opens without them, and the log says so |
 | `<mini>.snaps.damaged` | an unreadable one that was put aside. Move it away once you have looked at it |

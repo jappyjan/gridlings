@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { applyAll, at, BadEdit, changedPixels, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, swatchOf, type Doc, type Op, type Print, type Px } from "../shared/doc.ts"
+import { applyAll, at, BadEdit, changedPixels, cleanOps, MAX_SIDE, MIN_SIDE, setTo, swatchOf, type Doc, type Op, type Print, type Px } from "../shared/doc.ts"
 import { agentName, AUTHOR, chosenName, looksLike, plain } from "../shared/names.ts"
 import type { Entry, Life, Person, ToClient, ToViewer } from "../shared/protocol.ts"
 import type { Said } from "../shared/say.ts"
@@ -200,8 +200,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   // ---- who is who ----
 
   /** Whether one of these secrets was given to whoever started this mini. Once somebody owns it, only their account counts. */
-  startedWith(secrets: unknown): boolean {
-    return !this.marked && Array.isArray(secrets) && secrets.slice(0, 10).some((s) => proves(s, this.links.starter) || this.#house.accounts.startedWith(this.id, s))
+  startedWith(secrets: string[]): boolean {
+    return !this.marked && secrets.some((s) => proves(s, this.links.starter) || this.#house.accounts.startedWith(this.id, s))
   }
 
   /** The name under which somebody is shown here: a number tells people of the same name apart. Whoever was first has none. */
@@ -341,6 +341,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   countsNow() {
     const now = this.counts
     if (JSON.stringify(now) !== this.#counted.text) this.#counted.text = ""
+    if (JSON.stringify([...this.watchers.values()]) !== this.#counted.names) this.#counted.names = ""
     return now
   }
   count() {

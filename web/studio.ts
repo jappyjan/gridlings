@@ -1,7 +1,7 @@
 import { EMPTY, heightText, MAX_COLOURS, MAX_SIDE, MIN_SIDE, swatchOf, type Op, type Print, type Swatch } from "../shared/doc.ts"
 import type { Entry, Person } from "../shared/protocol.ts"
 import { t, tell, type Said } from "../shared/say.ts"
-import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColours, report, usedColours } from "../shared/solid.ts"
+import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColours, usedColours } from "../shared/solid.ts"
 import { resize } from "../shared/tools.ts"
 import { follow } from "./copies.ts"
 import { el, icon } from "./dom.ts"

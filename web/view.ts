@@ -1,6 +1,7 @@
 // The page behind a view-only link: the drawing live, in 3D and as a file, and nothing to change it with.
 import { heightText } from "../shared/doc.ts"
 import { t, tell } from "../shared/say.ts"
+import { bestLook } from "../shared/solid.ts"
 import { follow, type Copy } from "./copies.ts"
 import { el, icon } from "./dom.ts"
 import { Live } from "./live.ts"
@@ -65,7 +66,7 @@ function build(app: HTMLElement, id: string, live: Live, copy?: Copy) {
     showWhere()
     colours.replaceChildren(...d.palette.map((s) => el("li", { style: `--c:${s.hex}` }, el("span", { className: "chip" }), el("span", { className: "name" }, s.name), el("span", { className: "height" }, heightText(s.height, p.layer)))))
     settings.replaceChildren(...([
-      [t("view.canvas"), t("px", { w: d.w, h: d.h })], [t("set.pixel"), t("mm", { n: p.pixel })], [t("view.changes"), changes], [t("set.thickness"), t("mm", { n: p.core })], [t("set.layer"), t("mm", { n: p.layer })],
+      [t("view.canvas"), t("px", { w: d.w, h: d.h })], [t("set.pixel"), t("mm", { n: p.pixel })], [t("view.way"), t(bestLook(d) ? "way.best" : "way.saving")], [t("view.changes"), changes], [t("set.thickness"), t("mm", { n: p.core })], [t("set.layer"), t("mm", { n: p.layer })],
       [t("set.back"), BACKS.find(([k]) => k === p.back)?.[1] ?? p.back], [t("set.base"), p.stand === "none" ? t("set.noBase") : BASES.find(([k]) => k === String(p.baseDiameter))?.[1] ?? t("view.baseRound", { n: p.baseDiameter })],
     ] as const).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))
     wait ||= requestAnimationFrame(() => { wait = 0; const r = print.show(live.doc); stage.loose = r.loose; changes.textContent = r.size_mm[0] ? t("view.about", { n: r.filament_changes }) : "–"; stage.draw() })

@@ -97,8 +97,12 @@ export const recent = {
 export const me = {
   /** Proves to the server that this is the same browser as before. The number used earlier was shown to everyone, so it cannot do that. */
   secret: read("gridlings.secret", "") || (() => { const secret = random(24); write("gridlings.secret", secret); return secret })(),
-  /** Changed in another tab: that one tells the server for itself only. */
-  onRenamed(then: () => void) { addEventListener("storage", (e) => { if (e.key === "gridlings.name") { me.name = chosenName(read("gridlings.name", "")); then() } }) },
+  /** Chosen in another tab. "" if taken away there, which only the author of a mini may do. */
+  onRenamed(then: (name: string) => void): () => void {
+    const hear = (e: StorageEvent) => { if (e.key === "gridlings.name") then(chosenName(read("gridlings.name", ""))) }
+    addEventListener("storage", hear)
+    return () => removeEventListener("storage", hear)
+  },
   /** "" as long as nobody has chosen one */
   name: chosenName(read("gridlings.name", "")),
   rename(name: string) { me.name = chosenName(name); write("gridlings.name", me.name) },

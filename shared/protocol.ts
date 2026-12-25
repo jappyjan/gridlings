@@ -73,7 +73,7 @@ export type ToClient =
   | { t: "cursor"; id: string; at: [number, number] | null }
   | ({ t: "here" } & Counts)
   /** The names of those who only look, one for each page. Only the author is told, and knows by it that they are the author. */
-  | { t: "watchers"; names: string[] }
+  | { t: "watchers"; names?: string[] }
   /** The link for looking only has changed. */
   | { t: "links"; view?: string }
   | { t: "versions"; list: Version[] }
@@ -82,7 +82,8 @@ export type ToClient =
 
 /** To those who only look. Nothing here may ever name a person, the history, the owner or the edit link. */
 export type ToViewer =
-  | ({ t: "show"; doc: Doc; rev: number } & Counts)
+  /** `author`: only to the author, who may look without a name. */
+  | ({ t: "show"; doc: Doc; rev: number; author?: true } & Counts)
   | { t: "change"; rev: number; ops: Op[] }
   | ({ t: "here" } & Counts)
   | ({ t: "refused" } & Told)
