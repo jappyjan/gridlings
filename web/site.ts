@@ -1,5 +1,6 @@
 // What all pages share: asking the server, signing in, keeping minis, and minis as files.
-import { toFile, type Doc } from "../shared/doc.ts"
+import type { Doc } from "../shared/doc.ts"
+import { toPicture } from "../shared/picture.ts"
 import type { Life, Site } from "../shared/protocol.ts"
 import { fileName } from "../shared/threemf.ts"
 import { el, read, write } from "./dom.ts"
@@ -81,7 +82,9 @@ export function download(data: BlobPart, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(href), 60_000)
 }
 export const plainName = (d: Doc) => fileName(d).replace(/\.3mf$/, "")
-export const saveAsFile = (d: Doc) => download(toFile(d), `${plainName(d)}.gridlings.json`, "application/json")
+/** The second part of the name tells it from other pictures. */
+export const ENDING = ".gridlings.png"
+export const saveAsFile = (d: Doc) => download(toPicture(d), plainName(d) + ENDING, "image/png")
 
 // ---- words ----
 

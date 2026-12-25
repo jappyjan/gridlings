@@ -230,7 +230,7 @@ export async function openStudio(app: HTMLElement, id: string) {
   const here = el("button", { type: "button", className: "here", popovertarget: "people-here" }, people, watching)
   const drawingList = el("ul", {}), lookingList = el("ul", {}), lookingText = el("p", {}), peopleBox = el("section", { id: "people-here", popover: "auto", className: "people-box", "aria-label": "People here" },
     el("h2", {}, icon("pencil"), "Drawing"), drawingList, nameLine(live), el("h2", {}, icon("eye"), "Only looking"), lookingList, lookingText)
-  const save = () => { try { saveAsFile(live.doc); toast("Saved. Open the file on the start page to go on with it.") } catch (e) { toast((e as Error).message) } }
+  const save = () => { try { saveAsFile(live.doc); toast("Saved as a picture. Open it on the start page to go on with it.") } catch (e) { toast((e as Error).message) } }
   const menu = downloadMenu(id, live, toast, save)
   const life = lifeBar(id, live, save, toast), share = shareDialog(id, live, life), versions = versionsDialog(live, toast)
   const head = el("header", { className: "bar" },
