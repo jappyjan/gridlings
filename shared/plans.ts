@@ -61,6 +61,8 @@ export type Order = {
    */
   state: "save" | "pay" | "confirm" | "checking" | "active" | "unsaved" | "failed" | "over" | "refunded"
   form?: Form
+  /** The provider could not be asked just now, so somebody who has paid may see the form again. */
+  unsure?: boolean
   /** Where the bank asks */
   step?: { url: string; method: string; fields: Record<string, string> }
 }

@@ -11,6 +11,7 @@ import { blank } from "../shared/doc.ts"
 import { FILE, openDatabase, SAFE_COPY, STEPS } from "../server/database.ts"
 import { Refusal } from "../server/limits.ts"
 import { tempDir } from "./harness.ts"
+import { KEY } from "./sumup.ts"
 
 const log = console.error, open: Shop[] = []
 let said: string[] = []
@@ -83,6 +84,20 @@ test("an answer that is no clear decline never ends a plan, and the owner hears 
   at(s.contract(id).paid_until + HOUR)
   for (let i = 0; i < 60; i++) await s.pass(12 * HOUR)
   assert.equal(s.contract(id).state, "active"); assert.equal(s.sumup.charges.length, 1); assert.deepEqual(subjects(await s.mails(OWNER)), [`cannot charge ${id}`])
+})
+
+test("if nothing can be charged for days, the owner hears of it once for each outage", async () => {
+  const s = await shop(), [anna, ben] = [s.login(1), s.login(2)], ids = [await s.buy(anna, "month"), await s.buy(ben, "month")]; await s.mails()
+  for (const [away, back] of [[() => { s.sumup.down = true }, () => { s.sumup.down = false }], [() => s.restart({ SUMUP_API_KEY: "" }), () => s.restart({ SUMUP_API_KEY: KEY })]] as const) {
+    await away(); at(s.contract(ids[1]!).paid_until + HOUR)
+    for (let i = 0; i < 4; i++) await s.pass(12 * HOUR)
+    assert.deepEqual(await s.mails(OWNER), [], "a short one is nobody's business")
+    for (let i = 0; i < 12; i++) await s.pass(12 * HOUR)
+    const told = await s.mails(OWNER); assert.deepEqual(subjects(told), ["subscriptions cannot be renewed"]); for (const id of ids) assert.match(told[0]!.text, new RegExp(id))
+    assert.deepEqual(await s.mails(), [], "and the buyers have done nothing wrong"); assert.equal(s.login(1).plan, "unlimited")
+    await back(); await s.pass(DAY); assert.equal(s.contract(ids[0]!).unclear, 0); await s.mails()
+  }
+  assert.deepEqual(s.kept, { F1: 200, R2: 200, R3: 200 })
 })
 
 test("refunds: a lost answer is checked before it is tried again, and the owner hears of one that does not work", async () => {

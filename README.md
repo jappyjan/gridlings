@@ -204,7 +204,7 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
 
 - **Buying:** a subscription first saves the card at SumUp and then charges it. Plans start once SumUp confirms the right amount.
 - **Renewing:** on the same day of the month as the first time, at the price that was agreed. If the card is declined: again after 3, 7 and 14 days, with
-  a mail each time, then the subscription ends. If SumUp cannot be reached, the plan goes on, and you get a mail after some tries.
+  a mail each time, then the subscription ends. If SumUp cannot be reached or refuses the key, the plan goes on, and you get a mail after 3 days.
   After a long outage one period is charged, not all of them.
 - **Never twice:** each charge has a fixed reference that is written down before it is sent. After a crash the server asks what became of it.
   While two servers run, only the one that started last charges.
@@ -219,8 +219,8 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
 Setting `PAYMENTS=0` stops sales only. Running subscriptions renew, and people can cancel, as long as the key and the mailbox stay set.
 Without the key nobody is charged and their plans just go on.
 
-What the law makes you keep about a purchase stays in the database after an account is deleted, without the email address. Nothing deletes
-it after the 8 years yet.
+What the law makes you keep about a purchase stays in the database after an account is deleted, without the email address. The server
+deletes it 8 years after the end of the year in which the contract ended.
 
 ### After restoring a backup
 

@@ -143,14 +143,15 @@ export class Billing {
     const id = cleanNumber(number)
     return this.#alone(id, async () => {
       const mine = () => { const c = this.#books((q) => this.contracts.get(q, id)); if (!c || c.account !== me.id) throw new Refusal(404, "There is no such order in your account."); return c }
-      let c = mine(), seen: Look["state"] | undefined
+      let c = mine(), seen: Look["state"] | undefined, unsure = false
       if (c.state === "active" && c.period > 0) return this.#show(id)
       const open = this.#books((q) => this.contracts.payments(q, id)).findLast((p) => p.state === "new" || p.state === "open")
-      if (open && this.#mayLook(open.id)) seen = await this.#settle(open.id).catch((e) => { this.#say(e); return undefined })
+      if (open && this.#mayLook(open.id)) seen = await this.#settle(open.id).catch((e) => { this.#say(e); unsure = true; return undefined })
       c = mine()
       const last = this.#books((q) => this.contracts.payments(q, id)).at(-1)
       if (c.state === "open" && c.card && last?.kind === "card" && last.state === "paid") await this.#chargeFirst(c).catch((e) => this.#say(e))
-      return this.#show(id, seen)
+      const o = this.#show(id, seen)
+      return unsure && o.form ? { ...o, unsure } : o
     })
   }
   async #chargeFirst(c: Row) {
@@ -266,7 +267,7 @@ export class Billing {
       if (c.state !== "active") return leave("This contract has ended already, or never began. Somebody looks at your message and writes to you if there is more to do.", `Contract ${c.id} is not active (${c.why ?? c.state}). Nothing was done.`)
       if (n.what === "withdrawal") {
         if (this.contracts.mayWithdraw(c, at)) return void this.contracts.withdraw(q, c, false, own)
-        return leave("The 14 days in which this happens by itself are over. Somebody looks at your message and writes to you.", `The 14 days for contract ${c.id} are over. Nothing was done: please decide and answer.`)
+        return leave("This happens by itself only within 14 days after you bought the plan. Somebody looks at your message and writes to you.", `The 14 days for contract ${c.id} are over. Nothing was done: please decide and answer.`)
       }
       if (c.plan === "lifetime") return leave("Your lifetime plan is paid once and does not renew, so nothing will be charged. Somebody looks at your message and writes to you.", `Contract ${c.id} is lifetime. Nothing was done: please decide and answer.`)
       this.contracts.cancel(q, c, n.wanted, own)
@@ -369,6 +370,7 @@ export class Billing {
         if (this.#books((q) => this.contracts.pass(q))) this.#changed()
         // Mail has nothing to do with the provider: neither waits for the other.
         await Promise.all([this.#atProvider(), this.#post?.deliver().catch((e) => this.#say(e))])
+        this.#books((q) => this.contracts.stuck(q))
       } while (this.#again)
     } catch (e) { this.#say(e) }
   }

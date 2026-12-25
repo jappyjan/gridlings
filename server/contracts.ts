@@ -30,6 +30,8 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR
 const KEEP_YEARS = 8
 /** If a renewal comes later than this, nobody pays for the time that has passed. A bit more than the 14 days, so that the last regular try is not late. */
 const LATE_MS = 14.5 * DAY
+/** After this the owner hears of renewals that nobody could even try. */
+const STUCK_MS = 3 * DAY
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 /** As people type it: gl abcde fghjk */
@@ -187,6 +189,14 @@ export class Contracts {
     if (p.kind !== "renewal" || c.state !== "active" || !p.sent_at) return
     q("UPDATE contracts SET unclear = unclear + 1, retry_at = ? WHERE id = ?").run(now + Math.min(DAY, HOUR * 2 ** c.unclear), c.id)
     if (c.unclear + 1 === 3) this.tellOwner(q, `cannot charge ${c.id}`, `Three tries to renew ${c.id} came to nothing, and none of them was declined by a bank. The plan goes on and it is tried again every day.`, "Please look at your account with the payment provider, and at the log of the server.")
+  }
+  /** The provider cannot be reached for days, or does not take our key. Nobody is told by a decline then, and the plans go on without being paid. */
+  stuck(q: Q) {
+    const all = q("SELECT id FROM contracts WHERE state = 'active' AND plan <> 'lifetime' AND ends_at IS NULL AND card IS NOT NULL AND failing_since IS NULL AND unclear < 3 AND paid_until < ?").all(Date.now() - STUCK_MS) as { id: string }[]
+    if (!all.length) return
+    // As after three tries that came to nothing: said once, until a charge works again
+    for (const { id } of all) q("UPDATE contracts SET unclear = 3 WHERE id = ?").run(id)
+    this.tellOwner(q, "subscriptions cannot be renewed", `These subscriptions should have been charged ${STUCK_MS / DAY} days ago, but the payment provider could not be asked to do it. The plans go on, and it is tried again.`, all.map((c) => c.id).join("\n"), "Please look at the log of the server, at SUMUP_API_KEY and SUMUP_MERCHANT_CODE, and at your account with the payment provider.")
   }
   /** An order that will not be paid */
   giveUp(q: Q, c: Row) {
