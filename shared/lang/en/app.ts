@@ -3,7 +3,7 @@
 // Agents read these, too: what an answer to them says is always English.
 export const en = {
   // ---- words that come up everywhere ----
-  "gridlings.claim": "Pixel art to printable minis",
+  "noscript": "Gridlings needs JavaScript. Please switch it on in your browser.",
   "sign.in": "Sign in with GitHub",
   "link.start": "Start page",
   "link.privacy": "Privacy",
@@ -512,7 +512,7 @@ export const en = {
   "tab.draw": "Draw",
   "tab.colours": "Colours",
   "tab.print": "Print",
-  "tab.attention": ", needs attention",
+  "tab.attention": "{tab}, needs attention",
   "list.filaments": "Filaments and heights",
   "list.colours": "Colours and heights",
   "status.onlyHere": "Your latest changes are only in this page.",

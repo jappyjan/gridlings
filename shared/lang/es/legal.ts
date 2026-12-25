@@ -38,8 +38,8 @@ export const es: LegalTexts = {
   browserDelete: "Todo lo demás de esta lista permanece en su dispositivo hasta que borre los datos del sitio en su navegador. Está ahí porque lo necesitan las funciones que usted utiliza.",
   browserSession: "Mientras la pestaña está abierta, el navegador recuerda también qué mini quiere conservar mientras inicia sesión, qué tiene que decirle la página siguiente y en qué idioma llegó al sitio. Esto se borra al cerrar la pestaña.",
   withoutSession: "Mientras la pestaña está abierta, el navegador recuerda también qué tiene que decirle la página siguiente y en qué idioma llegó al sitio. Esto se borra al cerrar la pestaña.",
-  browserCookies: "Solo se utilizan cookies para tres cosas: si elige un idioma, una que contiene únicamente ese idioma, durante un año; si inicia sesión, una para ir a GitHub y volver, durante diez minutos, y otra que mantiene su sesión iniciada hasta 30 días. Ninguna se utiliza para nada más.",
-  withoutCookies: "Solo se utiliza una cookie si elige un idioma. Contiene únicamente ese idioma, dura un año y no se utiliza para nada más.",
+  browserCookies: "Solo se utilizan cookies para tres cosas: si elige un idioma o instala la aplicación, una que contiene únicamente ese idioma, durante un año; si inicia sesión, una para ir a GitHub y volver, durante diez minutos, y otra que mantiene su sesión iniciada hasta 30 días. Ninguna se utiliza para nada más.",
+  withoutCookies: "Solo se utiliza una cookie si elige un idioma o instala la aplicación. Contiene únicamente ese idioma, dura un año y no se utiliza para nada más.",
 
   account: "Si inicia sesión",
   accountGitHub: "La sesión se inicia con GitHub. GitHub (GitHub, Inc., EE. UU.) sabe entonces que usted inicia sesión aquí; allí se aplica su propia declaración de privacidad. GitHub nos indica quién es usted, y nosotros conservamos únicamente el número de su cuenta de GitHub. No guardamos su nombre, su nombre de usuario, su correo electrónico, su foto ni el token de acceso de GitHub.",

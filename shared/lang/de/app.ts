@@ -2,7 +2,7 @@
 import type { Texts } from "../../say.ts"
 
 export const de: Texts = {
-  "gridlings.claim": "Aus Pixelbildern werden Minis zum Drucken",
+  "noscript": "Gridlings braucht JavaScript. Bitte schalte es in deinem Browser ein.",
   "sign.in": "Mit GitHub anmelden",
   "link.start": "Startseite",
   "link.privacy": "Datenschutz",
@@ -80,7 +80,7 @@ export const de: Texts = {
   "did.rect": "Ein Rechteck gezeichnet",
   "did.ellipse": "Eine Ellipse gezeichnet",
   "did.move": "Die Zeichnung verschoben",
-  "did.pixel": "Einen Pixel gezeichnet",
+  "did.pixel": "Ein Pixel gezeichnet",
   "did.shape": "Eine Form gezeichnet",
   "did.shapes": "{n} Formen gezeichnet",
   "did.pixels": "{w} × {h} Pixel gezeichnet",
@@ -491,7 +491,7 @@ export const de: Texts = {
   "tab.draw": "Zeichnen",
   "tab.colours": "Farben",
   "tab.print": "Druck",
-  "tab.attention": ", braucht Aufmerksamkeit",
+  "tab.attention": "{tab}, braucht Aufmerksamkeit",
   "list.filaments": "Filamente und Höhen",
   "list.colours": "Farben und Höhen",
   "status.onlyHere": "Deine letzten Änderungen sind nur auf dieser Seite.",

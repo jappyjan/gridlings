@@ -17,10 +17,15 @@ One word for one thing, in every text. What agents read stays English.
 | outline | der Umriss | le contour | el contorno |
 | supports | die Stützen | les supports | los soportes |
 | slicer | der Slicer | le slicer | el laminador |
+| canvas | die Zeichenfläche | la toile | el lienzo |
 | edit link | der Link zum Zeichnen | le lien de dessin | el enlace para dibujar |
 | view-only link | der Link zum Ansehen | le lien de visite | el enlace para mirar |
 | gallery | die Galerie | la galerie | la galería |
 | to keep (a mini) | behalten | garder | quedarse |
+| to remove (by itself, after a while) | entfernen | retirer | retirar |
+| to delete (by its owner, or after its free period) | löschen | supprimer | eliminar |
+| view only (this link) | nur ansehen | regarder seulement | solo mirar |
+| read-only (for everybody) | schreibgeschützt | en lecture seule | de solo lectura |
 | Best look | Schönste Optik | Plus beau rendu | Mejor aspecto |
 | Save filament | Filament sparen | Moins de filament | Ahorrar filamento |
 | Author | Urheber/in | Auteur/trice | Autor/a |

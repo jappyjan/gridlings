@@ -22,7 +22,7 @@ export const fr: PublicTexts = {
     says: "Des clips à ressort imprimés tiennent l’avant et l’arrière. Dans le socle, deux languettes souples serrent les pieds. Sans colle.",
   },
   done: {
-    title: "{n} millimètres d’axolotl",
+    title: "{n} millimètres d’axolotl",
     says: "En couleur des deux côtés, debout sur son propre socle. À toi de dessiner le tien.",
   },
   company: {
@@ -41,8 +41,8 @@ export const fr: PublicTexts = {
     { ask: "Faut-il des supports ?", answer: "Non. Les moitiés, les clips et le socle sont posés à plat sur le plateau et sont conçus pour s’imprimer sans supports." },
     { ask: "Quel slicer et quelle imprimante utiliser ?", answer: "Une imprimante FDM capable de changer de filament, avec une buse de 0,4 mm. Les fichiers sont vérifiés avec Bambu Studio, où tu associes les couleurs à tes filaments pendant l’importation, et avec OrcaSlicer, où elles sont déjà attribuées si tu choisis ton imprimante avant le téléchargement. [En savoir plus sur le 3MF et les slicers](multicolour-3mf-bambu-studio-orcaslicer)." },
     { ask: "Combien de filaments faut-il pour une mini ?", answer: "Un pour chaque couleur du dessin. Un AMS en contient quatre. Leur nombre, et celui des changements de filament, s’affichent avant le téléchargement." },
-    { ask: "Faut-il un compte ?", answer: "Non. Tu peux dessiner, partager et télécharger sans compte. Si tu te connectes avec GitHub, tu peux conserver des minis dans ta propre galerie, où elles restent plus longtemps.", without: "Non. Ce site n’a pas de comptes. Tu peux dessiner, partager et télécharger tout de suite." },
-    { ask: "Combien de temps une mini reste-t-elle ?", answer: { one: "Sans compte, une mini est supprimée {n} heure après sa dernière modification. Dans ta galerie, tu peux la modifier pendant {free}, puis elle est en lecture seule pendant {locked}, et ensuite elle est supprimée. Tu peux enregistrer chaque mini dans un fichier et la rouvrir plus tard.", other: "Sans compte, une mini est supprimée {n} heures après sa dernière modification. Dans ta galerie, tu peux la modifier pendant {free}, puis elle est en lecture seule pendant {locked}, et ensuite elle est supprimée. Tu peux enregistrer chaque mini dans un fichier et la rouvrir plus tard." }, without: "Elle reste jusqu’à ce que la personne responsable du site la supprime. Tu peux aussi enregistrer chaque mini dans un fichier et la rouvrir plus tard." },
+    { ask: "Faut-il un compte ?", answer: "Non. Tu peux dessiner, partager et télécharger sans compte. Si tu te connectes avec GitHub, tu peux garder des minis dans ta propre galerie, où elles restent plus longtemps.", without: "Non. Ce site n’a pas de comptes. Tu peux dessiner, partager et télécharger tout de suite." },
+    { ask: "Combien de temps une mini reste-t-elle ?", answer: { one: "Sans compte, une mini est retirée {n} heure après sa dernière modification. Dans ta galerie, tu peux la modifier pendant {free}, puis elle est en lecture seule pendant {locked}, et ensuite elle est supprimée. Tu peux enregistrer chaque mini dans un fichier et la rouvrir plus tard.", other: "Sans compte, une mini est retirée {n} heures après sa dernière modification. Dans ta galerie, tu peux la modifier pendant {free}, puis elle est en lecture seule pendant {locked}, et ensuite elle est supprimée. Tu peux enregistrer chaque mini dans un fichier et la rouvrir plus tard." }, without: "Elle reste jusqu’à ce que la personne responsable du site la supprime. Tu peux aussi enregistrer chaque mini dans un fichier et la rouvrir plus tard." },
     { ask: "Peut-on dessiner à plusieurs ?", answer: "Oui. Envoie le lien de dessin, et tout le monde dessine en même temps sur la même toile. Le lien de visite sert à montrer la mini : il permet de regarder et de télécharger, mais pas de modifier." },
     { ask: "Un agent IA peut-il dessiner avec moi ?", answer: "Oui. Des agents comme Claude Code se connectent par MCP et dessinent en direct sur la même toile. Tu vois chaque modification et tu peux l’annuler. [Comment inviter un agent](draw-with-ai-agents)." },
     { ask: "Peut-on installer Gridlings comme une appli ?", answer: "Oui. Dans Chrome et Edge, appuie sur « Installer l’appli » sur cette page ou sur l’icône d’installation dans la barre d’adresse. Sur iPhone ou iPad, ouvre cette page dans Safari, touche « Partager », puis « Sur l’écran d’accueil ». L’appli peut y démarrer avec une liste vide et sans ta connexion : garde sous la main les liens dont tu as besoin." },
@@ -64,7 +64,7 @@ export const fr: PublicTexts = {
         { p: "Gridlings transforme ton dessin en relief. Chaque couleur ressort selon sa propre hauteur : l’épée passe devant l’armure, l’œil est plus haut ou plus bas que le visage. Une nouvelle mini se compose de deux moitiés, avec du relief des deux côtés. Des clips à ressort les tiennent ensemble, et la figurine s’emboîte dans un socle rond." },
         { picture: "editor", alt: "La page de dessin avec un chevalier en pixels sur la toile, à côté de l’aperçu 3D et de la liste des couleurs", says: "À gauche le dessin, à droite la mini en 3D. Les deux changent pendant que tu dessines." },
         { h: "1. Dessiner la figurine" },
-        { p: "Pars d’une [toile vide ou de l’un des modèles](start). Une nouvelle toile fait 16 pixels de large et 24 de haut. Sous « {=set.title} », chaque côté se règle de 4 à 64 pixels. Quelques habitudes donnent des figurines faciles à imprimer :" },
+        { p: "Pars d’une [toile vide ou de l’un des modèles](start). Une nouvelle toile fait 16 pixels de large et 24 de haut. Sous « {=set.title} », chaque côté se règle de 4 à 64 pixels. Quelques habitudes donnent des figurines faciles à imprimer :" },
         { list: [
           "**Trace un contour fermé d’une seule couleur foncée.** Il tient la figurine et la rend lisible de loin.",
           "**Ne laisse rien se détacher.** Un morceau qui ne touche rien tomberait. La vérification sous l’aperçu te le signale. Les pixels qui ne se touchent que par un coin reçoivent d’eux-mêmes un petit pont.",
@@ -76,8 +76,8 @@ export const fr: PublicTexts = {
         { p: "Chaque couleur a un curseur. Il indique de combien elle ressort du corps, toujours en couches d’impression entières. Avec la hauteur de couche habituelle de 0,2 mm, un contour de 0,4 mm fait deux couches et une tunique de 0,8 mm en fait quatre. Fais ressortir le plus ce qui compte : un nez, une boucle, le fil d’une lame. Deux couches d’écart se voient et se sentent bien sous les doigts." },
         { p: "Donne à chaque couleur au moins deux couches. Avec une seule, la couleur de derrière peut se voir au travers." },
         { h: "3. Choisir la taille et le socle" },
-        { p: "Au départ, un pixel mesure 1,6 mm : une figurine de 24 pixels fait donc environ 38 mm de haut. Pour l’agrandir ou la réduire, change la taille des pixels et garde le dessin tel quel. Avec une buse de 0,4 mm, un pixel devrait mesurer au moins 0,8 mm." },
-        { p: "Il existe des socles pour les grilles de 1 et 2 pouces, et des ronds de 32 et 40 mm. Une épée ou un insigne n’en a pas besoin : choisis « {=set.noBase} ». Si tu préfères imprimer une seule pièce plutôt que deux moitiés, règle le dos sur « {=back.picture} » ou « {=back.plain} »." },
+        { p: "Au départ, un pixel mesure 1,6 mm : une figurine de 24 pixels fait donc environ 38 mm de haut. Pour l’agrandir ou la réduire, change la taille des pixels et garde le dessin tel quel. Avec une buse de 0,4 mm, un pixel devrait mesurer au moins 0,8 mm." },
+        { p: "Il existe des socles pour les grilles de 1 et 2 pouces, et des ronds de 32 et 40 mm. Une épée ou un insigne n’en a pas besoin : choisis « {=set.noBase} ». Si tu préfères imprimer une seule pièce plutôt que deux moitiés, règle le dos sur « {=back.picture} » ou « {=back.plain} »." },
         { h: "4. Vérifier, imprimer, assembler" },
         { p: "L’aperçu montre la mini debout, démontée et sur le plateau. En dessous figurent la taille, le poids, le nombre de filaments et ce qu’il reste à corriger. Télécharge ensuite le 3MF et ouvre-le dans ton slicer. Toutes les pièces sont à plat : laisse les supports désactivés." },
         { picture: "parts", alt: "Un chevalier démonté : deux moitiés, les clips entre les deux et un socle rond", says: "Les deux moitiés, les clips entre elles, et le socle." },
@@ -159,7 +159,7 @@ export const fr: PublicTexts = {
         { h: "Des demandes qui aident" },
         { p: "Un agent ne sait que ce que tu lui dis. Précise la taille de la figurine, le nombre de couleurs et ce qui doit rester tel quel :" },
         { list: [
-          "« Dessine un petit dragon de 24 pixels de haut, avec un contour foncé fermé et quatre couleurs au plus. »",
+          "« Dessine un petit dragon de 24 pixels de haut, avec un contour foncé fermé et quatre couleurs au plus. »",
           "« Donne un bouclier au chevalier, à gauche. Ne touche pas au visage. »",
           "« Regarde l’image. Les bras sont trop fins, fais-les de deux pixels de large. »",
           "« Fais ressortir les yeux de deux couches de plus. »",

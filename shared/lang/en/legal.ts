@@ -38,8 +38,8 @@ export const en = {
   browserDelete: "Everything else in this list stays on your device until you delete the site's data in your browser. It is there because the functions you use need it.",
   browserSession: "While the tab is open, it also remembers which mini you want to keep while you sign in, what the next page has to tell you, and in which language you came to the site. This is gone when you close the tab.",
   withoutSession: "While the tab is open, it also remembers what the next page has to tell you and in which language you came to the site. This is gone when you close the tab.",
-  browserCookies: "Cookies are set only for three things: if you choose a language, one that holds nothing but this language, for a year; if you sign in, one for the way to GitHub and back, for ten minutes, and one that keeps you signed in for up to 30 days. None of them is used for anything else.",
-  withoutCookies: "A cookie is set only if you choose a language. It holds nothing but this language, stays for a year, and is not used for anything else.",
+  browserCookies: "Cookies are set only for three things: if you choose a language or install the app, one that holds nothing but this language, for a year; if you sign in, one for the way to GitHub and back, for ten minutes, and one that keeps you signed in for up to 30 days. None of them is used for anything else.",
+  withoutCookies: "A cookie is set only if you choose a language or install the app. It holds nothing but this language, stays for a year, and is not used for anything else.",
 
   account: "If you sign in",
   accountGitHub: "You sign in with GitHub. GitHub (GitHub, Inc., USA) learns that you sign in here; its own privacy statement applies there. It tells us who you are, and we keep only the number of your GitHub account. We do not store your name, user name, email address, picture or GitHub's access token.",
