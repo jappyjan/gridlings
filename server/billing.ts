@@ -1,7 +1,7 @@
 // Brings contracts.ts and the provider together: takes orders, and once a minute charges, refunds and looks at what is
 // still open. Whatever is done at the provider is written down before, so after a crash it is clear what to ask about.
 import { randomBytes } from "node:crypto"
-import { isPlan, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo } from "../shared/plans.ts"
+import { isPlan, WITHDRAW_DAYS, type Contract, type Offer, type Order, type PlanInfo } from "../shared/plans.ts"
 import type { Site } from "../shared/protocol.ts"
 import type { Account, Accounts } from "./accounts.ts"
 import { cleanEmail, cleanNumber, Contracts, sameEmail, type Pay, type Q, type Row } from "./contracts.ts"
@@ -104,9 +104,10 @@ export class Billing {
 
   // ---- buying ----
 
-  /** What lifetime costs somebody, who may have a subscription. `price`: without one */
-  #lifetime(price: number | undefined, c: Row | undefined, now = Date.now()): PlanInfo["lifetime"] {
-    if (!price || !this.#till || c?.plan === "lifetime") return undefined
+  /** What lifetime or commercial use costs somebody, who may have a subscription, or lifetime. Undefined if they cannot buy it now. */
+  #offer(plan: "lifetime" | "commercial", c: Row | undefined, now = Date.now()): Offer | undefined {
+    const price = this.shop.prices[plan]
+    if (!price || !this.#till || c?.plan === "commercial" || c?.plan === plan || (c?.plan === "lifetime" && this.contracts.mayWithdraw(c, now))) return undefined
     const credit = c ? this.contracts.left(c, now) : 0
     return price - credit >= 100 ? { amount: price - credit, credit } : undefined
   }
@@ -129,13 +130,16 @@ export class Billing {
       }
       const made = this.#books((q) => {
         const now = this.contracts.of(q, me.id, "active")
-        if (this.contracts.granted(q, me.id)) throw new Refusal(409, "Your account is unlimited already, because the owner of this site lifted its limits. You do not need a plan.")
-        if (now?.plan === "lifetime") throw new Refusal(409, "You have lifetime already.")
-        if (now && plan !== "lifetime") throw new Refusal(409, "You have a subscription already. To change to the other one, cancel it and buy again when it has ended.")
+        if (plan !== "commercial" && this.contracts.granted(q, me.id)) throw new Refusal(409, "Your account is unlimited already, because the owner of this site lifted its limits. You do not need a plan.")
+        if (now?.plan === "commercial") throw new Refusal(409, plan === "commercial" ? "You have this plan already." : "Your subscription for commercial use includes what the other plans give. To change, cancel it and buy again when it has ended.")
+        if (now?.plan === "lifetime" && plan !== "commercial") throw new Refusal(409, "You have lifetime already.")
+        // Lifetime would wait behind the new plan, and nobody could withdraw from it on their own.
+        if (now?.plan === "lifetime" && this.contracts.mayWithdraw(now, Date.now())) throw new Refusal(409, `You can still withdraw from lifetime. You can add commercial use after ${letters.date(now.started_at! + (WITHDRAW_DAYS + 1) * DAY)}.`)
+        if (now && plan !== "lifetime" && plan !== "commercial") throw new Refusal(409, "You have a subscription already. To change to the other one, cancel it and buy again when it has ended.")
         if (now && this.contracts.payments(q, now.id).some((p) => p.kind === "renewal" && (p.state === "new" || p.state === "open"))) throw new Refusal(409, "Your subscription is being renewed right now. Try again in half an hour.")
         if (this.contracts.of(q, me.id, "open")) throw new Refusal(409, "Another order is open. Close it first, or try again in a few minutes.")
-        const total = plan === "lifetime" ? this.#lifetime(price, now) : { amount: price, credit: 0 }
-        if (!total) throw new Refusal(409, "Lifetime cannot be bought right now, because the time left in your subscription is worth as much. Write to the owner of this site.")
+        const total = plan === "lifetime" || plan === "commercial" ? this.#offer(plan, now) : { amount: price, credit: 0 }
+        if (!total) throw new Refusal(409, "This plan cannot be bought right now, because the time left in your subscription is worth as much. Write to the owner of this site.")
         if (wish.amount !== total.amount) throw new Refusal(409, "The price has changed. Reload the page and check it before you order.")
         const c = this.contracts.open(q, { account: me.id, provider: offer.provider, country: wish.country as string, email, plan, price, replaces: now, customer: `gridlings-${randomBytes(12).toString("hex")}` })
         // A subscription only saves the card first. What it costs is charged right after that.
@@ -261,7 +265,7 @@ export class Billing {
   info(me: Account): PlanInfo {
     return this.#books((q) => {
       const now = Date.now(), c = this.contracts.of(q, me.id, "active"), granted = this.contracts.granted(q, me.id)
-      return { granted, ...(c && { contract: this.contracts.view(q, c, now) }), ended: this.contracts.ended(q, me.id).map((e): Contract => this.contracts.view(q, e, now)), ...(!granted && { lifetime: this.#lifetime(this.shop.prices.lifetime, c, now) }),
+      return { granted, ...(c && { contract: this.contracts.view(q, c, now) }), ended: this.contracts.ended(q, me.id).map((e): Contract => this.contracts.view(q, e, now)), ...(!granted && { lifetime: this.#offer("lifetime", c, now) }), commercial: this.#offer("commercial", c, now),
         whenDeleted: this.contracts.whenDeleted(q, me.id), ...(c && { restores: this.contracts.restores(q, c, now) }) }
     })
   }
@@ -454,7 +458,7 @@ export class Billing {
     const now = Date.now()
     await each(this.#books((q) => q("SELECT * FROM payments WHERE look_at <= ? ORDER BY look_at LIMIT 50").all(now) as Pay[]), (p) => this.#alone(p.contract, () => this.#settle(p.id)))
     await each(this.#books((q) => this.contracts.dueRenewals(q)), (c) => this.#alone(c.id, async () => {
-      // Lifetime was ordered and not paid for hours. If it is paid after all, the renewal is not due any more.
+      // Another plan was ordered and not paid for hours. If it is paid after all, the renewal is not due any more.
       const order = this.#books((q) => this.contracts.of(q, c.account!, "open"))
       if (order) await this.#alone(order.id, () => this.#abandon(order.id))
       const p = this.#books((q) => this.contracts.dueRenewals(q, c.id).length > 0 && !this.contracts.of(q, c.account!, "open") && this.contracts.try(q, c, "renewal", c.period + 1, c.price, RENEWAL_MS))

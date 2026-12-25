@@ -8,6 +8,8 @@ export type Section = { title: string; id?: string; body: string[] }
 type Facts = { operator?: Site["operator"]; terms: Pick<Site["terms"], "minis" | "freeDays" | "lockedDays"> }
 
 export const NO_VAT = "No VAT is charged under § 19 UStG (German small business rule)."
+/** What counts as private, for the plans and for everybody without one */
+export const PRIVATE = "For yourself, as a gift, or for a school, club or makerspace. Giving your models away for free on sites such as Printables is private use, too, also if you get points for it."
 export const LIFETIME = "“Lifetime” means as long as Gridlings is operated, not your lifetime."
 const seller = (f: Facts) => (f.operator ? `${f.operator.name}\n${f.operator.address}\n${f.operator.contact}` : "The details are on /imprint.")
 
@@ -31,9 +33,18 @@ export const withdrawal = (f: Facts): Section[] => [
 export const terms = (f: Facts): Section[] => [
   { title: "Who sells", body: [seller(f)] },
   { title: "What you buy", body: [
-    `With a paid plan you can keep any number of minis in your gallery and change them for as long as the plan runs. Without one, you can keep ${f.terms.minis} minis, change each for ${f.terms.freeDays} days, and look at and export it for ${f.terms.lockedDays} more days; then it is deleted. That is the only difference: drawing, sharing, 3D files and saving minis as files are free for everybody. You need an account here, a browser and an internet connection.`,
+    `With a paid plan you can keep any number of minis in your gallery and change them for as long as the plan runs. Without one, you can keep ${f.terms.minis} minis, change each for ${f.terms.freeDays} days, and look at and export it for ${f.terms.lockedDays} more days; then it is deleted. Drawing, sharing, 3D files and saving minis as files are free for everybody. What you may do with what you make is under “Commercial use”. You need an account here, a browser and an internet connection.`,
   ] },
-  { title: "Who can buy", body: ["Paid plans are for private people of 18 years or older who live in a member state of the European Union."] },
+  { title: "Commercial use", id: "commercial", body: [
+    `Without a plan, and with the monthly and the yearly subscription and lifetime, Gridlings is for private use. ${PRIVATE}`,
+    "The yearly subscription for commercial use also allows you to make money with what you make here: to sell prints and files, to print for customers, and to use them in your business. It is for you, or for one business.",
+    "What you made for sale while it ran, you may still sell after it has ended. To make more for sale, you need it again.",
+    "It gives you no rights that belong to others, such as to a drawing by somebody else, or to known characters and brands.",
+  ] },
+  { title: "Who can buy", body: [
+    "Paid plans are for private people of 18 years or older who live in a member state of the European Union. The subscription for commercial use is also for businesses there.",
+    "These terms are the same for everybody who buys, with the right of withdrawal and everything else in them.",
+  ] },
   { title: "How the contract comes about", body: [
     "You choose a plan and enter your country and email address. A summary shows everything again before you order, and you can correct it there. With “Order with obligation to pay” you make a binding offer. The contract is concluded when your payment has arrived and your plan starts, which is usually within seconds. We confirm it by email, with these terms and the details of your order. You can also download them on your account page. The contract is in English.",
   ] },
@@ -42,7 +53,7 @@ export const terms = (f: Facts): Section[] => [
     "The price of your subscription stays as agreed for as long as it runs.",
   ] },
   { title: "Renewal", body: [
-    "A subscription runs for a month or a year, whichever you chose, and renews for the same time until it is cancelled. The price is charged on the day of the renewal.",
+    "A subscription runs for a month or a year, depending on the plan you chose, and renews for the same time until it is cancelled. The price is charged on the day of the renewal.",
     `Before a year renews, we remind you by email ${REMIND_DAYS} days ahead. After every charge we send a receipt.`,
     `If a charge fails, we tell you by email and try again ${RETRY_DAYS.slice(0, -1).join(", ")} and ${RETRY_DAYS.at(-1)} days after the due date. Your plan goes on meanwhile. If the last try fails too, the subscription ends. You owe nothing for that time, and there is no fee.`,
   ] },
@@ -51,8 +62,10 @@ export const terms = (f: Facts): Section[] => [
     "From the second year of a yearly subscription on, you can also end it at once. We then give back the price of the days that are left.",
     "The right to end the contract for good cause is not affected.",
   ] },
-  { title: "Lifetime", body: [`${LIFETIME} You pay once, and nothing renews.`,
-    "If you have a subscription and buy lifetime, the price of the days left in the paid period is taken off, and the subscription ends. If you withdraw from that purchase, you get back what you paid for it, and your subscription goes on for the days that were left. It does not renew.",
+  { title: "Lifetime", body: [`${LIFETIME} You pay once, and nothing renews.`] },
+  { title: "Changing to another plan", body: [
+    "If you have a monthly or yearly subscription and buy lifetime or the subscription for commercial use, the price of the days left in the paid period is taken off the first payment, and the subscription so far ends. If you withdraw from that purchase, you get back what you paid for it, and your subscription goes on for the days that were left. It does not renew.",
+    `If you have lifetime, you can add the subscription for commercial use once the ${WITHDRAW_DAYS} days to withdraw from lifetime are over. Lifetime then waits, and goes on by itself when that subscription ends, for whatever reason.`,
   ] },
   { title: "After your plan ends", body: [
     `When a subscription ends, all your minis can be changed for another ${f.terms.freeDays} days. They are then read-only for ${f.terms.lockedDays} days, and after that they are deleted. You can save all of them as files at any time.`,

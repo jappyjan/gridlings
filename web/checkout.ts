@@ -1,6 +1,6 @@
 // Buying a plan, or saving another card. The only page that loads the form of the payment provider: it comes from
 // their server, into its own box, and card details never reach ours. What was paid is only ever told by our server.
-import { EU, euro, every, isPlan, planName, REMIND_DAYS, WITHDRAW_DAYS, type Order, type Plan, type PlanInfo } from "../shared/plans.ts"
+import { EU, euro, every, isPlan, isYearly, planName, REMIND_DAYS, WITHDRAW_DAYS, type Order, type Plan, type PlanInfo } from "../shared/plans.ts"
 import { LIFETIME, NO_VAT } from "../shared/terms.ts"
 import { el } from "./dom.ts"
 import { notIn } from "./gallery.ts"
@@ -46,26 +46,31 @@ const typed = { country: "", email: "" }
 
 function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, status: HTMLElement) {
   const title = "Order a plan", other = el("p", {}, el("a", { href: "/pricing" }, "Choose another plan"))
-  const no = info.granted ? "Your account is unlimited already. You do not need a plan." : info.contract?.plan === "lifetime" ? "You have lifetime already."
-    : info.contract?.endsAt && plan !== "lifetime" ? `Your subscription is cancelled and ends on ${onDate(info.contract.endsAt)}. You can buy a plan again after that, or lifetime at any time.`
-    : info.contract && plan !== "lifetime" ? "You have a subscription already. To change to the other one, cancel it and buy again when it has ended." : plan === "lifetime" && !info.lifetime ? "Lifetime cannot be bought right now. Write to the owner of this site." : ""
+  // The two that somebody can also buy in place of a subscription, or besides lifetime
+  const has = info.contract, business = plan === "commercial", offer = plan === "lifetime" || business ? info[plan] : undefined
+  const no = has?.plan === "commercial" ? (business ? "You have this plan already." : `Your subscription for commercial use includes what the other plans give. ${has.endsAt ? `It is cancelled and ends on ${onDate(has.endsAt)}. You can buy another plan after that.` : "To change, cancel it and buy again when it has ended."}`)
+    : business ? (offer ? "" : has?.plan === "lifetime" && has.withdrawUntil ? `You can still withdraw from lifetime. You can add commercial use after ${onDate(has.withdrawUntil + 86_400_000)}.` : "This plan cannot be bought right now. Write to the owner of this site.")
+    : info.granted ? "Your account is unlimited already. You do not need a plan." : has?.plan === "lifetime" ? "You have lifetime already."
+    : has?.endsAt && plan !== "lifetime" ? `Your subscription is cancelled and ends on ${onDate(has.endsAt)}. You can buy a plan again after that, or lifetime at any time.`
+    : has && plan !== "lifetime" ? "You have a subscription already. To change to the other one, cancel it and buy again when it has ended." : plan === "lifetime" && !offer ? "Lifetime cannot be bought right now. Write to the owner of this site." : ""
   if (no) return page(app, title, status, el("p", {}, no), el("a", { className: "primary", href: "/account" }, "Your account"))
-  const { amount, credit } = plan === "lifetime" ? info.lifetime! : { amount: price, credit: 0 }
+  const { amount, credit } = offer ?? { amount: price, credit: 0 }, unit = isYearly(plan) ? "year" : "month"
 
   const names = new Intl.DisplayNames(["en"], { type: "region" }), countries = EU.map((c) => [c, names.of(c)!] as const).sort((a, b) => a[1].localeCompare(b[1], "en"))
   const select = el("select", { name: "country", autocomplete: "country", required: true }, el("option", { value: "" }, "Choose your country"), ...countries.map(([value, text]) => el("option", { value }, text)), el("option", { value: "other" }, "My country is not listed"))
   select.value = typed.country
-  const country = field("Country where you live", select, () => (select.value ? "" : "Choose your country."))
-  const email = emailField(typed.email || info.contract?.email, "The confirmation, receipts and everything about your plan go there. Nothing else.")
+  const country = field(business ? "Country where you live, or where your business is" : "Country where you live", select, () => (select.value ? "" : "Choose your country."))
+  const email = emailField(typed.email || has?.email, "The confirmation, receipts and everything about your plan go there. Nothing else.")
   const mail = el("dd", {}), abroad = el("p", { className: "heed", role: "status" }), button = el("button", { type: "submit", className: "primary order" }, "Order with obligation to pay")
-  const rows: [string, string | HTMLElement][] = [["Plan", planName(plan)], ["You get", "As many minis in your gallery as you want"], ["Billing", plan === "lifetime" ? "Once, nothing renews" : `Now, and then every ${plan} until you cancel`]]
-  const rules = plan === "lifetime" ? [LIFETIME, ...(info.contract ? ["Your subscription ends once this is paid. Nothing is charged for it any more."] : [])]
-    : [`It renews for another ${plan} at the same price until you cancel.${plan === "year" ? ` We remind you by email ${REMIND_DAYS} days ahead.` : ""}`, "You can cancel at any time. It then ends when the paid period is over.", "Your card is saved at SumUp for the renewals."]
+  const rows: [string, string | HTMLElement][] = [["Plan", planName(plan)], ["You get", `${business ? "You may sell what you make here, and use it in your business. " : ""}As many minis in your gallery as you want`], ["Billing", plan === "lifetime" ? "Once, nothing renews" : `Now, and then every ${unit} until you cancel`]]
+  const ends = !has ? [] : has.plan === "lifetime" ? ["Your lifetime plan waits while this subscription runs, and goes on when it ends."] : ["Your subscription so far ends once this is paid. Nothing is charged for it any more."]
+  const rules = plan === "lifetime" ? [LIFETIME, ...ends]
+    : [...ends, `It renews for another ${unit} ${credit ? `for ${euro(price)}` : "at the same price"} until you cancel.${isYearly(plan) ? ` We remind you by email ${REMIND_DAYS} days ahead.` : ""}`, "You can cancel at any time. It then ends when the paid period is over.", "Your card is saved at SumUp for the renewals."]
   const sum = el("section", { className: "sum", "aria-labelledby": "sum" }, el("h2", { id: "sum" }, "Your order"),
-    el("p", { className: "total" }, `${euro(amount)}${every(plan)}`),
+    el("p", { className: "total" }, credit && plan !== "lifetime" ? `${euro(amount)} now, then ${euro(price)}${every(plan)}` : `${euro(amount)}${every(plan)}`),
     el("dl", { className: "facts" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))), ...(credit ? [el("div", {}, el("dt", {}, "Taken off"), el("dd", {}, `${euro(credit)} of ${euro(price)}, for the days left in your subscription`))] : []), el("div", {}, el("dt", {}, "Email address"), mail)),
     el("ul", {}, ...rules.map((r) => el("li", {}, r)), el("li", {}, `You can withdraw within ${WITHDRAW_DAYS} days and get everything back.`), el("li", {}, `Total price. ${NO_VAT}`)),
-    el("p", {}, link("/terms", "Terms"), " · ", link("/terms#withdrawal", "Withdrawal notice")), button)
+    el("p", {}, link("/terms", "Terms"), " · ", business && link("/terms#commercial", "What commercial use means"), business && " · ", link("/terms#withdrawal", "Withdrawal notice")), button)
   const show = () => {
     const out = select.value === "other"
     abroad.textContent = out ? "Paid plans are not available in your country yet. You can go on using Gridlings for free, nothing changes for you." : ""
@@ -102,7 +107,7 @@ function follow(app: HTMLElement, first: Order, focus = false) {
   const failed = (title: string, text: string) => [title, el("p", {}, text), el("button", { type: "button", className: "primary", onclick: () => void again() }, "Try again")] as const
   run(app, first, focus, () => ask<Order>("POST", `/api/orders/${first.id}/check`), (o) => {
     switch (o.state) {
-      case "active": return ["Your plan is active", el("p", {}, `Thank you. All your minis are unlimited now, for as long as your plan runs. We are sending the confirmation${o.email ? ` to ${o.email}` : ""}.`),
+      case "active": return ["Your plan is active", el("p", {}, `Thank you. ${o.plan === "commercial" ? "You may now sell what you make here, and use it in your business. " : ""}All your minis are unlimited now, for as long as your plan runs. We are sending the confirmation${o.email ? ` to ${o.email}` : ""}.`),
         el("dl", { className: "facts" }, ...[["Contract number", o.id], ["Plan", planName(o.plan)], ["Paid", euro(o.amount)]].map(([k, v]) => el("div", {}, el("dt", {}, k!), el("dd", {}, v!)))),
         el("div", { className: "tools-row" }, el("a", { className: "primary", href: "/gallery" }, "Your gallery"), el("a", { className: "secondary", href: "/account" }, "Your account"))]
       case "unsaved": return failed("Your card was not saved", "Nothing was charged. A subscription needs a saved card: “Save for future payments” must be on in the form.")

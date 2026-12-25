@@ -176,6 +176,25 @@ try {
   await dora.getByRole("link", { name: "Use another card" }).click(); await dora.getByText("we charge the €1 that is due to it").waitFor(); await shot(dora, "card-due"); assert.doesNotMatch(await dora.locator("#app").innerText(), /Nothing is charged/); sumup.decline = false
   await dora.getByRole("button", { name: "Enter another card" }).click(); await dora.getByText("Right after it, we charge the €1 that is due").waitFor(); const had = sumup.charges.length; await save(dora); await heading(dora, "Your new card is saved"); await dora.getByText("We are charging the €1 that is due").waitFor(); await until("charged", () => sumup.charges.length === had + 1)
   step("after a declined renewal, the pages say that a new card is charged at once")
+
+  // Commercial use in place of the subscription, and later in front of lifetime
+  const mine = dora.locator(".plan"), sum = () => dora.locator(".sum").innerText(), pick = async () => { await dora.getByLabel("Country where you live").selectOption("DE"); await dora.getByRole("button", { name: "Order with obligation to pay" }).click() }
+  const takeBack = async () => { await dora.goto(`${site}/account`); await dora.getByRole("button", { name: /Withdraw and/ }).click(); await dora.getByRole("dialog").getByRole("button", { name: "Confirm withdrawal" }).click(); await dora.getByText("You have withdrawn").waitFor() }
+  await dora.goto(`${site}/pricing`); await dora.getByText("€19 for the first year").waitFor(); await dora.getByText("After the first year it is €20 a year").waitFor(); await dora.getByText("are for private use").waitFor(); await shot(dora, "pricing-commercial-instead")
+  await dora.getByRole("link", { name: "Choose commercial" }).click(); await heading(dora, "Order a plan"); assert.match(await sum(), /€19 now, then €20 a year[\s\S]*You may sell what you make here[\s\S]*every year until you cancel[\s\S]*€1 of €20[\s\S]*Your subscription so far ends[\s\S]*another year for €20/); await shot(dora, "checkout-commercial")
+  await pick(); await heading(dora, "Save your card"); await dora.getByText("we charge the first €19").waitFor(); await save(dora); await heading(dora, "Your plan is active"); await dora.getByText("You may now sell what you make here").waitFor(); assert.equal(sumup.charges.at(-1)!.amount, 1900)
+  await dora.goto(`${site}/account`); await until("the plan", async () => /Yearly subscription for commercial use, €20 a year[\s\S]*Next charge\s*€20 on/.test(await mine.innerText())); assert.equal(await mine.getByRole("link", { name: /Buy lifetime|Add commercial/ }).count(), 0); await shot(dora, "account-commercial")
+  await dora.goto(`${site}/checkout?plan=lifetime`); await dora.getByText("includes what the other plans give").waitFor()
+  await takeBack(); await dora.goto(`${site}/checkout?plan=lifetime`); await pick(); await heading(dora, "Pay"); await dora.getByRole("button", { name: "Pay", exact: true }).click(); await heading(dora, "Your plan is active")
+  await dora.goto(`${site}/pricing`); await dora.getByText("You can add this to lifetime after").waitFor(); assert.equal(await dora.getByRole("link", { name: "Choose commercial" }).count(), 0); await dora.goto(`${site}/checkout?plan=commercial`); await dora.getByText("You can still withdraw from lifetime").waitFor()
+  sql("UPDATE contracts SET started_at = started_at - ? WHERE plan = 'lifetime' AND state = 'active'", 20 * DAY)
+  await dora.goto(`${site}/account`); await mine.getByRole("link", { name: "Add commercial use for €20 a year" }).click(); await until("lifetime waits", async () => /€20 a year[\s\S]*Your lifetime plan waits/.test(await sum())); await pick(); await heading(dora, "Save your card"); await save(dora); await heading(dora, "Your plan is active")
+  await dora.goto(`${site}/account`); await until("lifetime is still there", async () => /Your other plans[\s\S]*Lifetime, €25 once[\s\S]*It waits/.test(await mine.innerText())); await shot(dora, "account-commercial-lifetime")
+  await dora.getByRole("button", { name: "Cancel subscription" }).click(); await dora.getByRole("dialog").getByText("Your lifetime plan then goes on").waitFor(); assert.doesNotMatch(await dora.getByRole("dialog").innerText(), /read-only/); await shot(dora, "account-commercial-cancel"); await dora.getByRole("dialog").getByRole("button", { name: "Keep subscription" }).click()
+  await takeBack(); await until("lifetime is back", async () => /Lifetime[\s\S]*Nothing renews/.test(await mine.innerText()))
+  await dora.goto(`${site}/terms#commercial`); await until("the terms open at the right place", () => dora.evaluate(() => Math.abs(document.getElementById("commercial")!.getBoundingClientRect().top) < 40)); await shot(dora, "terms-commercial")
+  assert.deepEqual(errors, [])
+  step("commercial use takes the place of a subscription, and lifetime waits behind it")
   assert.doesNotMatch(s.log.join(""), /@example|sup_sk|failed, will try/)
 } catch (e) {
   for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) { console.error(i, p.url(), (await p.locator("body").innerText().catch(() => "")).slice(0, 500)); }

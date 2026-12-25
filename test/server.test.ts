@@ -238,3 +238,15 @@ test("only through Cloudflare, and the last edit before a restart", async () => 
     assert.ok((await only.file(mini)).rev >= told, "every confirmed edit is saved")
   } finally { await only.stop() }
 })
+
+test("a posted link has a preview with a picture at its full address", async () => {
+  const mini = await s.create()
+  for (const path of ["/", `/m/${mini}`]) {
+    const html = await (await fetch(s.url + path, { headers: visitor() })).text()
+    if (/pages are missing/.test(html)) return
+    const picture = /property="og:image" content="([^"]+)"/.exec(html)?.[1]
+    assert.equal(picture, `${s.url}/preview.png`)
+    assert.doesNotMatch(html, /__ORIGIN__/)
+    assert.equal((await fetch(picture!, { headers: visitor() })).headers.get("content-type"), "image/png")
+  }
+})
