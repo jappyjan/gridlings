@@ -14,7 +14,7 @@ const github = await startGitHub(), s = await startServer((url) => ({ TRUST_PROX
 type Box = { x: number; y: number; width: number; height: number }
 
 async function tour(lang: Lang, width: number, height: number) {
-  const c = await context(lang, width, height), p = await page(c), front = lang === "en" ? "" : `/${lang}`, phone = width < 500
+  const c = await context(lang, width, height), p = await page(c, "Maximiliane Berg"), front = lang === "en" ? "" : `/${lang}`, phone = width < 500
   for (const [what, path] of [["start", front || "/"], ["guide-1", `${front}/guides/pixel-art-to-3d-print`], ["guide-2", `${front}/guides/multicolour-3mf-bambu-studio-orcaslicer`], ["guide-3", `${front}/guides/draw-with-ai-agents`], ["privacy", "/privacy"], ["imprint", "/imprint"], ["gallery-out", "/gallery"], ["missing", `${front}/nothing`]] as const) {
     await p.goto(site + path); await p.locator("h1, h2").first().waitFor(); await until("no waiting text", async () => !(await p.locator("main").textContent())!.includes(say(lang, "gallery.loading"))); await look(p, lang, what)
   }
@@ -30,6 +30,8 @@ async function tour(lang: Lang, width: number, height: number) {
     await p.getByRole("button", { name: say(lang, key), exact: true }).first().click(); await p.locator("dialog[open]").waitFor(); await look(p, lang, `dialog-${key}`); await p.keyboard.press("Escape")
   }
   await p.locator(".board").focus(); await p.keyboard.press("ArrowDown"); await p.keyboard.press("Space")
+  // The line below the canvas is as high with a long text as without one. Otherwise the canvas would move under the finger, and a stroke end somewhere else.
+  await until("it is in the history", async () => (await p.locator(".foot .log").textContent())!.includes(say(lang, "did.pencil"))); assert.equal(await p.locator(".foot").evaluate((e) => e.clientHeight), 44, `${lang} ${width}: the line below the canvas`)
   await p.evaluate(() => document.getElementById("history")!.showPopover()); await p.locator(".history li").first().waitFor(); await look(p, lang, "history")
   await p.locator(".history-head button").click(); await p.locator(".versions[open] .shots button").first().click(); await look(p, lang, "versions"); await p.keyboard.press("Escape")
   await p.evaluate(() => document.querySelectorAll<HTMLElement>("[popover]").forEach((e) => e.hidePopover()))

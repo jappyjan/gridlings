@@ -112,7 +112,7 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 .side > * { flex: none; }
 .view { position: relative; margin: 0 calc(-1 * max(16px, env(safe-area-inset-right))) 0 -16px; }
 .view:not(:has(.no3d)) { min-height: 270px; } /* also while the scene is in the dialog */
-.scene { position: relative; background: radial-gradient(circle at 50% 78%, #2f7a67, var(--mat) 45%, var(--mat-deep)); }
+.scene { position: relative; min-height: inherit; background: radial-gradient(circle at 50% 78%, #2f7a67, var(--mat) 45%, var(--mat-deep)); }
 .scene canvas { display: block; width: 100%; height: 270px; cursor: grab; touch-action: pan-y; }
 .scene canvas:active { cursor: grabbing; }
 .corner { position: absolute; right: 12px; top: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 4px; background: rgb(9 38 31 / .7); color: var(--on-mat); }
@@ -333,7 +333,8 @@ a.secondary { color: inherit; }
 
   .foot { padding: 0 max(12px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); min-height: 44px; gap: 0 8px; flex-wrap: wrap; }
   .foot .offline:not(:empty) { order: -1; flex: 0 0 100%; padding: 6px 8px 0; }
-  .foot .log { flex: 0 1 auto; max-width: calc(100% - 96px); }
+  /* Two buttons and two gaps: the one around the empty message counts. If this wrapped, the canvas would move under a finger. */
+  .foot .log { flex: 0 1 auto; max-width: calc(100% - 104px); }
   .steps { display: flex; }
   .steps button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; }
   .steps svg { width: 22px; height: 22px; }
@@ -377,6 +378,11 @@ a.secondary { color: inherit; }
   .print summary { padding: 10px 0; }
   .field input, .field select { min-height: 44px; }
   .toast { bottom: 172px; width: max-content; }
+}
+/* Very low, as on a desktop at 400 %: then the page scrolls, and something of the canvas is left. */
+@media (max-width: 860px) and (max-height: 330px) {
+  .studio, .studio body, .studio #app { height: auto; min-height: 100dvh; }
+  .studio #app { grid-template-rows: auto auto minmax(220px, 1fr) auto; }
 }
 @media (max-width: 860px) and (min-height: 501px) {
   .board { inset: 62px 0 calc(var(--foot, 44px) + 62px); width: 100%; height: calc(100% - var(--foot, 44px) - 124px); }
@@ -452,8 +458,8 @@ a.secondary { color: inherit; }
 .start { height: auto; overflow-x: clip; background: var(--blade); color: #17130a; font-size: 17px; line-height: 1.5; --pad: max(16px, 4vw, env(safe-area-inset-left), env(safe-area-inset-right)); }
 .start :focus-visible { outline-color: #17130a; }
 .start p { text-wrap: pretty; }
-.start h1, .start h2 { font: 830 clamp(32px, 4.1vw, 62px)/.98 var(--wide); letter-spacing: -.035em; text-wrap: balance; }
-.start h1 { font-size: clamp(36px, 5.4vw, 84px); }
+.start h1, .start h2 { font: 830 clamp(min(32px, 8vw), 4.1vw, 62px)/.98 var(--wide); letter-spacing: -.035em; text-wrap: balance; }
+.start h1 { font-size: clamp(min(36px, 8vw), 5.4vw, 84px); }
 .start .top { position: relative; padding: max(14px, env(safe-area-inset-top)) var(--pad) 14px; }
 .start .wordmark { font-size: 30px; }
 .ways-in { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; font-size: 16px; }
@@ -470,6 +476,8 @@ a.secondary { color: inherit; }
 .scene3d .solid { opacity: 0; }
 .scene3d.on .solid { opacity: 1; }
 .scene3d.on canvas:first-child { visibility: hidden; }
+/* The first text needs the whole screen. */
+.scene3d.full canvas { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) { .scene3d .solid { transition: opacity .2s; } .scene3d.on canvas:first-child { transition: visibility 0s .2s; } }
 .steps-text { position: relative; width: 48%; margin-top: -100svh; padding-left: var(--pad); }
 .step { min-height: 125svh; display: grid; align-content: center; font-size: 20px; }

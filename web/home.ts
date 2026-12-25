@@ -92,6 +92,8 @@ function film(app: HTMLElement, d: Doc) {
     const all = scene.clientHeight
     // Until it has a style the first step is as high as it was without a script, see style.css. WebKit only notices a new attribute.
     if (tall.matches && !words[0]!.hasAttribute("style")) words[0]!.setAttribute("style", "opacity: 1")
+    // On a small phone, a long text and a message above it may leave no room for the mini.
+    scene.classList.toggle("full", tall.matches && all - top.offsetHeight - words[0]!.offsetHeight < 2 * GAP + 40 && at() < 0.5)
     for (const [i, w] of words.entries()) {
       if (!tall.matches) { w.removeAttribute("style"); continue }
       const b = steps[i]!.getBoundingClientRect(), high = w.offsetHeight + GAP
