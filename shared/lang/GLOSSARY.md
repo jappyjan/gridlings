@@ -28,10 +28,24 @@ One word for one thing, in every text. What agents read stays English.
 | read-only (for everybody) | schreibgeschützt | en lecture seule | de solo lectura |
 | Best look | Schönste Optik | Plus beau rendu | Mejor aspecto |
 | Save filament | Filament sparen | Moins de filament | Ahorrar filamento |
+| plan | der Plan | la formule | el plan |
+| subscription | das Abo | l’abonnement | la suscripción |
+| lifetime (a plan) | der unbefristete Plan | la formule à vie | el plan de por vida |
+| to order | bestellen | commander | contratar |
+| to cancel (a subscription) | kündigen | résilier | cancelar |
+| to withdraw (from a contract) | widerrufen | se rétracter | desistir |
+| receipt | der Beleg | le reçu | el recibo |
+| terms | die AGB | les conditions | las condiciones |
+| withdrawal notice | die Widerrufsbelehrung | les informations sur la rétractation | la información sobre el desistimiento |
+| owner of the site | Betreiber dieser Seite | responsable du site | quien gestiona este sitio |
 | Author | Urheber/in | Auteur/trice | Autor/a |
 | Guest | Gast | Invité/e | Invitado/a |
 
-- **People are addressed** with "du", "tu" and "tú". The privacy notice and the imprint are formal: "Sie", "vous", "usted".
+- **People are addressed** with "du", "tu" and "tú". The privacy notice, the imprint, the terms and the withdrawal notice are formal: "Sie", "vous", "usted".
+  The pages about plans and the mails are not.
+- **Buttons that conclude or end a contract** have the words that the law asks for: "Zahlungspflichtig bestellen", "Commander avec obligation de paiement",
+  "Pedido con obligación de pago", "Vertrag hier widerrufen", "Renoncer au contrat ici". Do not make them nicer. The terms quote them, and a test compares.
+- **German and days:** `{days}` is put in as "14 Tage". Do not write "nach {days}" or "in den ersten {days}", which would need "Tagen".
 - **Neutral:** write around the gender of the reader where it can be done, as in "La connexion a réussi" instead of "Tu es connecté".
 - **Quotation marks:** “ ” in English, „ “ in German, « » with non-breaking spaces in French, « » without spaces in Spanish.
 - **French:** a non-breaking space goes before `? ! ; :` and between a number and its unit. A test looks for ordinary ones.

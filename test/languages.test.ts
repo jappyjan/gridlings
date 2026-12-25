@@ -13,6 +13,9 @@ import { es } from "../shared/lang/es/app.ts"
 import { fr } from "../shared/lang/fr/app.ts"
 import { GIVEN } from "../shared/names.ts"
 import { english, heard, LANGS, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
+import { LETTERS, SHOP, TERMS_TEXTS } from "../shared/lang/shop.ts"
+import { euro } from "../shared/plans.ts"
+import { asText, terms } from "../shared/terms.ts"
 import { report } from "../shared/solid.ts"
 import { starterIn, STARTERS } from "../shared/starters.ts"
 import { runTool, TOOLS, type Workspace } from "../shared/tools.ts"
@@ -20,7 +23,7 @@ import { sharedServer, startServer, tempDir, until, visitor } from "./harness.ts
 
 const APP: Record<Lang, Record<string, string | Plural>> = { en, de, fr, es }, OTHERS = LANGS.filter((l) => l !== "en")
 /** What must be the same in all languages: placeholders, names of texts that are put in, code and where links lead */
-const marks = (s: string) => [...s.matchAll(/\{[^}]+\}|\]\([\w-]+\)|`[^`]+`/g)].map((m) => m[0]).sort().join(" ")
+const marks = (s: string) => [...s.matchAll(/\{[^}]+\}|\]\([\w-]+\)|`[^`]+`|\[/g)].map((m) => m[0]).sort().join(" ")
 /** All texts of a tree, by where they stand. Of a pair for one and several, both must fit. */
 function flat(v: unknown, at = ""): [string, string][] {
   if (typeof v === "string") return [[at, v]]
@@ -37,7 +40,8 @@ function compare(what: string, all: Record<Lang, unknown>, same: RegExp) {
       assert.ok(text.trim(), `${what} ${lang} ${k} is not empty`)
       assert.equal(marks(text), marks(e), `${what} ${lang} ${k} has the same placeholders`)
       if (text === e && /[a-z]{3}.* .*[a-z]{3}/.test(text.replace(/\{\w+\}|Bambu Studio|OrcaSlicer/g, "")) && !same.test(k)) left.push(k)
-      if (lang === "fr") assert.doesNotMatch(text, / [?!;:»]|« |(\d|\{n\}) (minutes?|heures?|jours?|pouces?|pixels?|mm|g)\b/, `${what} fr ${k}: signs and units keep to their word or number`)
+      if (lang === "de") assert.doesNotMatch(text, /\b(nach|seit|vor|von|den ersten|der ersten|innerhalb|mit) \{(days|free|locked)\}/i, `${what} de ${k}: a number of days is put in as "14 Tage", not "14 Tagen"`)
+      if (lang === "fr") assert.doesNotMatch(text, / [?!;:»]|« |(\d|\{\w+\}) (minutes?|heures?|jours?|pouces?|pixels?|mm|g)\b|\d €/, `${what} fr ${k}: signs and units keep to their word or number`)
     }
     assert.deepEqual(left, [], `${what}: nothing is still English in ${lang}`)
   }
@@ -47,6 +51,9 @@ test("the texts of the app, the public pages and the legal pages are complete in
   compare("app", APP, /^(did\.none)$/)
   compare("public", TEXTS, /code$/)
   compare("legal", LEGAL, /^$/)
+  compare("paid plans", SHOP, /^$/)
+  compare("terms", TERMS_TEXTS, /^$/)
+  compare("mails", LETTERS, /^$/)
 })
 
 test("the guides call every button by a name that it has", () => {
@@ -59,6 +66,19 @@ test("plurals have both forms, and numbers are written as in the language", () =
   for (const lang of LANGS) for (const [k, v] of Object.entries(APP[lang])) assert.equal(typeof v, typeof (en as Record<string, unknown>)[k], `${lang} ${k}`)
   assert.equal(sayIn("de", ["mm", { n: 0.4 }]), "0,4\u00a0mm")
   assert.equal(sayIn("en", ["mm", { n: 0.4 }]), "0.4 mm")
+})
+
+test("the terms name every button as it is called, and are whole in every language", () => {
+  for (const lang of LANGS) {
+    const all = asText(terms({ operator: { name: "Anna Example", address: "Street 1, Town", contact: "anna@example.org" }, terms: { minis: 20, freeDays: 90, lockedDays: 30 } }, TERMS_TEXTS[lang], lang), lang)
+    for (const name of [SHOP[lang]["order.button"], APP[lang]["link.cancel"], APP[lang]["link.withdraw"]]) assert.ok(all.toLowerCase().includes((name as string).toLowerCase()), `${lang}: ${name}`)
+    assert.doesNotMatch(all, /\{\w+\}|undefined/, lang)
+    for (const fact of ["Anna Example", "Street 1, Town", "anna@example.org"]) assert.ok(all.includes(fact), `${lang}: ${fact}`)
+  }
+})
+
+test("prices are written as in the language", () => {
+  assert.deepEqual(LANGS.map((l) => [euro(1000, l), euro(150, l)]).flat().map((p) => p.replace(/\s/g, "_")), ["€10", "€1.50", "10_€", "1,50_€", "10_€", "1,50_€", "10_€", "1,50_€"])
 })
 
 test("a starter has its names in every language, and is the same drawing", () => {

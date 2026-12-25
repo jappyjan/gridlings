@@ -1,22 +1,23 @@
 // The part of the account page about the plan somebody bought. Nothing of it is there for anybody else.
-import { euro, every, planName, type Contract, type PlanInfo } from "../shared/plans.ts"
+import type { Contract, PlanInfo } from "../shared/plans.ts"
+import { t } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import type { Site } from "../shared/protocol.ts"
-import { afterwards, emailField, press, priced } from "./shop.ts"
-import { ask, confirm, onDate } from "./site.ts"
+import { afterwards, draft, emailField, fillIn, money, planName, press, priced, values } from "./shop.ts"
+import { ask, confirm, days, onDate } from "./site.ts"
 
 export const loadPlan = () => ask<PlanInfo>("GET", "/api/plan")
 const file = (href: string, text: string, label: string) => el("a", { href, download: "", "aria-label": label }, text)
 
 /** What the end of the account means for a plan, for the question before it. */
-export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? "" : `Your paid plan ends at once and cannot be restored.${i.contract.plan === "lifetime" ? " You lose lifetime." : " Your saved card is removed."} ${
-  i.whenDeleted ? (i.contract.withdrawUntil ? `This counts as a withdrawal: you get back ${euro(i.whenDeleted)}.` : `You get back ${euro(i.whenDeleted)} for the days that are left.`) : "Nothing is paid back."} Save your receipts first.`
+export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? "" : [t(i.contract.plan === "lifetime" ? "plan.lostLifetime" : "plan.lostCard"),
+  i.whenDeleted ? t(i.contract.withdrawUntil ? "plan.lostAll" : "plan.lostDays", { price: money(i.whenDeleted) }) : t("plan.lostNothing"), t("plan.lostReceipts")].join(" ")
 
-const history = (c: Contract) => c.payments.length > 0 && el("table", { className: "payments", "aria-label": `Payments for ${c.id}` },
-  el("thead", {}, el("tr", {}, ...["Date", "For", "Amount", "Receipt"].map((t) => el("th", { scope: "col" }, t)))),
-  el("tbody", {}, ...c.payments.map((p) => el("tr", {}, el("td", {}, onDate(p.at)), el("td", {}, p.twice ? "Paid twice" : `${planName(c.plan)}${p.from && p.until ? `, ${onDate(p.from)} to ${onDate(p.until)}` : ""}`),
-    el("td", { className: "amount" }, euro(p.amount), p.refunded > (p.onItsWay ?? 0) && el("div", {}, `${euro(p.refunded - (p.onItsWay ?? 0))} refunded`), !!p.onItsWay && el("div", {}, `${euro(p.onItsWay)} on its way back`)),
-    el("td", {}, file(`/api/plan/receipt/${p.id}`, "Download", `Download the receipt of ${onDate(p.at)}, ${euro(p.amount)}`))))))
+const history = (c: Contract) => c.payments.length > 0 && el("table", { className: "payments", "aria-label": t("plan.paymentsFor", { id: c.id }) },
+  el("thead", {}, el("tr", {}, ...(["plan.date", "plan.for", "plan.amount", "plan.receipt"] as const).map((x) => el("th", { scope: "col" }, t(x))))),
+  el("tbody", {}, ...c.payments.map((p) => el("tr", {}, el("td", {}, onDate(p.at)), el("td", {}, p.twice ? t("plan.paidTwice") : p.from && p.until ? t("plan.fromTo", { plan: planName(c.plan), from: onDate(p.from), until: onDate(p.until) }) : planName(c.plan)),
+    el("td", { className: "amount" }, money(p.amount), p.refunded > (p.onItsWay ?? 0) && el("div", {}, t("plan.refunded", { price: money(p.refunded - (p.onItsWay ?? 0)) })), !!p.onItsWay && el("div", {}, t("plan.onItsWay", { price: money(p.onItsWay!) }))),
+    el("td", {}, file(`/api/plan/receipt/${p.id}`, t("plan.download"), t("plan.downloadReceipt", { date: onDate(p.at), price: money(p.amount) })))))))
 
 /** `act` runs what a button does and shows what goes wrong, `again` shows the page anew and says something. */
 export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {
@@ -25,45 +26,48 @@ export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLEl
   const button = (text: string, title: string, yes: string, body: string[], path: string, done: (answer: any) => string, sent: object = {}) => {
     const b: HTMLButtonElement = el("button", { type: "button", className: "secondary" }, text)
     b.onclick = press(b, status, async () => {
-      if (await confirm(title, { yes, no: c?.plan === "lifetime" ? "Keep lifetime" : "Keep subscription" }, ...body.map((t) => el("p", {}, t)))) await again(done(await ask("POST", path, sent)))
+      if (await confirm(title, { yes, no: t(c?.plan === "lifetime" ? "plan.keepLifetime" : "plan.keep") }, ...body.map((x) => el("p", {}, x)))) await again(done(await ask("POST", path, sent)))
     })
     return b
   }
   const fact = (k: string, ...v: (Node | string | false)[]) => el("div", {}, el("dt", {}, k), el("dd", {}, ...v))
   const kids: (Node | false | undefined)[] = [], left = info.granted ? [] : [afterwards(terms)]
   if (c) {
-    const renews = !!c.next, change: HTMLButtonElement = el("button", { type: "button", className: "quiet", "aria-expanded": "false" }, "Change")
-    const address = emailField(c.email), save = el("button", { type: "submit", className: "secondary" }, "Save address")
-    const edit = el("form", { className: "acts", hidden: true, noValidate: true, "aria-label": "Change your email address" }, address.box, save)
+    const renews = !!c.next, change: HTMLButtonElement = el("button", { type: "button", className: "quiet", "aria-expanded": "false" }, t("plan.change"))
+    const address = emailField(c.email), save = el("button", { type: "submit", className: "secondary" }, t("plan.saveEmail"))
+    const edit = el("form", { className: "acts", hidden: true, noValidate: true, "aria-label": t("plan.changeEmail") }, address.box, save)
     edit.addEventListener("submit", press(save, status, async () => {
       if (!address.check()) return address.input.focus()
       const { email } = await ask<{ email: string }>("POST", "/api/plan/email", { email: address.input.value.trim() })
-      await again(`Mail about your plan goes to ${email} now.`)
+      await again(t("plan.emailSaved", { email }))
     }))
+    const typed = draft.take<Record<string, string>>()
+    if (typed) { fillIn(edit, typed); edit.hidden = false; change.ariaExpanded = "true" }
+    draft.keep(() => (edit.hidden ? {} : values(edit)))
     change.style.color = "inherit"
     change.onclick = () => { edit.hidden = !edit.hidden; change.ariaExpanded = String(!edit.hidden); if (!edit.hidden) address.input.focus() }
     kids.push(
       el("dl", { className: "facts" },
-        fact("Plan", c.plan === "lifetime" ? "Lifetime" : priced(c.plan, c.price)),
-        c.next && fact(c.next.failed ? "Next try" : "Next charge", `${euro(c.next.amount)} on ${onDate(c.next.at)}`),
-        !!c.endsAt && fact("Ends on", onDate(c.endsAt)),
-        fact("Contract number", el("code", {}, c.id)),
-        fact("Email address", c.email, " ", change)),
+        fact(t("shop.plan"), c.plan === "lifetime" ? planName(c.plan) : priced(c.plan, c.price)),
+        c.next && fact(t(c.next.failed ? "plan.nextTry" : "plan.nextCharge"), t("plan.on", { price: money(c.next.amount), date: onDate(c.next.at) })),
+        !!c.endsAt && fact(t("plan.endsOn"), onDate(c.endsAt)),
+        fact(t("shop.number"), el("code", {}, c.id)),
+        fact(t("shop.email"), c.email, " ", change)),
       edit,
-      c.next?.failed && el("p", { className: "urgent" }, "The last charge did not go through. Your plan goes on for now. If your card has changed, save the new one. We then charge it at once."),
-      !!c.wanted && el("p", {}, `You cancelled for ${onDate(c.wanted)}. It renews until that day is covered, and ends when that period is over. If you cancel again, it ends when the period you have paid for now is over.`),
-      !!c.endsAt && el("p", {}, `Nothing is charged any more. ${info.granted ? "" : afterwards(terms)} You can buy a plan again once this one has ended, or lifetime at any time.`),
-      c.plan === "lifetime" && el("p", {}, "Your minis stay for as long as Gridlings is operated. Nothing renews."),
+      c.next?.failed && el("p", { className: "urgent" }, t("plan.declined")),
+      !!c.wanted && el("p", {}, t("plan.wanted", { date: onDate(c.wanted!) })),
+      !!c.endsAt && el("p", {}, [t("plan.nothingMore"), ...left, t("plan.buyAgain")].join(" ")),
+      c.plan === "lifetime" && el("p", {}, t("plan.lifetimeStays")),
       el("div", { className: "acts" },
-        renews && button("Cancel subscription", "Cancel your subscription?", "Cancel subscription", [c.next!.due ? "The period you have paid for is over, so your subscription ends at once. You owe nothing." : `It ends on ${onDate(c.next!.at)}, when the period you have paid for is over. Until then everything stays as it is.`, "Nothing is charged any more, and your saved card is removed at SumUp.", ...left], "/api/plan/cancel", (a: { endsAt: number }) => `Your subscription is cancelled ${a.endsAt > Date.now() ? `and ends on ${onDate(a.endsAt)}` : "and has ended"}. We are sending a confirmation.`),
-        c.endNow !== undefined && c.endNow > 0 && button(`End now and get ${euro(c.endNow)} back`, "End your subscription now?", "End now", [`It ends at once. You get back ${euro(c.endNow)} for the days that are left, to the means of payment you used.`, ...left], "/api/plan/end-now", (a: { refund: number }) => `Your subscription has ended. You get back ${euro(a.refund)}.`),
-        !!c.withdrawUntil && button("Withdraw and get everything back", "Withdraw from the contract?", "Confirm withdrawal", [`You can do this until ${onDate(c.withdrawUntil)}. Your plan ends at once, and you get back everything you paid for it, to the means of payment you used.`, ...(info.restores ? [`Your subscription then goes on until ${onDate(info.restores)}, for the days that were left. It does not renew.`]
-          : info.granted ? [] : [`The usual free limits apply again. Minis that are over them are read-only, and are deleted ${terms.lockedDays} days later at the earliest.`])], "/api/plan/withdraw", (a: { refund: number }) => `You have withdrawn from the contract and get back ${euro(a.refund)}. We are sending a confirmation.`, { contract: c.id }),
-        renews && el("a", { className: "secondary", href: "/checkout?card" }, "Use another card"),
-        c.plan !== "lifetime" && info.lifetime && el("a", { className: "secondary", href: "/checkout?plan=lifetime" }, `Buy lifetime for ${euro(info.lifetime.amount)}`)),
-      el("h3", {}, "Payments"), history(c) || el("p", {}, "None yet."),
-      el("p", {}, file(`/api/plan/contract/${c.id}`, "Download the contract", `Download the contract ${c.id}, with the terms and the withdrawal notice`), ", with the terms and the withdrawal notice."))
+        renews && button(t("plan.cancel"), t("plan.cancelAsk"), t("plan.cancel"), [c.next!.due ? t("plan.cancelNow") : t("plan.cancelOn", { date: onDate(c.next!.at) }), t("plan.cancelCard"), ...left], "/api/plan/cancel", (a: { endsAt: number }) => a.endsAt > Date.now() ? t("plan.cancelled", { date: onDate(a.endsAt) }) : t("plan.cancelledNow")),
+        c.endNow !== undefined && c.endNow > 0 && button(t("plan.end", { price: money(c.endNow) }), t("plan.endAsk"), t("plan.endYes"), [t("plan.endWhy", { price: money(c.endNow) }), ...left], "/api/plan/end-now", (a: { refund: number }) => t("plan.ended", { price: money(a.refund) })),
+        !!c.withdrawUntil && button(t("plan.withdraw"), t("plan.withdrawAsk"), t("back.button"), [t("plan.withdrawWhy", { date: onDate(c.withdrawUntil) }), ...(info.restores ? [t("plan.withdrawRestores", { date: onDate(info.restores) })]
+          : info.granted ? [] : [t("plan.withdrawLimits", { locked: days(terms.lockedDays) })])], "/api/plan/withdraw", (a: { refund: number }) => t("plan.withdrawn", { price: money(a.refund) }), { contract: c.id }),
+        renews && el("a", { className: "secondary", href: "/checkout?card" }, t("card.title")),
+        c.plan !== "lifetime" && info.lifetime && el("a", { className: "secondary", href: "/checkout?plan=lifetime" }, t("plan.buyLifetime", { price: money(info.lifetime.amount) }))),
+      el("h3", {}, t("plan.payments")), history(c) || el("p", {}, t("plan.noPayments")),
+      el("p", {}, file(`/api/plan/contract/${c.id}`, t("plan.contract"), `${t("plan.contractOf", { id: c.id })}, ${t("plan.contractWith")}`), `, ${t("plan.contractWith")}.`))
   }
-  if (ended.length) kids.push(el("h3", {}, "Earlier plans"), ...ended.flatMap((e) => [el("p", {}, `${planName(e.plan)}, ${euro(e.price)}${every(e.plan)}, ${e.id}. `, file(`/api/plan/contract/${e.id}`, "Download the contract", `Download the contract ${e.id}`)), history(e) as HTMLElement]))
-  return el("section", { className: "plan", "aria-labelledby": "plan" }, el("h2", { id: "plan" }, "Your plan"), ...kids.filter((k): k is Node => !!k))
+  if (ended.length) kids.push(el("h3", {}, t("plan.earlier")), ...ended.flatMap((e) => [el("p", {}, `${priced(e.plan, e.price)}, ${e.id}. `, file(`/api/plan/contract/${e.id}`, t("plan.contract"), t("plan.contractOf", { id: e.id }))), history(e) as HTMLElement]))
+  return el("section", { className: "plan", "aria-labelledby": "plan" }, el("h2", { id: "plan" }, t("plan.yours")), ...kids.filter((k): k is Node => !!k))
 }

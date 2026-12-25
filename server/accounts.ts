@@ -192,7 +192,7 @@ export class Accounts {
       if (e instanceof Refusal || code === undefined) throw e
       // A rule of the tables stopped it, such as one plan at a time. The database itself is fine.
       if ((code & 0xff) === 19) complain("rule", `A change to the paid plans was stopped, because it breaks a rule of the database: ${(e as Error).message}`)
-      if ((code & 0xff) === 19) throw new Refusal(409, "Something else happened to your plan at the same moment. Reload the page and look before you try again.")
+      if ((code & 0xff) === 19) throw new Refusal(409, ["shopNo.meanwhile"])
       this.#excuse(e)
       throw down()
     }

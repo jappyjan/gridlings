@@ -1,5 +1,6 @@
 // The privacy notice, the imprint and the terms of paid plans. The texts are in shared/lang/<language>: drafts for the owner of the site to review.
 import type { LegalTexts } from "../shared/lang/en/legal.ts"
+import type { TermsTexts } from "../shared/lang/en/terms.ts"
 import { KEEP_YEARS, WITHDRAW_DAYS } from "../shared/plans.ts"
 import type { Site } from "../shared/protocol.ts"
 import { spoken, t, type Lang } from "../shared/say.ts"
@@ -13,6 +14,12 @@ const TEXTS: Record<Lang, () => Promise<LegalTexts>> = {
   de: () => import("../shared/lang/de/legal.ts").then((m) => m.de),
   fr: () => import("../shared/lang/fr/legal.ts").then((m) => m.fr),
   es: () => import("../shared/lang/es/legal.ts").then((m) => m.es),
+}
+const CONTRACT: Record<Lang, () => Promise<TermsTexts>> = {
+  en: () => import("../shared/lang/en/terms.ts").then((m) => m.en),
+  de: () => import("../shared/lang/de/terms.ts").then((m) => m.de),
+  fr: () => import("../shared/lang/fr/terms.ts").then((m) => m.fr),
+  es: () => import("../shared/lang/es/terms.ts").then((m) => m.es),
 }
 const operator = (s: Site | null, x: LegalTexts) => s?.operator
   ? el("address", {}, s.operator.name, "\n", s.operator.address, "\n\n", s.operator.contact)
@@ -34,12 +41,12 @@ export async function openImprint(app: HTMLElement) {
 const section = (s: Section) => { const e = part(s.title, ...s.body.map(p)); if (s.id) e.id = s.id; return e }
 
 export async function openTerms(app: HTMLElement) {
-  const s = await site()
-  if (!s?.shop) return page(app, "Terms", el("p", { role: "alert" }, s ? "Nothing is sold on this site." : "This page could not be loaded. Check your connection and reload it."))
-  const all = terms({ operator: s.operator, terms: s.terms }), parts = all.map(section)
-  page(app, "Terms for paid plans", el("div", { className: "text terms-text" },
-    p("These terms apply if you buy a plan. Drawing, sharing and exporting are free and need no contract."), ...parts,
-    el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(asText(all), "gridlings-terms.txt", "text/plain") }, "Save as text"))))
+  const lang = spoken(), [s, x] = await Promise.all([site(), CONTRACT[lang]().catch(() => null)])
+  if (!s?.shop || !x) return page(app, t("link.terms"), el("p", { role: "alert" }, t(s && x ? "shop.nothing" : "shop.unreached")))
+  const all = terms({ operator: s.operator, terms: s.terms }, x, lang), parts = all.map(section)
+  page(app, x.title, el("div", { className: "text terms-text" },
+    p(x.intro), ...parts,
+    el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(asText(all, lang), "gridlings-terms.txt", "text/plain") }, t("shop.save")))))
   if (location.hash !== "#withdrawal") return
   const there = () => document.getElementById("withdrawal")!.scrollIntoView()
   there()

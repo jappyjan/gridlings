@@ -1,7 +1,8 @@
 // Brings contracts.ts and the provider together: takes orders, and once a minute charges, refunds and looks at what is
 // still open. Whatever is done at the provider is written down before, so after a crash it is clear what to ask about.
 import { randomBytes } from "node:crypto"
-import { isPlan, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
+import { euro, isPlan, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
+import { isLang, type Lang } from "../shared/say.ts"
 import type { Account, Accounts } from "./accounts.ts"
 import { cleanEmail, cleanNumber, Contracts, sameEmail, type Pay, type Q, type Row } from "./contracts.ts"
 import * as letters from "./letters.ts"
@@ -20,6 +21,8 @@ const REFUND_MS = 10 * MINUTE
 export const NOTIFY = "/api/sumup"
 
 type Refund = { id: number; payment: number; amount: number; state: "due" | "sent"; sent_at: number | null; tries: number }
+/** Pages say which language they are in. One from before there was a choice was English. */
+const heardFrom = (lang: unknown): Lang => (isLang(lang) ? lang : "en")
 const later = (tries: number, least = 10 * MINUTE) => Date.now() + Math.min(DAY, least * 2 ** tries)
 
 /** A job that never runs twice at the same time. Whoever asks meanwhile gets another round. */
@@ -79,7 +82,7 @@ export class Billing {
     return mine
   }
   #needTill(): Till {
-    if (!this.#till) throw new Refusal(503, "Payments are not available at the moment. Try again later, or write to the owner of this site.")
+    if (!this.#till) throw new Refusal(503, ["shopNo.pays"])
     return this.#till
   }
 
@@ -92,33 +95,33 @@ export class Billing {
     return price - credit >= 100 ? { amount: price - credit, credit } : undefined
   }
 
-  /** `seen`: the price on the page. Closes an earlier order of the same person first, so there is never more than one. */
-  order(me: Account, wish: { plan?: unknown; country?: unknown; email?: unknown; amount?: unknown }): Promise<Order> {
+  /** `amount`: the price on the page. `lang`: its language, in which the contract is concluded then. Closes an earlier order of the same person first, so there is never more than one. */
+  order(me: Account, wish: { plan?: unknown; country?: unknown; email?: unknown; amount?: unknown; lang?: unknown }): Promise<Order> {
     return this.#alone(`account ${me.id}`, async () => {
       const { plan } = wish, email = cleanEmail(wish.email)
       this.#needTill()
-      if (!this.selling) throw new Refusal(409, "Nothing is on sale at the moment.")
+      if (!this.selling) throw new Refusal(409, ["pricing.nothing"])
       const offer = offers(wish.country, this.shop.prices)
-      if (!offer) throw new Refusal(403, "Paid plans are only available in the EU for now. You can go on using Gridlings for free.")
+      if (!offer) throw new Refusal(403, ["shopNo.country"])
       const price = isPlan(plan) ? offer.prices[plan] : undefined
-      if (!isPlan(plan) || !price) throw new Refusal(409, "This plan is not on sale at the moment.")
-      if (!email) throw new Refusal(400, "Enter an email address like name@example.com. We send the confirmation there.")
+      if (!isPlan(plan) || !price) throw new Refusal(409, ["shopNo.plan"])
+      if (!email) throw new Refusal(400, ["shopNo.email"])
       const before = this.#books((q) => this.contracts.of(q, me.id, "open"))
       if (before) try { await this.#alone(before.id, () => this.#abandon(before.id)) } catch (e) {
         this.#say(e)
-        throw new Refusal(503, "We cannot check your earlier order right now. If you have paid it, do not pay again. Otherwise try again in a few minutes.")
+        throw new Refusal(503, ["shopNo.before"])
       }
       const made = this.#books((q) => {
         const now = this.contracts.of(q, me.id, "active")
-        if (this.contracts.granted(q, me.id)) throw new Refusal(409, "Your account is unlimited already, because the owner of this site lifted its limits. You do not need a plan.")
-        if (now?.plan === "lifetime") throw new Refusal(409, "You have lifetime already.")
-        if (now && plan !== "lifetime") throw new Refusal(409, "You have a subscription already. To change to the other one, cancel it and buy again when it has ended.")
-        if (now && this.contracts.payments(q, now.id).some((p) => p.kind === "renewal" && (p.state === "new" || p.state === "open"))) throw new Refusal(409, "Your subscription is being renewed right now. Try again in half an hour.")
-        if (this.contracts.of(q, me.id, "open")) throw new Refusal(409, "Another order is open. Close it first, or try again in a few minutes.")
+        if (this.contracts.granted(q, me.id)) throw new Refusal(409, ["shopNo.granted"])
+        if (now?.plan === "lifetime") throw new Refusal(409, ["shopNo.lifetime"])
+        if (now && plan !== "lifetime") throw new Refusal(409, ["shopNo.subscription"])
+        if (now && this.contracts.payments(q, now.id).some((p) => p.kind === "renewal" && (p.state === "new" || p.state === "open"))) throw new Refusal(409, ["shopNo.renewing"])
+        if (this.contracts.of(q, me.id, "open")) throw new Refusal(409, ["shopNo.open"])
         const total = plan === "lifetime" ? this.#lifetime(price, now) : { amount: price, credit: 0 }
-        if (!total) throw new Refusal(409, "Lifetime cannot be bought right now, because the time left in your subscription is worth as much. Write to the owner of this site.")
-        if (wish.amount !== total.amount) throw new Refusal(409, "The price has changed. Reload the page and check it before you order.")
-        const c = this.contracts.open(q, { account: me.id, provider: offer.provider, country: wish.country as string, email, plan, price, replaces: now, customer: `gridlings-${randomBytes(12).toString("hex")}` })
+        if (!total) throw new Refusal(409, ["shopNo.worth"])
+        if (wish.amount !== total.amount) throw new Refusal(409, ["shopNo.price"])
+        const c = this.contracts.open(q, { account: me.id, provider: offer.provider, country: wish.country as string, email, plan, price, replaces: now, lang: heardFrom(wish.lang), customer: `gridlings-${randomBytes(12).toString("hex")}` })
         // A subscription only saves the card first. What it costs is charged right after that.
         return { c, p: plan === "lifetime" ? this.contracts.try(q, c, "first", 1, price - c.credit, FORM_MS) : this.contracts.try(q, c, "card", 1, 0, FORM_MS) }
       })
@@ -128,7 +131,7 @@ export class Billing {
         } catch (e) {
           this.#say(e)
           this.#books((q) => { this.contracts.lookLater(q, made.p, 0); this.contracts.giveUp(q, this.contracts.get(q, made.c.id)!) })
-          throw new Refusal(503, "The payment provider cannot be reached. Nothing was ordered or charged. Try again in a few minutes.")
+          throw new Refusal(503, ["shopNo.provider"])
         }
         return this.#show(made.c.id)
       })
@@ -159,7 +162,7 @@ export class Billing {
   check(me: Account, number: unknown): Promise<Order> {
     const id = cleanNumber(number)
     return this.#alone(id, async () => {
-      const mine = () => { const c = this.#books((q) => this.contracts.get(q, id)); if (!c || c.account !== me.id) throw new Refusal(404, "There is no such order in your account."); return c }
+      const mine = () => { const c = this.#books((q) => this.contracts.get(q, id)); if (!c || c.account !== me.id) throw new Refusal(404, ["shopNo.order"]); return c }
       let c = mine(), seen: Look["state"] | undefined, unsure = false
       if (c.state === "active" && c.period > 0) return this.#show(id)
       const open = this.#books((q) => this.contracts.payments(q, id)).findLast((p) => p.state === "new" || p.state === "open")
@@ -205,13 +208,13 @@ export class Billing {
     return this.#alone(`account ${me.id}`, async () => {
       this.#needTill()
       const c = this.#mustHave(me)
-      if (c.plan === "lifetime" || c.ends_at) throw new Refusal(409, "Nothing is charged any more, so you need no other card.")
+      if (c.plan === "lifetime" || c.ends_at) throw new Refusal(409, ["shopNo.noCard"])
       return this.#alone(c.id, async () => {
         try {
           for (const p of this.#books((q) => this.contracts.payments(q, c.id)).filter((p) => p.kind === "card" && (p.state === "new" || p.state === "open"))) await this.#settle(p.id, true)
           const p = this.#books((q) => this.contracts.try(q, c, "card", c.period, 0, FORM_MS))
           await this.#prepare(p, c)
-        } catch (e) { this.#say(e); throw new Refusal(503, "The payment provider cannot be reached. Your card so far stays. Try again in a few minutes.") }
+        } catch (e) { this.#say(e); throw new Refusal(503, ["shopNo.providerCard"]) }
         return this.#showCard(c.id)
       })
     })
@@ -236,7 +239,7 @@ export class Billing {
 
   #mustHave(me: Account): Row {
     const c = this.#books((q) => this.contracts.of(q, me.id, "active"))
-    if (!c) throw new Refusal(409, "You have no paid plan.")
+    if (!c) throw new Refusal(409, ["shopNo.none"])
     return c
   }
   info(me: Account): PlanInfo {
@@ -248,7 +251,7 @@ export class Billing {
   }
   /** All of it happens at once in the database. The provider is told right after. */
   #act<T>(me: Account, f: (q: Q, c: Row) => T): T {
-    const v = this.#books((q) => { const c = this.contracts.of(q, me.id, "active"); if (!c) throw new Refusal(409, "You have no paid plan."); return f(q, c) })
+    const v = this.#books((q) => { const c = this.contracts.of(q, me.id, "active"); if (!c) throw new Refusal(409, ["shopNo.none"]); return f(q, c) })
     this.#changed()
     this.kick()
     return v
@@ -256,16 +259,16 @@ export class Billing {
   cancel(me: Account) { return this.#act(me, (q, c) => this.contracts.cancel(q, c)) }
   endNow(me: Account) { return this.#act(me, (q, c) => this.contracts.endNow(q, c)) }
   withdraw(me: Account, id: unknown) {
-    return this.#act(me, (q, c) => { if (c.id !== id) throw new Refusal(409, "Your plan has changed. Reload the page."); return this.contracts.withdraw(q, c) })
+    return this.#act(me, (q, c) => { if (c.id !== id) throw new Refusal(409, ["shopNo.changed"]); return this.contracts.withdraw(q, c) })
   }
   email(me: Account, address: unknown) {
     const email = cleanEmail(address)
-    if (!email) throw new Refusal(400, "Enter an email address like name@example.com.")
+    if (!email) throw new Refusal(400, ["wrong.email"])
     return this.#act(me, (q, c) => {
       if (c.email === email) return email
       // Each change writes to the address so far. Another spelling of the same one is no change.
       if (!sameEmail(c.email, email)) {
-        if (!addresses.take(me.id)) throw new Refusal(429, "You have changed the address several times already. Try again in a few hours.")
+        if (!addresses.take(me.id)) throw new Refusal(429, ["shopNo.addresses"])
         this.contracts.send(q, c.email, letters.newAddress(this.#from, c))
       }
       q("UPDATE contracts SET email = ? WHERE account = ?").run(email, me.id)
@@ -274,38 +277,38 @@ export class Billing {
   }
 
   /** The public forms. Nothing they return or throw tells whether there is such a contract. */
-  notice(n: { what: "cancellation" | "withdrawal"; contract: unknown; email: unknown; name?: string; cause?: string; wanted?: number; now?: boolean }, mayWriteToStrangers: () => boolean): { at: number; contract: string } {
+  notice(n: { what: "cancellation" | "withdrawal"; contract: unknown; email: unknown; name?: string; cause?: string; wanted?: number; now?: boolean; lang?: unknown }, mayWriteToStrangers: () => boolean): { at: number; contract: string } {
     const email = cleanEmail(n.email), id = cleanNumber(n.contract), at = Date.now()
-    if (!email) throw new Refusal(400, "Enter the email address that our mails about your plan go to, like name@example.com.")
+    if (!email) throw new Refusal(400, ["shopNo.formEmail"])
     this.#books((q) => {
       // Nobody has paid for an order that never began, so anybody may have entered any address there.
       const found = this.contracts.get(q, id), c = found?.started_at && sameEmail(found.email, email) ? found : undefined
-      const own = `${n.name ? `\n\nName: ${n.name}` : ""}${n.cause ? `\n\nFor good cause: ${n.cause}` : ""}`
-      const typed = [`Contract number: ${typeof n.contract === "string" ? n.contract.slice(0, 100) : ""}`, `Email address: ${email}`, `Received: ${letters.time(at)}`, ...(n.wanted ? [`Wanted for: ${letters.date(n.wanted)}`] : []), ...(n.name ? [`Name: ${n.name}`] : []), ...(n.cause ? [`Reason: ${n.cause}`] : [])].join("\n")
+      const own = letters.typed(c, n)
+      const typed = [`Contract number: ${typeof n.contract === "string" ? n.contract.slice(0, 100) : ""}`, `Email address: ${email}`, `Received: ${letters.time(at, "en")}`, ...(n.wanted ? [`Wanted for: ${letters.date(n.wanted, "en")}`] : []), ...(n.name ? [`Name: ${n.name}`] : []), ...(n.cause ? [`Reason: ${n.cause}`] : [])].join("\n")
       const ask = (why: string) => this.contracts.tellOwner(q, `${n.what} to look at`, `Somebody sent a ${n.what} with the public form. ${why}`, typed)
       if (!c) {
         // Not lost without a word: whoever sent it is told to use another way.
-        if (!strangers.take("all")) throw new Refusal(429, "There are too many messages at the moment. Write to the owner of this site by email: that counts just the same.", 600)
+        if (!strangers.take("all")) throw new Refusal(429, ["shopNo.formsAll"], 600)
         ask("The contract number and the email address do not belong to a contract. Nothing was done.")
-        if (mayWriteToStrangers()) this.contracts.send(q, email, letters.received(this.#from, n.what, at))
+        if (mayWriteToStrangers()) this.contracts.send(q, email, letters.received(this.#from, n.what, at, heardFrom(n.lang)))
         return
       }
       // Sent again and again, it still counts, but does not fill anybody's mailbox.
       const answers = noticeMail.take(c.id), tell = answers || noticeOwner.take(c.id)
       const leave = (about: string, why: string) => { if (tell) ask(why); if (answers) this.contracts.send(q, c.email, letters.receivedFor(this.#from, c, n.what, at, about, own)) }
-      if (c.state !== "active") return leave("This contract has ended already, or never began. Somebody looks at your message and writes to you if there is more to do.", `Contract ${c.id} is not active (${c.why ?? c.state}). Nothing was done.`)
+      if (c.state !== "active") return leave(letters.say(c, "form.ended"), `Contract ${c.id} is not active (${c.why ?? c.state}). Nothing was done.`)
       if (n.what === "withdrawal") {
         if (this.contracts.mayWithdraw(c, at)) return void this.contracts.withdraw(q, c, false, own)
-        return leave(`This happens by itself only within ${WITHDRAW_DAYS} days after you bought the plan. Somebody looks at your message and writes to you.`, `The ${WITHDRAW_DAYS} days for contract ${c.id} are over. Nothing was done: please decide and answer.`)
+        return leave(letters.say(c, "form.late", { days: { say: ["days", { n: WITHDRAW_DAYS }] } }), `The ${WITHDRAW_DAYS} days for contract ${c.id} are over. Nothing was done: please decide and answer.`)
       }
-      if (c.plan === "lifetime") return leave("Your lifetime plan is paid once and does not renew, so nothing will be charged. Somebody looks at your message and writes to you.", `Contract ${c.id} is lifetime. Nothing was done: please decide and answer.`)
+      if (c.plan === "lifetime") return leave(letters.say(c, "form.lifetime"), `Contract ${c.id} is lifetime. Nothing was done: please decide and answer.`)
       if (n.now && this.contracts.mayEndNow(c, at)) {
-        const back = this.contracts.endNow(q, c, false, own + (n.cause ? "\n\nSomebody looks at your reason, and writes to you." : ""))
-        if (n.cause && tell) ask(`It is for good cause. Contract ${c.id} has ended at once, and ${letters.euros(back)} go back for the days that were left. Please decide whether more is due, and answer.`)
+        const back = this.contracts.endNow(q, c, false, own + (n.cause ? `\n\n${letters.say(c, "own.look")}` : ""))
+        if (n.cause && tell) ask(`It is for good cause. Contract ${c.id} has ended at once, and ${euro(back, "en", true)} go back for the days that were left. Please decide whether more is due, and answer.`)
         return
       }
-      const ends = this.contracts.cancel(q, c, n.wanted, own + (n.cause ? "\n\nSomebody looks at whether your contract has to end earlier because of it, and writes to you." : ""), answers)
-      if (n.cause && tell) ask(`It is for good cause. Contract ${c.id} ${ends ? `ends on ${letters.time(ends)}, with the paid period` : `renews until ${letters.date(n.wanted!)}, as the person asked`}. Please decide whether it has to end earlier, and answer.`)
+      const ends = this.contracts.cancel(q, c, n.wanted, own + (n.cause ? `\n\n${letters.say(c, "own.earlier")}` : ""), answers)
+      if (n.cause && tell) ask(`It is for good cause. Contract ${c.id} ${ends ? `ends on ${letters.time(ends, "en")}, with the paid period` : `renews until ${letters.date(n.wanted!, "en")}, as the person asked`}. Please decide whether it has to end earlier, and answer.`)
     })
     this.#changed()
     this.kick()
@@ -468,7 +471,7 @@ export class Billing {
     } catch (e) {
       this.#books((q) => {
         q("UPDATE refunds SET tries = tries + 1, next_at = ? WHERE id = ?").run(later(r.tries), r.id)
-        if ([3, 10, 30].includes(r.tries + 1)) this.contracts.tellOwner(q, `a refund for ${p.contract} does not work`, `${letters.euros(r.amount)} for ${p.reference} should go back, but the payment provider has not confirmed it after ${r.tries + 1} tries. It is tried again.`, `Transaction: ${p.tx ?? "unknown"}\n${e instanceof Unsure || e instanceof Refused ? e.message : ""}`)
+        if ([3, 10, 30].includes(r.tries + 1)) this.contracts.tellOwner(q, `a refund for ${p.contract} does not work`, `${euro(r.amount, "en", true)} for ${p.reference} should go back, but the payment provider has not confirmed it after ${r.tries + 1} tries. It is tried again.`, `Transaction: ${p.tx ?? "unknown"}\n${e instanceof Unsure || e instanceof Refused ? e.message : ""}`)
       })
       throw e
     }

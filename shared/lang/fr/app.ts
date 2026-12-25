@@ -439,7 +439,7 @@ export const fr: Texts = {
   "colour.filamentOf": "Couleur du filament « {name} »",
   "colour.removeOne": "Retirer {name}",
   "colour.heightOf": "Hauteur de « {name} »",
-  "colour.heightSpoken": { one: "{mm} mm, {n} couche", other: "{mm} mm, {n} couches" },
+  "colour.heightSpoken": { one: "{mm} mm, {n} couche", other: "{mm} mm, {n} couches" },
   "set.title": "Taille et réglages d’impression",
   "set.width": "Largeur de la toile",
   "set.height": "Hauteur de la toile",

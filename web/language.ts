@@ -51,10 +51,11 @@ export async function settle() {
 }
 
 /** A drawing sets `ready`: the page may go away only once everything is sent. */
-export const leaving: { ready: () => boolean; waits: (go: () => void) => void } = { ready: () => true, waits: (go) => go() }
+export const leaving: { ready: () => boolean; waits: (go: () => void) => void; /** A form: what was typed is put aside for the page that opens next. */ keeps?: () => void } = { ready: () => true, waits: (go) => go() }
 
 /** Opens this page again. Whoever has just used the choice is back at it then, and can go on with the keyboard. */
 function again() {
+  leaving.keeps?.()
   try { sessionStorage.setItem(BACK, "1") } catch { /* private mode */ }
   location.reload()
 }

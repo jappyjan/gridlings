@@ -3,6 +3,7 @@
 import { randomInt } from "node:crypto"
 import type { StatementSync } from "node:sqlite"
 import { addMonths, KEEP_YEARS, REMIND_DAYS, RETRY_DAYS, startsOver, unused, WITHDRAW_DAYS, type Contract, type Plan } from "../shared/plans.ts"
+import type { Lang } from "../shared/say.ts"
 import * as letters from "./letters.ts"
 import type { From, Letter } from "./letters.ts"
 import { complain, Refusal } from "./limits.ts"
@@ -15,7 +16,7 @@ export type Row = {
   state: "open" | "active" | "ended"; created_at: number; started_at: number | null; ended_at: number | null; why: Why | null
   period: number; paid_from: number | null; paid_until: number | null; anchor: number | null; anchor_period: number | null
   retry_at: number | null; failing_since: number | null; unclear: number; cancelled_at: number | null; wanted: number | null; ends_at: number | null; disputed_at: number | null; reminded: number
-  customer: string | null; card: string | null; confirmation: string | null
+  customer: string | null; card: string | null; confirmation: string | null; lang: string | null
 }
 export type Pay = {
   id: number; contract: string; provider: Provider; country: string; kind: "card" | "first" | "renewal"; period: number; reference: string; amount: number; currency: string
@@ -100,13 +101,13 @@ export class Contracts {
 
   // ---- ordering ----
 
-  open(q: Q, o: { account: string; provider: Provider; country: string; email: string; plan: Plan; price: number; replaces?: Row; customer: string }): Row {
+  open(q: Q, o: { account: string; provider: Provider; country: string; email: string; plan: Plan; price: number; replaces?: Row; customer: string; lang?: Lang }): Row {
     const now = Date.now(), credit = o.replaces ? this.left(o.replaces, now) : 0
     let id: string
     do id = cleanNumber(Array.from({ length: 10 }, () => LETTERS[randomInt(LETTERS.length)]).join(""))
     while (this.get(q, id))
-    q("INSERT INTO contracts (id, account, provider, country, email, plan, price, credit, replaces, unused, created_at, customer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, o.account, o.provider, o.country, o.email, o.plan, o.price, credit, o.replaces?.id ?? null, o.replaces ? Math.max(0, o.replaces.paid_until! - now) : null, now, o.customer)
+    q("INSERT INTO contracts (id, account, provider, country, email, plan, price, credit, replaces, unused, created_at, customer, lang) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, o.account, o.provider, o.country, o.email, o.plan, o.price, credit, o.replaces?.id ?? null, o.replaces ? Math.max(0, o.replaces.paid_until! - now) : null, now, o.customer, o.lang ?? null)
     return this.get(q, id)!
   }
   /** Written down before the provider hears of it. The same try always has the same reference, also after a crash or a restored backup. */
@@ -248,10 +249,10 @@ export class Contracts {
 
   /** Returns when it ends. `wanted`: not before that day. `own`: what the person wrote, for their own mail. `repeat`: answer also if nothing changes. */
   cancel(q: Q, c: Row, wanted?: number, own = "", repeat = false): number | null {
-    if (c.state !== "active" || c.plan === "lifetime") throw new Refusal(409, "There is no subscription to cancel.")
+    if (c.state !== "active" || c.plan === "lifetime") throw new Refusal(409, ["shopNo.toCancel"])
     const now = Date.now()
     if (c.ends_at) {
-      if (repeat) this.send(q, c.email, letters.receivedFor(this.#from, c, "cancellation", now, `It was cancelled before, and ends on ${letters.time(c.ends_at)}.`, own))
+      if (repeat) this.send(q, c.email, letters.receivedFor(this.#from, c, "cancellation", now, letters.say(c, "form.before", { time: letters.time(c.ends_at, letters.langOf(c)) }), own))
       return c.ends_at
     }
     if (wanted && wanted > c.paid_until! && wanted > now) {
@@ -268,7 +269,7 @@ export class Contracts {
   /** From the second year on. Returns what goes back. */
   endNow(q: Q, c: Row, quiet = false, own = ""): number {
     const now = Date.now(), p = this.#current(q, c)
-    if (!this.mayEndNow(c, now) || !p) throw new Refusal(409, "This subscription cannot be ended at once. You can cancel it for the end of the paid period.")
+    if (!this.mayEndNow(c, now) || !p) throw new Refusal(409, ["shopNo.endNow"])
     this.#stopUpgrade(q, c)
     const back = this.refund(q, p.id, this.left(c, now))
     this.#end(q, c, "cancelled")
@@ -278,7 +279,7 @@ export class Contracts {
   /** Returns what goes back. */
   withdraw(q: Q, c: Row, quiet = false, own = ""): number {
     const now = Date.now(), p = this.#current(q, c)
-    if (!this.mayWithdraw(c, now) || !p) throw new Refusal(409, `The ${WITHDRAW_DAYS} days to withdraw are over.`)
+    if (!this.mayWithdraw(c, now) || !p) throw new Refusal(409, ["shopNo.late", { n: WITHDRAW_DAYS }])
     this.#stopUpgrade(q, c)
     const back = this.refund(q, p.id, p.amount)
     this.#end(q, c, "withdrawn")

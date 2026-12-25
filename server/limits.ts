@@ -1,6 +1,6 @@
 // Every limit in one place. An account is optional, so visitors are told apart by address.
 import { BadEdit, LARGEST_FILE } from "../shared/doc.ts"
-import type { Reason, Said } from "../shared/say.ts"
+import type { Said } from "../shared/say.ts"
 
 const MB = 1024 * 1024
 export const setting = (name: string, or: number) => {
@@ -72,7 +72,7 @@ export class Refusal extends BadEdit {
   status: number
   /** Seconds, for answers that ask to come back later */
   retryAfter: number
-  constructor(status: number, why: Reason, retryAfter = 60) {
+  constructor(status: number, why: Said, retryAfter = 60) {
     super("no.notApplied")
     this.why = why
     this.status = status

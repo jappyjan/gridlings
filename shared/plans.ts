@@ -1,5 +1,6 @@
 // What can be bought, and the arithmetic with money and days that the server and the pages share.
 // Money is always in cents.
+import type { Lang } from "./say.ts"
 
 export const PLANS = ["month", "year", "lifetime"] as const
 export type Plan = (typeof PLANS)[number]
@@ -9,10 +10,11 @@ export const isPlan = (v: unknown): v is Plan => PLANS.includes(v as Plan)
 /** The member states of the EU. Paid plans are sold only there for now. */
 export const EU = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"]
 
-/** €10, €1.50 */
-export const euro = (cents: number) => `€${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`
-export const every = (plan: Plan) => ({ month: " a month", year: " a year", lifetime: " once" })[plan]
-export const planName = (plan: Plan) => ({ month: "Monthly subscription", year: "Yearly subscription", lifetime: "Lifetime" })[plan]
+/** €10, €1.50 in English, and 10 €, 1,50 € in the others. `exact`: with the cents in any case */
+export function euro(cents: number, lang: Lang, exact = false) {
+  const n = cents % 100 || exact ? (cents / 100).toFixed(2) : String(cents / 100)
+  return lang === "en" ? `€${n}` : `${n.replace(".", ",")}\u00a0€`
+}
 
 const DAY = 86_400_000
 /** So many days after buying, everything is refunded without a question. */

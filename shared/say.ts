@@ -21,7 +21,8 @@ export type Texts = Same<typeof app>
 /** The texts about paid plans are apart: only few pages need them, see fetchShopTexts() in web/language.ts. */
 export type ShopTexts = Same<typeof shop>
 
-type Names<S> = S extends `${string}{${infer V}}${infer Rest}` ? V | Names<Rest> : S extends Plural ? Names<S["one"] | S["other"]> : never
+/** The {placeholders} of a text */
+export type Names<S> = S extends `${string}{${infer V}}${infer Rest}` ? V | Names<Rest> : S extends Plural ? Names<S["one"] | S["other"]> : never
 /** What can stand in for a {placeholder}: a day is written out in the language, `say` is a text of its own. */
 export type Value = string | number | { date: number } | { say: Said }
 /** A code, and what goes into its placeholders */
@@ -64,9 +65,10 @@ export function valueText(v: Value | undefined, lang: Lang): string {
   if (v && "date" in v) return format(lang, "date", v.date) + (PAGE ? "" : " (UTC)")
   return v && "say" in v ? sayIn(lang, v.say) : ""
 }
+export const fill = (text: string, values: Readonly<Record<string, Value>>, lang: Lang) => text.replace(/\{(\w+)\}/g, (_, name) => valueText(values[name], lang))
 export function sayIn(lang: Lang, [key, vars]: Said): string {
   const all = (vars ?? {}) as Record<string, Value>
-  return template(lang, key, all.n).replace(/\{(\w+)\}/g, (_, name) => valueText(all[name], lang))
+  return fill(template(lang, key, all.n), all, lang)
 }
 export const t = (...said: Said) => sayIn(here, said)
 export const tell = (why: Reason) => (typeof why === "string" ? why : sayIn(here, why))
