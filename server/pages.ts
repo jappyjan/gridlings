@@ -17,6 +17,7 @@ import type { Site } from "../shared/protocol.ts"
 import { report } from "../shared/solid.ts"
 import { starterIn, STARTERS } from "../shared/starters.ts"
 import { COMMON, DIST, readable, unchanged } from "./files.ts"
+import "./words.ts" // the texts of the app in all languages
 
 export const TEXTS: Record<Lang, PublicTexts> = { en, de, fr, es }
 const LOCALES: Record<Lang, string> = { en: "en_GB", de: "de_DE", fr: "fr_FR", es: "es_ES" }
@@ -67,7 +68,7 @@ export class Pages {
     return this.#build!.it
   }
 
-  async #send(req: IncomingMessage, res: ServerResponse, key: string, write: (b: Build) => string, status = 200, headers: OutgoingHttpHeaders = {}): Promise<boolean> {
+  async #send(req: IncomingMessage, res: ServerResponse, key: string, write: (b: Build) => string, status = 200, headers: OutgoingHttpHeaders = {}, keep = true): Promise<boolean> {
     const build = await this.#built()
     if (!build) return false
     let sheet = this.#sheets.get(key)
@@ -77,7 +78,7 @@ export class Pages {
       sheet = { body, etag: createHash("sha256").update(body).digest("base64url").slice(0, 16), small: {} }
     }
     // The one used longest ago goes first: without PUBLIC_URL anybody can ask for any origin.
-    this.#sheets.set(key, sheet)
+    if (keep) this.#sheets.set(key, sheet)
     if (this.#sheets.size > 100) this.#sheets.delete(this.#sheets.keys().next().value!)
     const as = readable(req)[0], etag = `"${sheet.etag}${as ? `-${as}` : ""}"`
     const all: OutgoingHttpHeaders = { ...COMMON, "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", vary: "accept-encoding", etag, ...(as && { "content-encoding": as }), ...headers }
@@ -87,6 +88,8 @@ export class Pages {
     return true
   }
 
+  /** Whether this address of a picture names what is in the picture now, see pictureAt(). Only then may browsers keep it for good. */
+  async named(path: string, v: string | null) { return !!v && (await this.#built())?.pictures[path.replace(/^\/pictures\//, "")]?.hash === v }
   /** Something for search engines and browsers, compressed and with a mark like the pages */
   text(req: IncomingMessage, res: ServerResponse, key: string, type: string, write: () => string): Promise<boolean> {
     return this.#send(req, res, key, write, 200, { "content-type": `${type}; charset=utf-8` })
@@ -97,14 +100,14 @@ export class Pages {
   }
   /** Every page that only shows something once its script runs. It is the same for all of them, whatever the address. */
   frame(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status = 200): Promise<boolean> {
-    return this.#send(req, res, `${origin} frame ${lang}`, (b) => frame(b, lang, generic(b, lang, origin)), status, PRIVATE)
+    return this.#send(req, res, `${origin} frame ${lang}`, (b) => frame(b, lang, generic(b, lang, origin), noScript(lang)), status, PRIVATE)
   }
   /** Something went wrong, or there is nothing here: a page that needs no script. */
   async message(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status: number, title: string, why: string): Promise<void> {
     const write = (b: Build) => frame(b, lang, generic(b, lang, origin, title), `<header class="page-head">${wordmark(lang)}<h1>${esc(title)}</h1></header><p>${esc(why)}</p>`
       + `<a class="primary" href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${foot(lang, choice(lang))}`, ` class="home page"`, ` data-page="message"`)
     // Not kept: the reason can name the address of whoever asks.
-    if (!(await this.#send(req, res, `${origin} ${lang} ${status} ${why}`, write, status, PRIVATE))) res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(why)
+    if (!(await this.#send(req, res, `${origin} ${lang} ${status} ${why}`, write, status, PRIVATE, false))) res.writeHead(status, { ...COMMON, "content-type": "text/plain; charset=utf-8" }).end(why)
   }
 }
 const PRIVATE = { "x-robots-tag": "noindex", vary: "accept-encoding, cookie, accept-language" }
@@ -121,6 +124,7 @@ function inline(lang: Lang, text: string, origin = ""): string {
     .replace(/\[([^\]]+)\]\(([\w-]+)\)/g, (_, words, to) => `<a href="${addressOf(to === "start" ? { lang } : { lang, guide: to })}">${words}</a>`)
 }
 const wordmark = (lang: Lang) => `<a class="wordmark" href="${addressOf({ lang })}">Gridlings</a>`
+const noScript = (lang: Lang) => `<noscript class="no-script">${say(lang, "noscript")}</noscript>`
 /** The address of a picture changes with the picture, so browsers may keep it for good. */
 const pictureAt = (b: Build, name: string) => `/pictures/${name}${b.pictures[name] ? `?v=${b.pictures[name].hash}` : ""}`
 const image = (b: Build, name: string, alt: string, more = "") => `<img src="${pictureAt(b, name)}" width="${b.pictures[name]?.w ?? 440}" height="${b.pictures[name]?.h ?? 440}" alt="${esc(alt)}" decoding="async"${more}>`
@@ -140,7 +144,8 @@ function frame(b: Build, lang: Lang, head: string, main = "", body = "", attribu
     .replace(/<body[^>]*>/, () => `<body${body}>`).replace(/<main id="app">/, () => `<main id="app"${attributes}>${main}`)
 }
 const meta = (name: string, content: string) => `<meta ${name.startsWith("og:") ? "property" : "name"}="${name}" content="${esc(content)}">`
-const manifest = (lang: Lang) => `<link rel="manifest" href="${lang === "en" ? "" : `/${lang}`}/manifest.webmanifest">`
+export const manifestAt = (lang: Lang) => `${lang === "en" ? "" : `/${lang}`}/manifest.webmanifest`
+const manifest = (lang: Lang) => `<link rel="manifest" href="${manifestAt(lang)}">`
 /** The same for every page that is nobody else's business: nothing about the mini, not even its address */
 const generic = (b: Build, lang: Lang, origin: string, title = "Gridlings") => `<title>${esc(title === "Gridlings" ? title : `${title} · Gridlings`)}</title>`
   + meta("description", TEXTS[lang].description) + meta("og:title", "Gridlings") + meta("og:site_name", "Gridlings") + meta("og:description", TEXTS[lang].description)
@@ -177,7 +182,7 @@ function startPage(b: Build, lang: Lang, { origin, accounts, terms }: About): st
   // For whoever is not signed in. The script of the page changes it for the others.
   const keeping = accounts === "on" ? say(lang, "home.noAccount", { n: terms.anonymousHours }) : accounts === "down" ? say(lang, "home.down") : ""
   const main = `<header class="top"><p class="wordmark">Gridlings</p><div class="ways-in"><button type="button" class="link install" hidden>${esc(x.install)}</button><button type="button" class="link" id="open-file">${esc(x.file)}</button><nav class="account" aria-label="${say(lang, "home.accountNav")}">`
-    + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div>${offers({ lang })}</header>`
+    + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div>${offers({ lang })}${noScript(lang)}</header>`
     + `<section class="film"><div class="scene3d" role="img" aria-label="${esc(x.film)}"><canvas></canvas><canvas class="solid"></canvas><noscript>${image(b, "starters/axolotl.webp", "")}</noscript></div><div class="steps-text">`
     + `<div class="step"><div class="words"><h1>${esc(x.heading[0])}<br> ${esc(x.heading[1])}</h1><p>${esc(x.lead)}</p>${both}</div></div>`
     + step(x.heights.title, x.heights.says, `<ul class="heights">${starterIn(lang, "axolotl").palette.map((s) => `<li style="--c:${s.hex};--h:${s.height}"><span>${esc(s.name)}</span><i></i><b>${say(lang, "mm", { n: s.height })}</b></li>`).join("")}</ul><p class="aside">${esc(x.heights.note)}</p>`)
@@ -201,10 +206,12 @@ export const guidePicture = (lang: Lang, picture: Picture) => `guides/${picture 
 
 function guidePage(b: Build, lang: Lang, guide: Guide, { origin }: About): string {
   const x = TEXTS[lang], g = x.guide[guide]
+  // The first picture is often the largest thing on the first screen, so that one does not wait until somebody scrolls.
+  const first = g.blocks.find((k) => "picture" in k)
   const block = (k: Block): string =>
     "h" in k ? `<h2>${inline(lang, k.h)}</h2>` : "p" in k ? `<p>${inline(lang, k.p, origin)}</p>` : "code" in k ? `<pre><code>${esc(k.code.replaceAll("{origin}", origin))}</code></pre>`
     : "list" in k ? `<ul class="points">${k.list.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ul>` : "steps" in k ? `<ol class="points">${k.steps.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ol>`
-    : `<figure>${image(b, guidePicture(lang, k.picture), k.alt, LAZY)}<figcaption>${esc(k.says)}</figcaption></figure>`
+    : `<figure>${image(b, guidePicture(lang, k.picture), k.alt, k === first ? ` fetchpriority="high"` : LAZY)}<figcaption>${esc(k.says)}</figcaption></figure>`
   const head = publicHead(b, { lang, guide }, origin, g.title, g.description, `og/${guide}.jpg`, x.pictureSays, [], (url, image) =>
     ({ "@type": "TechArticle", headline: g.heading, description: g.description, inLanguage: lang, url, mainEntityOfPage: url, image, isPartOf: { ...TYPE_AND_NAME, url: origin + addressOf({ lang }) }, publisher: { "@type": "Organization", name: "Gridlings", url: origin + "/" } }))
   const start = `<p><a class="primary" href="${addressOf({ lang })}">${esc(x.startDrawing)}</a></p>`

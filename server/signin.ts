@@ -2,7 +2,7 @@
 // GitHub account and forget everything else, the token included.
 import type { IncomingMessage, ServerResponse } from "node:http"
 import * as oauth from "oauth4webapi"
-import { addressOf } from "../shared/places.ts"
+import { addressOf, placeOf } from "../shared/places.ts"
 import { SESSION_SECONDS, SIGN_IN_SECONDS, type Accounts } from "./accounts.ts"
 import { complain, Refusal, signIns } from "./limits.ts"
 import type { SignIn } from "./settings.ts"
@@ -30,7 +30,7 @@ export const sessionOf = (accounts: Accounts, req: IncomingMessage) => accounts.
 export const endSession = (accounts: Accounts, res: ServerResponse) => setCookie(res, accounts.config!, SESSION, "", 0)
 
 /** Only pages people can sign in from. Anything else could lead them to another site. */
-const isBack = (path: string) => /^\/(m\/[\w-]{1,100}|gallery|account|de|fr|es)?$/.test(path)
+const isBack = (path: string) => { const at = placeOf(path); return at ? !at.guide : /^\/(m\/[\w-]{1,100}|gallery|account)$/.test(path) }
 function goBack(res: ServerResponse, path: string, outcome: Outcome) {
   res.writeHead(302, { location: `${path}?signin=${outcome}`, "cache-control": "no-store" }).end()
 }

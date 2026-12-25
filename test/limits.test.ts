@@ -10,7 +10,7 @@ import { runTool, TOOLS, type Workspace } from "../shared/tools.ts"
 import { Addresses } from "../server/address.ts"
 import { Heavy } from "../server/heavy.ts"
 import { History, tidy } from "../server/history.ts"
-import { Budget, LIMITS, Lookups, Refusal, Slots } from "../server/limits.ts"
+import { Budget, LIMITS, Lookups, Refusal, refuseAgent, Slots } from "../server/limits.ts"
 import { person, Rooms, salvage } from "../server/rooms.ts"
 import { Storage } from "../server/storage.ts"
 import { sleep, tempDir, until } from "./harness.ts"
@@ -391,7 +391,7 @@ test("when the thread for heavy work dies, only the job at hand fails", async ()
 test("a change whose check fails is still reported as made", async () => {
   let doc = blank()
   const w: Workspace = {
-    doc: () => doc, rev: () => 1, people: () => [], entries: () => [], links: () => ({ edit: "" }), fileLink: () => "", report: async () => { throw new Refusal(503, "busy") },
+    doc: () => doc, rev: () => 1, people: () => [], entries: () => [], links: () => ({ edit: "" }), fileLink: () => "", report: async () => { throw refuseAgent(503, "busy") },
     async edit(ops) { doc = applyAll(doc, ops).doc }, async undo() { return null }, async waitForOthers() { return false },
   }
   const r: any = await runTool(TOOLS.find((t) => t.name === "draw_rows")!, w, { rows: ["kk"], colors: [{ key: "k", hex: "#000000" }] })

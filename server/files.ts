@@ -10,7 +10,7 @@ const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
   ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp",
 }
-/** The build puts a .br and a .gz next to these, see vite.config.ts. Fonts and pictures are compressed already. */
+/** vite.config.ts puts a .br and a .gz next to these. Fonts and pictures are compressed already. */
 export const SHRINKS = new Set([".html", ".js", ".css", ".svg", ".json"])
 
 /** On every answer that is a page or belongs to one */

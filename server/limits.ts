@@ -67,18 +67,21 @@ export const LIMITS = {
   importBytes: LARGEST_FILE,
 }
 
-/** A refusal with its own HTTP status. The text is meant for people and agents. */
+/** A refusal with its own HTTP status. It takes a code and not a sentence, so that everybody reads it in their own language. */
 export class Refusal extends BadEdit {
   status: number
   /** Seconds, for answers that ask to come back later */
   retryAfter: number
-  constructor(status: number, why: Reason, retryAfter = 60) {
+  constructor(status: number, why: Said, retryAfter = 60) {
     super("no.notApplied")
     this.why = why
     this.status = status
     this.retryAfter = retryAfter
   }
 }
+
+/** What only agents get to see: plain English */
+export const refuseAgent = (status: number, why: string) => Object.assign(new Refusal(status, ["no.notApplied"]), { why })
 
 /** So many visitors at most are remembered. The one seen longest ago is forgotten first. */
 const REMEMBERED = 20_000

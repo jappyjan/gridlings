@@ -457,7 +457,7 @@ test("keeping that fails halfway leaves the mark only if nobody knows how it end
   await assert.rejects(s.rooms.claim(room.id, me, keep), status(503))
   db.exec("ROLLBACK"); s.storage.write = mark
   assert.equal(await marked(), false, "it was only busy"); assert.equal(s.accounts.status, "on")
-  s.accounts.claim = () => { s.accounts.close(); throw new Refusal(503, "Broken") }
+  s.accounts.claim = () => { s.accounts.close(); throw new Refusal(503, ["keep.down"]) }
   await assert.rejects(s.rooms.claim(room.id, me, keep), status(503))
   assert.equal(await marked(), true, "it may be owned")
   db.close(); await s.stop()

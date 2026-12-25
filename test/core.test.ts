@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { unzipSync, strFromU8 } from "fflate"
 import { CAVITY, clip, findSpots, LIP, lipHeights, type Size } from "../shared/clip.ts"
-import { apply, applyAll, BadEdit, blank, changedPixels, cleanDoc, cleanOps, shorten, type Doc, type Op } from "../shared/doc.ts"
+import { fileName, apply, applyAll, BadEdit, blank, changedPixels, cleanDoc, cleanOps, shorten, type Doc, type Op } from "../shared/doc.ts"
 import { bodies, build, extrude, goesThrough, layout, outlineColours, report, type Mesh, type Model, type Part } from "../shared/solid.ts"
 import { english } from "../shared/say.ts"
 import { STARTERS } from "../shared/starters.ts"
@@ -307,4 +307,8 @@ test("the standard 3MF names every colour and carries no slicer settings", () =>
 test("names are never cut in the middle of a character, and cannot turn the text around them", () => {
   assert.equal(shorten("a" + "\u{1f409}".repeat(40), 60), "a" + "\u{1f409}".repeat(29))
   assert.equal(shorten(" \u202eevil\n", 60), "evil")
+})
+
+test("the name of a file is made of plain letters", () => {
+  for (const [name, file] of [["Große Füße", "grosse-fusse"], ["Señor Búho", "senor-buho"], ["龍", "mini"]]) assert.equal(fileName({ ...blank(), name: name! }), `${file}.3mf`)
 })

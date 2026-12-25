@@ -1,10 +1,10 @@
 // Every text exists in every language, says the same things, and everybody reads their own.
 import assert from "node:assert/strict"
 import type { IncomingMessage } from "node:http"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import { langOf, recognise } from "../server/words.ts"
+import { labelled, langOf, recognise } from "../server/words.ts"
 import { TEXTS } from "../server/pages.ts"
 import { LEGAL } from "./texts.ts"
 import { de } from "../shared/lang/de/app.ts"
@@ -12,8 +12,10 @@ import { en } from "../shared/lang/en/app.ts"
 import { es } from "../shared/lang/es/app.ts"
 import { fr } from "../shared/lang/fr/app.ts"
 import { GIVEN } from "../shared/names.ts"
-import { english, LANGS, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
+import { english, heard, LANGS, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
+import { report } from "../shared/solid.ts"
 import { starterIn, STARTERS } from "../shared/starters.ts"
+import { runTool, TOOLS, type Workspace } from "../shared/tools.ts"
 import { sharedServer, startServer, tempDir, until, visitor } from "./harness.ts"
 
 const APP: Record<Lang, Record<string, string | Plural>> = { en, de, fr, es }, OTHERS = LANGS.filter((l) => l !== "en")
@@ -35,7 +37,7 @@ function compare(what: string, all: Record<Lang, unknown>, same: RegExp) {
       assert.ok(text.trim(), `${what} ${lang} ${k} is not empty`)
       assert.equal(marks(text), marks(e), `${what} ${lang} ${k} has the same placeholders`)
       if (text === e && /[a-z]{3}.* .*[a-z]{3}/.test(text.replace(/\{\w+\}|Bambu Studio|OrcaSlicer/g, "")) && !same.test(k)) left.push(k)
-      if (lang === "fr") assert.doesNotMatch(text, / [?!;:»]|« /, `${what} fr ${k}: signs keep to their word`)
+      if (lang === "fr") assert.doesNotMatch(text, / [?!;:»]|« |(\d|\{n\}) (minutes?|heures?|jours?|pouces?|pixels?|mm|g)\b/, `${what} fr ${k}: signs and units keep to their word or number`)
     }
     assert.deepEqual(left, [], `${what}: nothing is still English in ${lang}`)
   }
@@ -45,6 +47,12 @@ test("the texts of the app, the public pages and the legal pages are complete in
   compare("app", APP, /^(did\.none)$/)
   compare("public", TEXTS, /code$/)
   compare("legal", LEGAL, /^$/)
+})
+
+test("the guides call every button by a name that it has", () => {
+  const used = LANGS.flatMap((lang) => flat(TEXTS[lang]).flatMap(([at, text]) => [...text.matchAll(/\{=([^}]*)\}/g)].map((m) => [`${lang} ${at}`, m[1]!] as const)))
+  assert.ok(used.length > 20)
+  assert.deepEqual(used.filter(([, key]) => !(key in en)), [])
 })
 
 test("plurals have both forms, and numbers are written as in the language", () => {
@@ -86,6 +94,24 @@ test("every line the program writes into the history is recognised again", () =>
   }
   assert.equal(recognise("Gave the dragon a hat"), undefined)
 })
+test("what the tools of agents write into the history is recognised too", async () => {
+  const labels: string[] = [], doc = { now: starterIn("en", "knight") }
+  const w = { doc: () => doc.now, rev: () => 1, people: () => [], entries: () => [], links: () => ({ edit: "" }), fileLink: () => "", report: async () => report(doc.now), warning: () => undefined,
+    async edit(_: unknown, label: string) { labels.push(label) }, async undo() { return null }, async waitForOthers() { return false } } as unknown as Workspace
+  const use = (name: string, args: object) => runTool(TOOLS.find((t) => t.name === name)!, w, args)
+  await use("draw_rows", { rows: ["kk"] }); await use("draw_rows", { rows: ["kk"], clear_first: true, name: "Owl" })
+  const at = { x: 1, y: 1, x2: 3, y2: 3, key: "k" }
+  for (const shape of ["pixel", "line", "rect", "ellipse", "fill"]) await use("draw_shapes", { shapes: [{ shape, ...at }] })
+  await use("draw_shapes", { shapes: [{ shape: "pixel", ...at }, { shape: "line", ...at }] })
+  await use("set_colors", { colors: [{ key: "k", hex: "#123456" }] }); await use("set_mini", { name: "Owl" })
+  assert.deepEqual(labels.map((l) => [l, recognise(l)?.[0]]).filter(([, key]) => !key), []); assert.equal(labels.length, 10)
+})
+test("a text from outside may be nested, but not for ever", () => {
+  let said: unknown = ["did.pencil"]
+  for (let i = 0; i < 9000; i++) said = ["own.free", { date: 1, days: { say: said } }]
+  assert.equal(labelled(said).label, "Edited")
+  assert.deepEqual(heard(["account.terms", { free: { say: ["days", { n: 3 }] }, locked: "x" }])?.[0], "account.terms")
+})
 
 const s = sharedServer()
 test("two people read the same history and refusals in their own language, and agents get English", async () => {
@@ -113,9 +139,9 @@ test("a drawing from before there were codes opens, is read in every language, a
   anna.send({ t: "edit", mid: "a", ops: [{ t: "px", cells: [[0, 0, "k"]] }], say: ["did.pencil"] })
   await until("the line", () => anna.of("edit").length)
   await first.stop()
-  const path = join(data, id + ".json"), old = JSON.parse(await readFile(path, "utf8")), lines: any[] = Object.values(old).flat().filter((e: any) => e?.say || e?.entry?.say)
+  const path = join(data, id + ".json"), old = JSON.parse(await readFile(path, "utf8"))
   // As the version before wrote it: only the English label
-  assert.ok(JSON.stringify(old).includes('"say"') && lines, "it is stored with a code now")
+  assert.ok(JSON.stringify(old).includes('"say"'), "it is stored with a code now")
   await writeFile(path, JSON.stringify(old, (k, v) => (k === "say" ? undefined : v)))
   const s = await startServer({}, { data })
   try {
@@ -123,5 +149,5 @@ test("a drawing from before there were codes opens, is read in every language, a
     assert.equal(sayIn("es", entry!.say!), es["did.pencil"])
     again.send({ t: "undo", entry: entry!.id, undone: true, mid: "u" })
     await until("it is undone", () => again.of("edit").some((m) => m.entry.undone))
-  } finally { await s.stop() }
+  } finally { await s.stop(); await rm(data, { recursive: true, force: true }) }
 })

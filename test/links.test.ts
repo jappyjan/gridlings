@@ -190,6 +190,7 @@ test("viewers cannot keep people out who draw", () => withServer(async (s) => {
   await until("five are refused", () => many.filter((v) => v.closed).length === 5)
   for (const v of many) if (!v.closed) v.send({ t: "hello", name: "Vera" })
   const full = many.find((v) => v.closed)!.closed!
+  for (const v of many) if (v.closed) assert.deepEqual(v.of("closing").map((m) => m.say), [["live.many"]])
   assert.equal(full.code, CLOSED.roomFull); assert.ok(!full.reason.includes(mini))
   for (let i = 0; i < 5; i++) await s.join(mini, `Ben ${i}`, visitor())
   await until("the numbers", () => c.of("here").at(-1)?.watching === 40 && c.of("here").at(-1)?.drawing === 6)
@@ -243,7 +244,7 @@ test("only the owner replaces a link, and the old one stops everywhere at once",
   assert.ok(isId(next) && next !== id && next.length > 22); assert.equal(body.view, view)
   other.send(px(9, "k"), { t: "undo", entry: 1, undone: true }); deaf.send(px(8, "k"), { t: "undo", entry: 1, undone: true })
   await until("both have to leave", () => c.closed && other.closed)
-  assert.deepEqual(c.closed, { code: CLOSED.replaced, reason: english(REPLACED) })
+  assert.deepEqual(c.closed, { code: CLOSED.replaced, reason: english(REPLACED) }); assert.deepEqual(c.of("closing").map((m) => m.say), [REPLACED], "as a code too, for every language")
   assert.equal((await waiting).error, english(REPLACED))
   for (const x of [c, other, v]) assert.ok(!JSON.stringify(x.heard).includes(next), "nobody is told the new link")
 

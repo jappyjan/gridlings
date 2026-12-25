@@ -8,6 +8,9 @@ export const isLang = (v: unknown): v is Lang => LANGS.includes(v as Lang)
 /** Every language by its own name */
 export const LANGUAGES: Record<Lang, string> = { en: "English", de: "Deutsch", fr: "Français", es: "Español" }
 
+/** The cookie that a page sets when somebody chooses a language. Only a language is ever read from it. */
+export const LANGUAGE_COOKIE = "gridlings-lang"
+
 export type Plural = { readonly one: string; readonly other: string }
 export type Key = keyof typeof en
 /** A language has every text, and a number where English has one. */
@@ -65,11 +68,11 @@ export const tell = (why: Reason) => (typeof why === "string" ? why : sayIn(here
 /** For agents, whatever language the people around them use. A page has to learn it first. */
 export const english = (why: Reason) => (typeof why === "string" ? why : sayIn("en", why))
 
-/** From outside: only what this side has a text for, so that nothing strange is shown. */
-export function heard(v: unknown): Said | undefined {
-  if (!Array.isArray(v) || typeof v[0] !== "string" || !Object.hasOwn(books[here] ?? {}, v[0])) return
+/** From outside: only what this side has a text for, so that nothing strange is shown. `deep`: our own texts have one in another at most. */
+export function heard(v: unknown, deep = 3): Said | undefined {
+  if (!deep || !Array.isArray(v) || typeof v[0] !== "string" || !Object.hasOwn(books[here] ?? {}, v[0])) return
   const vars = v[1] === undefined ? {} : v[1]
   if (!vars || typeof vars !== "object") return
-  const fine = (x: any): boolean => typeof x === "string" || typeof x === "number" || (!!x && typeof x === "object" && (typeof x.date === "number" ? Number.isFinite(x.date) : !!heard(x.say)))
+  const fine = (x: any): boolean => typeof x === "string" || typeof x === "number" || (!!x && typeof x === "object" && (typeof x.date === "number" ? Number.isFinite(x.date) : !!heard(x.say, deep - 1)))
   return Object.values(vars).every(fine) ? (v as unknown as Said) : undefined
 }

@@ -7,16 +7,16 @@ import { es } from "../shared/lang/es/app.ts"
 import { fr } from "../shared/lang/fr/app.ts"
 import { placeOf } from "../shared/places.ts"
 import type { Entry, Told } from "../shared/protocol.ts"
-import { english, heard, isLang, learn, type Key, type Lang, type Reason, type Said, type Value } from "../shared/say.ts"
+import { english, heard, isLang, LANGUAGE_COOKIE, learn, type Key, type Lang, type Reason, type Said, type Value } from "../shared/say.ts"
 
 for (const [lang, texts] of Object.entries({ en, de, fr, es })) learn(lang as Lang, texts)
 
-/** Set by the page when somebody chooses a language. Only a language is ever read from it. */
-export const LANGUAGE_COOKIE = "gridlings-lang"
-/** What somebody chose, else the language of the public page they came from, else what their browser prefers of what there is. */
-export function langOf(req: IncomingMessage): Lang {
+/** What somebody chose, else the language of the public page they came from, else what their browser prefers of what there is.
+ * `here`: the language of the address, for a page that is not there. */
+export function langOf(req: IncomingMessage, here?: unknown): Lang {
   const chosen = new RegExp(`(?:^|;)\\s*${LANGUAGE_COOKIE}=(\\w\\w)(?:;|$)`).exec(req.headers.cookie ?? "")?.[1]
   if (isLang(chosen)) return chosen
+  if (isLang(here)) return here
   const from = URL.parse(req.headers.referer ?? ""), page = from && from.host === (req.headers["x-forwarded-host"] ?? req.headers.host) ? placeOf(from.pathname) : null
   if (page) return page.lang
   const wanted = (req.headers["accept-language"] ?? "").slice(0, 500).split(",").map((part) => {

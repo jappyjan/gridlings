@@ -46,6 +46,10 @@ test("there are sixteen public pages, each complete without a script and in its 
     assert.equal(r.headers["x-robots-tag"], undefined, path)
     assert.match(html, new RegExp(`^<!doctype html>\\s*<html lang="${at.lang}">`, "i"))
     assert.equal(tags(html, "h1").length, 1, path)
+    if (!at.guide) {
+      const early = tags(html, "link").flatMap((l) => (/preload/.test(attribute(l, "rel") ?? "") ? [attribute(l, "href")!] : []))
+      for (const what of [/\/home-.*js$/, /\/app-.*js$/, /archivo-latin.*woff2$/, /archivo-wide.*woff2$/, /pixelify.*woff2$/]) assert.equal(early.filter((f) => what.test(f)).length, 1, `${path} asks early for ${what}`)
+    }
     const said = plain(html.replace(/<script[^]*?<\/script>|<[^>]+>/g, " ")), words = at.guide ? [x.guide[at.guide].heading, ...x.guide[at.guide].blocks.flatMap((b) => ("h" in b ? [b.h] : []))]
       : [x.lead, x.shelf, x.questions, x.lying.says, ...x.faq.map((q) => q.ask)]
     for (const w of words.filter((w) => !/[{*`[]/.test(w))) assert.ok(said.includes(w), `${path} says "${w}"`)
@@ -56,6 +60,7 @@ test("there are sixteen public pages, each complete without a script and in its 
       const p = await raw(attribute(img, "src")!)
       assert.equal(p.status, 200, img)
       assert.match(p.headers["cache-control"]!, /immutable/)
+      assert.equal((await raw(attribute(img, "src")!.replace(/v=.*/, "v=older"))).headers["cache-control"], "no-cache", "only the picture that is meant")
     }
     if (at.guide) {
       assert.ok(html.includes(`/pictures/${guidePicture(at.lang, "editor")}`) || /\/pictures\/guides\//.test(html), `${path} has a picture`)
@@ -112,8 +117,11 @@ test("any other combination of language and guide is not there, and says so in a
     assert.match(text, new RegExp(`<html lang="${lang}">`))
     assert.ok(plain(text).includes(sayIn(lang, ["no.pageTitle"])) && plain(text).includes(sayIn(lang, ["no.pageWhy"])), path)
   }
+  assert.match((await raw("/de/nothing", { ...AS, cookie: "gridlings-lang=fr" })).text, /<html lang="fr">/, "the choice on that page works")
   // Programs get a sentence.
-  assert.match((await raw("/nothing")).headers["content-type"]!, /text\/plain/)
+  const { headers } = await raw("/nothing")
+  assert.match(headers["content-type"]!, /text\/plain/)
+  assert.equal(headers["x-content-type-options"], "nosniff"); assert.equal(headers["referrer-policy"], "same-origin")
 })
 
 test("the sitemap has exactly the public pages, and the robots file hides no mini", async () => {
@@ -164,12 +172,13 @@ test("whoever opens a dead link or is refused reads why in their language", asyn
   const wrong = await raw("/%E0%A4%A", { ...AS, "accept-language": "es" })
   assert.equal(wrong.status, 400)
   assert.ok(plain(wrong.text).includes(sayIn("es", ["bad.address"])))
-  // Too many requests at once
-  const me = visitor(), answers = await Promise.all(Array.from({ length: 700 }, () => raw("/privacy", { ...me, ...AS, "accept-language": "de" })))
-  const refused = answers.find((r) => r.status === 429)
-  assert.ok(refused, "somebody was refused")
+  // Too many wrong links
+  const me = visitor(), wrongLink = (i: number) => raw(`/m/wrong-link-${"x".repeat(14)}${10 + i}`, { ...me, ...AS, "accept-language": "de" })
+  for (let i = 0; i < 40; i++) await wrongLink(i)
+  const refused = await wrongLink(99)
+  assert.equal(refused.status, 429)
   assert.match(refused.text, /<html lang="de">/)
-  assert.doesNotMatch(refused.text, /Too many|too many/)
+  assert.ok(plain(refused.text).includes(sayIn("de", ["no.wrongLinks", { who: me["x-forwarded-for"] }])))
 })
 
 test("texts are compressed as the visitor can read them, and not sent again", async () => {
@@ -213,7 +222,7 @@ test("the service worker is always looked for again, knows no mini, and can be s
   const w = await raw("/sw.js")
   assert.equal(w.headers["cache-control"], "no-cache")
   assert.doesNotMatch(w.text, /__FILES__/)
-  const files = JSON.parse(/\{"version":.*?"words":\{.*?\}\}/s.exec(w.text)?.[0] ?? /\{version:.*/s.exec(w.text)![0].slice(0, 0)) as { all: string[]; words: Record<string, string[]> }
+  const files = JSON.parse(/\{"version":.*?"guides":\[.*?\]\}/s.exec(w.text)![0]) as { all: string[]; words: Record<string, string[]> }
   assert.deepEqual(Object.keys(files.words).sort(), [...LANGS].sort())
   for (const path of [...files.all, ...Object.values(files.words).flat()]) assert.equal((await raw(path)).status, 200, path)
   const off = await startServer({ SERVICE_WORKER: "off" })

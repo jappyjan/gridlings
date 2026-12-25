@@ -2,19 +2,19 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path"
 import { BadEdit, fileName } from "../shared/doc.ts"
 import { addressOf, placeOf } from "../shared/places.ts"
-import { isLang, sayIn, type Lang } from "../shared/say.ts"
+import { isLang, LANGS, sayIn, type Lang } from "../shared/say.ts"
 import { starterIn, STARTERS } from "../shared/starters.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
-import { sendFile } from "./files.ts"
+import { COMMON, sendFile } from "./files.ts"
 import { Heavy } from "./heavy.ts"
-import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
+import { complain, creations, LIMITS, lookups, Refusal, refuseAgent, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { isId, isView } from "./links.ts"
 import { serveLive } from "./live.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
-import { appManifest, Pages, robots, sitemap } from "./pages.ts"
+import { appManifest, manifestAt, Pages, robots, sitemap } from "./pages.ts"
 import { removeInTime } from "./removal.ts"
 import { Rooms } from "./rooms.ts"
 import { signIn, terms } from "./settings.ts"
@@ -49,8 +49,8 @@ const send = (res: ServerResponse, code: number, v: unknown) => {
 
 /** For people who opened an address: a page in their language. Anything else gets the reason in English. */
 async function sayOnPage(req: IncomingMessage, res: ServerResponse, status: number, title: (lang: Lang) => string, why: (lang: Lang) => string) {
-  if (!/text\/html/.test(req.headers.accept ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" }).end(why("en"))
-  const prefix = /^\/(\w\w)(\/|$)/.exec(req.url ?? "")?.[1], lang = isLang(prefix) ? prefix : langOf(req)
+  if (!/text\/html/.test(req.headers.accept ?? "")) return void res.writeHead(status, { ...COMMON, "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" }).end(why("en"))
+  const lang = langOf(req, /^\/(\w\w)(\/|$)/.exec(req.url ?? "")?.[1])
   await pages.message(req, res, lang, addresses.origin(req), status, title(lang), why(lang))
 }
 
@@ -65,10 +65,10 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (res.destroyed) done()
   if (path === "/mcp") {
     // Every request stands alone, so there is nothing to listen to (GET) or to end (DELETE).
-    if (req.method !== "POST") { res.setHeader("allow", "POST"); throw new Refusal(405, "Send a POST request.") }
+    if (req.method !== "POST") { res.setHeader("allow", "POST"); throw refuseAgent(405, "Send a POST request.") }
     if (!work.take(who)) throw new Refusal(429, tooMany(who))
     const body = await readJson(req, LIMITS.message), wrong = refuseMessages(who, body)
-    if (wrong) throw new Refusal(wrong.status, wrong.error)
+    if (wrong) throw refuseAgent(wrong.status, wrong.error)
     return handleMcp({ rooms, heavy, who, origin: addresses.origin(req) }, req, res, body)
   }
   if (path === "/auth/github") return startSignIn(accounts, who, url, req, res)
@@ -112,24 +112,24 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }
     if (!there) return void res.writeHead(302, { location: `${addressOf({ lang: langOf(req) })}?missing`, vary: "cookie, accept-language, referer" }).end()
     if (await pages.frame(req, res, langOf(req), addresses.origin(req), status)) return
-    return void res.writeHead(404, { "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
+    return void res.writeHead(404, { ...COMMON, "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
   }
   const place = placeOf(path)
   // "/index.html" is what the service worker opens for an address it has no page for.
   if (place || FRAMES.has(path) || path === "/index.html") {
     const about = () => ({ origin: addresses.origin(req), accounts: accounts.status, terms: terms() })
     if (place ? await pages.public(req, res, place, about()) : await pages.frame(req, res, langOf(req), addresses.origin(req))) return
-    return void res.writeHead(404, { "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
+    return void res.writeHead(404, { ...COMMON, "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
   }
   // What is written here instead of by the build. Without a build there are no pages either.
   const text = (type: string, write: () => string) => pages.text(req, res, `${addresses.origin(req)} ${path}`, type, write)
   if (path === "/robots.txt" && (await text("text/plain", () => robots(addresses.origin(req))))) return
   if (path === "/sitemap.xml" && (await text("application/xml", () => sitemap(addresses.origin(req))))) return
-  const app = /^(?:\/(de|fr|es))?\/manifest\.webmanifest$/.exec(path)
-  if (app && (await text("application/manifest+json", () => appManifest((app[1] ?? "en") as Lang)))) return
+  const app = LANGS.find((lang) => manifestAt(lang) === path)
+  if (app && (await text("application/manifest+json", () => appManifest(app)))) return
   if (path === "/sw.js" && process.env.SERVICE_WORKER === "off" && (await text("text/javascript", () => NO_WORKER))) return
   // The address of a picture names its content, see pictureAt() in pages.ts.
-  if (await sendFile(req, res, path, path.startsWith("/pictures/") && url.searchParams.has("v"))) return
+  if (await sendFile(req, res, path, await pages.named(path, url.searchParams.get("v")))) return
   await sayOnPage(req, res, 404, (l) => sayIn(l, ["no.pageTitle"]), (l) => sayIn(l, path.includes(".") ? ["no.page"] : ["no.pageWhy"]))
 }
 
