@@ -18,8 +18,8 @@ The `Dockerfile` builds everything. Keep `/data` on a volume, set `PUBLIC_URL`, 
 copy at a time: open drawings live in memory, and two copies would overwrite each other's work. In
 Coolify that means **leaving "Consistent container names" on**. `/healthz` answers when the server is up.
 
-Whoever has the link of a mini can draw on it. Nobody needs an account. Accounts exist only to keep
-minis for longer than a day, and only if you [set them up](#accounts-and-how-long-minis-stay).
+Every mini has [two links](#two-links): one for looking and one for drawing. Nobody needs an account. Accounts exist only
+to keep minis for longer than a day and to replace a link, and only if you [set them up](#accounts-and-how-long-minis-stay).
 
 Give it 1 GB of memory. At worst it needs six times `MAX_STORAGE_MB` on disk: the data, two snapshots
 while one replaces the other, and up to three archives (which are compressed, so usually far smaller).
@@ -48,6 +48,12 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `FREE_DAYS` | `90` | a kept mini can be changed for so long, |
 | `LOCKED_DAYS` | `30` | then only be looked at and saved for so long. After that it is deleted |
 | `BACKUP_DAYS` | `14` | how long your backups are kept. The privacy page says so |
+| `PAYMENTS` | off | `1` puts paid plans on sale, once everything they need is set, see [paid plans](#paid-plans) |
+| `SUBSCRIPTIONS` | off | `1` also sells the monthly and the yearly one. Without it only lifetime is on sale |
+| `PRICE_MONTH`, `PRICE_YEAR`, `PRICE_LIFETIME` | `1`, `10`, `25` | total prices in euros, for new contracts. Set to nothing, a plan is not on sale |
+| `SUMUP_API_KEY`, `SUMUP_MERCHANT_CODE` | | who gets the money. The key can do a lot in your SumUp account: keep it only here |
+| `SMTP_URL`, `MAIL_FROM` | | the mailbox that sends confirmations and receipts, such as `smtps://user:password@mail.example.com` and `Gridlings <shop@example.com>` |
+| `OPERATOR_EMAIL` | `MAIL_FROM` | where mail for you goes: what needs a decision, and what does not work |
 
 The defaults fit into 1 GB together. The limits per mini and per visitor are in `server/limits.ts`.
 
@@ -67,6 +73,40 @@ It limits what one visitor can use up. Large floods of traffic from many address
 before they arrive: see [Cloudflare's free plan in front of it](docs/cloudflare.md). The host has to
 provide disk space and updates.
 
+## Two links
+
+*Share* on the drawing page shows both:
+
+| | | |
+|---|---|---|
+| **Can only look** | `/v/view-…` | For public posts. People enter a name, then see the drawing live, in 3D and how many are there, and download the file. They get no names of others, no history and no earlier versions, and nothing leads from this link to the other one |
+| **Can draw** | `/m/…` | For people you trust. **Whoever has it can change everything**, also undo what others did and restore earlier versions |
+
+- **Names:** everybody who opens a shared link enters a name first, once per browser. The server turns pages without one away.
+  Whoever only looks is shown by name to the **author** alone, under the people at the top of the drawing page. Everybody else
+  sees how many there are. The names are self-chosen and not checked, so they prove nothing.
+- **The author** is the signed-in owner, or for a mini nobody owns the browser that started it (or has the keep link of an agent).
+  The author is never asked for a name, and is called "Author" without one. Nobody else can choose that name. The server
+  decides who it is, with a secret given out when the mini is started. If an agent starts a mini on a server without accounts,
+  or the mini is from before there were such secrets, it has no author until somebody owns it.
+- MCP agents are not asked. They go by `agent_name`, so two agents with the same name count as one.
+- **Replace a link** that got into the wrong hands: only the signed-in owner of a mini can do it, in *Share*. The old link
+  stops working at once, and everybody who came through it has to leave. The drawing, its history, its earlier versions
+  and the other link stay. A mini nobody owns has to be put into a gallery first.
+- Links of new minis end in 16 random characters. Those from before, with 6, keep working. Replace them if they were posted.
+- Of the 50 pages that can have a mini open, at most 40 may be ones that only look, so those who draw always get in.
+- Somebody only looking does not keep a mini that nobody owns.
+
+## Earlier versions
+
+The server keeps the drawing as it was right before a change, at most every 15 minutes. Of the last 24 hours all of them stay
+(up to 96), then one per day for 30 days, then one per 30 days (12). So nobody can push a good version out by making
+many changes. *Changes > Earlier versions* shows them. Everybody who can draw can restore one, up to 6 times in
+10 minutes per mini. The drawing from before is kept as well (the last 10 of these), and restoring can be undone like any change.
+
+They take at most 1 MB per mini, count towards `MAX_STORAGE_MB`, are in the backups, and go when the mini goes. While the
+storage is full, those that exist stay, and new ones are kept only if the mini needs no more space for them.
+
 ## Accounts, and how long minis stay
 
 **Off until you set all of these:** `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `PUBLIC_URL` (with https), `OPERATOR_NAME`,
@@ -83,21 +123,22 @@ and the log says at the start which one it is.
    accounts until they are on. To read it as a whole before that, start the app on your computer with `node test/github.ts`, see
    the end of this page.
 4. Set all six variables and start again. **From this moment removal is on:** minis from before
-   stay for 24 hours, unless somebody changes them or puts them into their gallery. Whoever has the link of such a
+   stay for 24 hours, unless somebody changes them or puts them into their gallery. Whoever has the edit link of such a
    mini can do that. The log says how many there are.
 
 ### Rules
 
-- **Nobody keeps it:** removed 24 hours after the last change. Looking at it does not count, but while it is open
-  it stays. Only the browser that started it can put it into a gallery. An agent gets a separate
+- **Nobody keeps it:** removed 24 hours after the last change. Looking at it does not count, but while somebody who can
+  draw has it open, it stays. Only the browser that started it can put it into a gallery. An agent gets a separate
   `keep_link` for this from `create_mini`, to hand to its person and nobody else.
-- **In a gallery:** everybody with the link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
+- **In a gallery:** everybody with the edit link can draw on it for 90 days, then it is read-only for 30 days, then deleted.
   An account holds 20 minis. The owner can rename, save and delete them there, and delete the account.
 - **After any start, and after the database was away, nothing is removed for one hour.**
 - A mini made while the database does not work gets its 24 hours once it works again. If the server is restarted before that, nothing is known about the mini, and it stays.
 
 Of a person, the server stores a random account ID, the number of the GitHub account, when it was created,
-its plan and its sign-ins. No name, email address or GitHub token.
+its plan and its sign-ins. No name, email address or GitHub token, unless somebody [buys a plan](#paid-plans): then also the
+email address and country they enter for it.
 
 ### Lift the limits for an account
 
@@ -107,12 +148,17 @@ People find their account ID on `/account`. In a terminal of the container:
     node server/plan.ts u-abcdefghjk unlimited   # any number of minis, for as long as they like
     node server/plan.ts u-abcdefghjk free        # back to the limits, with 30 days to save what is over
 
-It works while the server runs.
+It works while the server runs. `free` takes away only what you granted: a plan somebody paid for goes on, and is shown here, too.
+If a bank took a payment back, `node server/plan.ts u-abcdefghjk charged-back` ends the plan that was bought.
 
 ### Files
 
-*Save as file* gives a `.gridlings.json` with the drawing, its colours and print settings, without its history. *Open a file* on the
-start page makes a new mini from it. Neither needs an account. The gallery can save everything as one ZIP.
+*Save as file* gives a `.gridlings.png`: a normal picture of the drawing that also carries the drawing itself, its colours and print
+settings, without its history. *Open a file* on the start page makes a new mini from it. Neither needs an account. The gallery can
+save everything as one ZIP.
+
+The drawing is JSON in a `tEXt` chunk with the keyword `gridlings`. Programs that save the picture again, such as messengers, may
+drop it, so pass on the original file. The older `.gridlings.json` files hold the same JSON and still open.
 
 ### The database
 
@@ -120,13 +166,84 @@ In `DATA_DIR`, next to the drawings:
 
 | | |
 |---|---|
-| `gridlings.db` (and `-wal`, `-shm`) | accounts, sign-ins, who owns what |
+| `gridlings.db` (and `-wal`, `-shm`) | accounts, sign-ins, who owns what, contracts, payments, and mails that were not sent yet |
 | `gridlings.db.expected` | says that there must be a database. Delete it only to start over without any accounts |
 | `gridlings.db.before-upgrade` | a copy made before an update changed the database |
 | `<mini>.owned` | this mini belongs to somebody. It is never removed as one nobody keeps |
 
+And for each mini. `<mini>` is the code of its first edit link, for good, also after that link was replaced:
+
+| | |
+|---|---|
+| `<mini>.json` | the drawing and its history |
+| `<mini>.links` | which links count, and a hash that shows who started the mini. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
+| `<code>.link` | leads from a link to its mini, or says that this first link was replaced. The server makes a missing one again when the mini is opened with its other link or shown in the gallery |
+| `<mini>.snaps` | the earlier versions. If it cannot be read, the mini opens without them, and the log says so |
+| `<mini>.snaps.damaged` | an unreadable one that was put aside. Move it away once you have looked at it |
+
 If the database is missing, damaged or from a newer version, the server does not replace it. Drawing goes on, but nobody can
 sign in, and nothing is removed or locked. The log gives the reason. Restore a backup, or start the newer version again.
+
+## Paid plans
+
+People in the EU can buy what [`unlimited`](#lift-the-limits-for-an-account) gives: any number of minis, for as long as the plan runs.
+Everything else stays free. **Off until you set** `PAYMENTS=1`, `SUMUP_API_KEY`, `SUMUP_MERCHANT_CODE`, `SMTP_URL` and `MAIL_FROM`,
+with accounts on. If one is missing, nothing is on sale and the log says at the start which one it is.
+
+### Set up
+
+1. Make a backup and check that it is complete. The first start with this version changes the database, and keeps a copy of how it was.
+2. Read `shared/terms.ts` and the part about plans in `web/legal.ts`, and have them checked. They are drafts, not legal advice.
+3. Create a new API key in the developer settings of your SumUp account, and a mailbox for sending. With `smtp://` the mail server must offer
+   encryption, unless it runs on the same computer. For one that cannot, add `?requireTLS=false` to `SMTP_URL`.
+4. Set the variables with `PAYMENTS=1` alone. Buy lifetime yourself, look at the mails, and withdraw on `/account`: SumUp must show the refund.
+5. Then set `SUBSCRIPTIONS=1`.
+
+SumUp's **sandbox** works the same with the key and merchant code of a sandbox account: no money moves, and its documentation lists cards
+that are declined or ask the bank. Use a `DATA_DIR` of its own for it.
+
+There is **no webhook to set up**. Each payment tells SumUp to report to `<PUBLIC_URL>/api/sumup`, if that is https. A report only says where to
+look: the server then asks SumUp itself, and looks once a minute without any report, too.
+
+### What the server does by itself
+
+- **Buying:** a subscription first saves the card at SumUp and then charges it. Plans start once SumUp confirms the right amount.
+- **Renewing:** on the same day of the month as the first time, at the price that was agreed. If the card is declined: again after 3, 7 and 14 days, with
+  a mail each time, then the subscription ends. If SumUp cannot be reached or refuses the key, the plan goes on, and you get a mail after 3 days.
+  After a long outage one period is charged, not all of them.
+- **Never twice:** each charge has a fixed reference that is written down before it is sent. After a crash the server asks what became of it.
+  While two servers run, only the one that started last charges.
+- **Refunds:** withdrawing within 14 days gives everything back. Ending a renewed year at once gives back the days that are left. Refunds that
+  do not work are tried again, and you get a mail.
+  A refund that you make by hand at SumUp is seen before the server refunds anything itself.
+- **Public forms:** `/cancel` and `/withdraw` work without signing in, and are linked on every page. They act if number and email address
+  match. If not, or if it cannot be done by itself (a late withdrawal, lifetime, a good cause), you get a mail with what was typed: **look at it, and answer the person.**
+- **Mail** waits in the database until the mail server takes it. After 30 days it is given up, and the log says how many.
+- **Afterwards:** when a subscription ends, all minis start over with `FREE_DAYS`. After a withdrawal or a charge that the bank took back they do not, but nothing is
+  deleted before `LOCKED_DAYS`.
+
+Setting `PAYMENTS=0` stops sales only. Running subscriptions renew, and people can cancel, as long as the key and the mailbox stay set.
+Without the key nobody is charged and their plans just go on.
+
+What the law makes you keep about a purchase stays in the database after an account is deleted, without the email address. The server
+deletes it 8 years after the end of the year in which the contract ended.
+
+### After restoring a backup
+
+Compare the payments at SumUp since the backup with those in the database:
+
+    node -e 'const { DatabaseSync } = require("node:sqlite"); for (const p of new DatabaseSync(process.env.DATA_DIR + "/gridlings.db", { readOnly: true }).prepare("SELECT reference, state, amount, paid_at FROM payments").iterate()) console.log(p.reference, p.state, p.amount / 100, p.paid_at && new Date(p.paid_at).toISOString())'
+
+- A **renewal** since then is not charged again: the server finds the payment by its reference.
+- A **purchase** since then is missing. SumUp shows its contract number, but not whose it is. Refund it there, or wait until
+  the person writes to you, and grant `unlimited` by hand.
+- A **cancellation or withdrawal** since then is forgotten. Repeat it on `/cancel` or `/withdraw` with number and address from the mails,
+  before the next renewal. A refund that was made already is not made again.
+
+### Try it
+
+Without money, cards or real mail: `node test/try-shop.ts` starts stand-ins for GitHub, SumUp and the mail server, prints the command to start the app with,
+and shows every mail. Its payment form also has a button for a card that is declined.
 
 ## Back up
 
@@ -178,6 +295,7 @@ Coolify has no button for it. Try this once before you need it.
 
 What was deleted since the backup is back, too:
 
+- **An edit or view-only link that was replaced since then works again**, and the new one does not. The owners have to replace theirs again.
 - **Delete again the accounts that people deleted since then.** Keep a note of requests to delete that reach you.
 - Minis nobody keeps have mostly run out by now. They are removed one hour after the start. To
   save one, change it or put it into a gallery within that hour.
@@ -191,7 +309,12 @@ The tests run this script with an archive of a snapshot. Coolify's own upload an
   Chrome: turn on `chrome://flags/#enable-webmcp-testing`.
 - **Anywhere else (MCP):** `claude mcp add --transport http gridlings <address>/mcp`
 
-Both use the same tools from `shared/tools.ts`.
+Both use the same tools from `shared/tools.ts`. With an edit link an agent can draw. With a view-only link it can look, wait
+for changes and get the file, and nobody sees it. `create_mini` and `get_mini` give `link` and `view_link`: the second one is for public posts.
+
+**An MCP agent is known only by the name it gives.** Two that both call themselves "Claude" count as one: they are shown as one,
+and `undo` of one can take back what the other did. Give them different names. People, and agents in a browser, are told apart
+by a secret in their browser. Those with the same name are shown as "Anna" and "Anna (2)".
 
 ## Printing
 
@@ -208,13 +331,14 @@ Both use the same tools from `shared/tools.ts`.
 
 On a computer, the *Download* menu can also open the print file directly in Bambu Studio, OrcaSlicer, Creality Print, ElegooSlicer,
 Snapmaker Orca, QIDI Studio and Cura. OrcaSlicer gets the file for the printer chosen in the menu, the others get the standard file.
+This also works with a view-only link.
 The addresses come from the slicers' source. Checked in the program itself: OrcaSlicer 2.5 on macOS opens the file. Bambu Studio 2.9 is
 started by the link; the steps after that and the other slicers are not checked yet.
 Whether a slicer is installed is something a browser does not tell. If nothing happens, use the normal download.
 
 - The slicer fetches the file from a temporary link, `/print/<code>/<name>.3mf`. It works for 10 minutes, as often as needed and
   without signing in, and gives out only this file, with the drawing as it is by then. It does not contain the link of the mini,
-  because slicers log such addresses. The links are kept in memory, so a restart ends them. Their limits are in `server/limits.ts`.
+  because slicers log such addresses, and it ends early if the owner replaces the link it was made with. The links are kept in memory, so a restart ends them. Their limits are in `server/limits.ts`.
 - The slicer must be able to reach the site: `127.0.0.1` works only on the same computer.
 - PrusaSlicer is missing because it only opens files from printables.com and thingiverse.com. Download the file for it.
 
@@ -227,19 +351,28 @@ Whether a slicer is installed is something a browser does not tell. If nothing h
 | `shared/clip.ts` | the spring clips between two halves, and their sockets |
 | `shared/grip.ts` | the spring fingers in the base that hold the figure |
 | `shared/threemf.ts` | the 3MF file |
+| `shared/picture.ts` | a mini as a PNG that can be opened again |
 | `shared/tools.ts` | what agents can do |
 | `server/` | rooms, WebSocket sync, MCP endpoint, backup |
+| `server/links.ts` | which link opens which mini, and what it allows |
+| `server/snapshots.ts` | earlier versions, and which of them stay |
 | `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
 | `server/accounts.ts`, `server/database.ts` | who owns what and how long it stays, and the file it is in |
 | `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
 | `server/print-links.ts`, `web/slicers.ts` | temporary links to a print file, and the slicers that open them |
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
+| `server/contracts.ts`, `server/billing.ts` | what is agreed and paid, and doing it at the provider |
+| `server/till.ts`, `server/sumup.ts` | what a payment provider has to do, and SumUp |
+| `server/shop.ts`, `server/letters.ts`, `server/post.ts` | requests about plans, the texts of the mails, and sending them |
+| `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and the draft of the terms |
+| `web/pricing.ts`, `web/checkout.ts`, `web/plan.ts`, `web/notices.ts` | choosing, ordering, the plan in the account, cancelling and withdrawing |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
 | `web/legal.ts` | drafts of the privacy notice and the imprint |
-| `web/` | the page |
+| `web/studio.ts`, `web/view.ts` | the page for drawing and the one for looking |
+| `web/` | everything else in the browser |
 
     pnpm test             # drawing, geometry, limits, print links and backup; run `pnpm build` first
     pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
 
-To try sign-in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.
+`node test/try-shop.ts` lets you click through paid plans, see [above](#try-it). To try only signing in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.

@@ -91,10 +91,16 @@ export class History {
     return true
   }
   /** After an undo or redo: the way back is now the other way round. */
-  turn(entry: Entry, inverse: Op[]) { this.#replace(this.#line(entry), tidy(inverse), true) }
-  #replace(l: Line, ops: Op[], anySize = false) {
+  turn(entry: Entry, inverse: Op[]) {
+    const l = this.#line(entry), before = l.bytes
+    l.inverse = JSON.stringify(tidy(inverse))
+    l.bytes = line(entry, l.inverse).bytes // the entry itself has changed, too
+    this.#open = undefined
+    this.#grow(l.bytes - before)
+  }
+  #replace(l: Line, ops: Op[]) {
     const text = JSON.stringify(ops), change = size(text) - size(l.inverse)
-    if (!anySize && size(text) > LIMITS.entryBytes) return false
+    if (size(text) > LIMITS.entryBytes) return false
     this.#open = undefined
     l.inverse = text
     l.bytes += change

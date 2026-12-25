@@ -13,11 +13,12 @@ import { Accounts, type Account } from "../server/accounts.ts"
 import { EXPECTED, FILE, openDatabase, SAFE_COPY, STEPS } from "../server/database.ts"
 import { LIMITS, Refusal } from "../server/limits.ts"
 import { tidyUp } from "../server/removal.ts"
-import { agentPerson, isId, person, Rooms } from "../server/rooms.ts"
+import { isId } from "../server/links.ts"
+import { agentPerson, person, Rooms } from "../server/rooms.ts"
 import { signIn, type SignIn } from "../server/settings.ts"
 import { Storage } from "../server/storage.ts"
 import { settings, startGitHub } from "./github.ts"
-import { startServer, tempDir } from "./harness.ts"
+import { filesOf as list, startServer, tempDir } from "./harness.ts"
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, by = person("human:a", "Anna", "human"), config = signIn(settings({ url: "http://127.0.0.1:1" }, "http://localhost")) as SignIn
 const real = Date.now, log = console.error, dirs: string[] = []
@@ -34,7 +35,6 @@ function serve(dir: string, on: SignIn | { missing: string[] } = config) {
 type Site = ReturnType<typeof serve>
 const login = (s: Site, github = 1): Account => s.accounts.who(s.accounts.signIn(github))!
 const dot = (n: number) => [{ t: "px", cells: [[n % 16, (n >> 4) % 24, n % 2 ? "k" : "r"]] }]
-const list = async (dir: string, id: string) => (await readdir(dir)).filter((f) => f.startsWith(id)).sort()
 /** Out of the memory, as after a restart */
 async function restart(s: Site) { await s.stop(); return serve(s.dir) }
 const status = (n: number) => (e: unknown) => e instanceof Refusal && e.status === n
@@ -339,7 +339,7 @@ test("a removed mini stays away, whatever was still going on", async () => {
 
   // Its account is deleted while it is being made
   const making = s.storage.write
-  s.storage.write = async (name, make) => { await making.call(s.storage, name, make); if (name.endsWith(".json")) { s.storage.write = making; for (const id of s.accounts.deleteAccount(me, s.accounts.count(me))) await s.rooms.finishRemoval(id) } }
+  s.storage.write = async (name, make) => { await making.call(s.storage, name, make); if (name.endsWith(".json")) { s.storage.write = making; for (const id of s.accounts.deleteAccount(me, s.accounts.count(me), () => {})) await s.rooms.finishRemoval(id) } }
   await assert.rejects(s.rooms.createFor(blank(), me), status(503))
   assert.deepEqual((await readdir(s.dir)).filter((f) => /\.(json|owned)$/.test(f)), [])
   await s.stop()

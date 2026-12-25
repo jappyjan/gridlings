@@ -10,6 +10,8 @@ const VERB: Record<ToolName, string> = {
   rect: "Drew a rectangle", ellipse: "Drew an ellipse", pick: "", move: "Moved the drawing",
 }
 const RULER = 26
+/** The numbers beside the drawing need more room than those above it. */
+const SIDE = 32
 /** The largest a pixel gets when zooming in. */
 const CLOSEST = 64
 /** So long a stroke by finger can still turn out to be the start of a pinch. */
@@ -68,7 +70,9 @@ export class Stage {
     canvas.addEventListener("pointerdown", (e) => this.#down(e))
     canvas.addEventListener("pointermove", (e) => this.#moveTo(e))
     // Without this, iOS shows its text magnifier when a stroke follows a tap. It also stops the tap from leaving a text field, so do that here.
+    // Where nobody draws, one finger scrolls the page and only two are for the drawing.
     canvas.addEventListener("touchstart", (e) => {
+      if (live.looks && e.touches.length < 2) return
       e.preventDefault()
       const focused = document.activeElement
       if (focused !== canvas && focused instanceof HTMLElement) focused.blur()
@@ -107,12 +111,12 @@ export class Stage {
     const d = this.#live.doc
     if (!d || !this.#w) return
     // The base is drawn below the canvas, to scale.
-    const base = d.print.stand === "base" ? BASE_THICKNESS / d.print.pixel : 0, w = this.#w - RULER * 2, h = this.#h - RULER * 2
+    const base = d.print.stand === "base" ? BASE_THICKNESS / d.print.pixel : 0, w = this.#w - SIDE * 2, h = this.#h - RULER * 2
     this.#fitCell = Math.max(3, Math.floor(Math.min(w / d.w, h / (d.h + base), 44)))
     this.#setZoom(this.#zoom)
     const cell = this.#cell, fit = this.#zoom === 1
     if (fit) this.#centre = [d.w / 2, (d.h + base) / 2] // where zooming out ends
-    const x = place(this.#w, cell * d.w, this.#w / 2 - this.#centre[0] * cell, RULER, RULER)
+    const x = place(this.#w, cell * d.w, this.#w / 2 - this.#centre[0] * cell, SIDE, SIDE)
     const y = place(this.#h, cell * (d.h + base), this.#h / 2 - this.#centre[1] * cell, RULER * 1.5, RULER / 2)
     this.#x0 = Math.round(x)
     this.#y0 = Math.round(y)
@@ -174,6 +178,7 @@ export class Stage {
       if (this.#fingers.size > 1) return this.#startPinch()
     }
     this.#pen = e.pointerId
+    if (this.#live.looks) return this.#setHover(at)
     if (touch && (tool === "fill" || tool === "pick")) this.#tap = { at, tool }
     else this.#begin(at, tool, touch)
   }
@@ -298,7 +303,8 @@ export class Stage {
       this.#setHover(next)
       this.#reveal(next)
       if (this.#drag) this.#extend(next)
-    } else if ((e.key === " " || e.key === "Enter") && this.#hover && !e.repeat) {
+    } else if (this.#live.looks) return
+    else if ((e.key === " " || e.key === "Enter") && this.#hover && !e.repeat) {
       e.preventDefault()
       // Shapes: first press sets the start, second press the end. Others act at once.
       if (this.#drag) this.#up()

@@ -5,7 +5,8 @@ import { unzipSync } from "fflate"
 import { LIMITS, Refusal } from "../server/limits.ts"
 import { PrintLinks } from "../server/print-links.ts"
 import { SLICERS, slicerLink, systemOf } from "../web/slicers.ts"
-import { startServer, visitor } from "./harness.ts"
+import { startServer, until, visitor } from "./harness.ts"
+import { Browser, withServer } from "./visit.ts"
 
 test("every slicer gets the address it understands", () => {
   const file = "https://example.org/print/ab12/sir-pixel.3mf", U = "https%3A%2F%2Fexample.org%2Fprint%2Fab12%2Fsir-pixel.3mf"
@@ -85,3 +86,17 @@ test("a print link gives out one file for ten minutes, and nothing else", async 
     assert.ok(guesses.includes(429))
   } finally { await s.stop() }
 })
+
+test("whoever may only look can open the mini in a slicer, and a replaced link takes its print links with it", () => withServer(async (s) => {
+  const anna = await new Browser(s).signIn(101), eve = new Browser(s), { id } = await anna.create("knight"), c = await s.join(id)
+  await until("the view-only link", () => c.of("welcome")[0]?.view)
+  const view = c.of("welcome")[0]!.view!
+  const link = async (who: Browser, mini: string) => { const r = await who.go("POST", `/api/minis/${mini}/print-link`, {}); assert.equal(r.status, 201); return r.body.file as string }
+  const drawn = await link(anna, id), seen = await link(eve, view)
+  for (const file of [drawn, seen]) { assert.equal((await fetch(file)).status, 200); assert.ok(!file.includes(id) && !file.includes(view)) }
+  assert.equal((await anna.go("POST", `/api/minis/${id}/links`, { replace: "view" })).status, 200)
+  const r = await fetch(seen), text = await r.text()
+  assert.equal(r.status, 404); assert.match(text, /does not work any more/); assert.ok(!text.includes(id))
+  assert.equal((await fetch(drawn)).status, 200)
+  assert.equal((await eve.go("POST", `/api/minis/${view}/print-link`, {})).status, 404)
+}))

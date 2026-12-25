@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto"
 import { LIMITS, Refusal, Slots } from "./limits.ts"
 
+/** `mini`: the link it was made with. If the owner replaces that one, this ends too. */
 type Link = { mini: string; orca?: string; until: number; release: () => void }
 
 export class PrintLinks {

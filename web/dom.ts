@@ -1,3 +1,6 @@
+import { chosenName } from "../shared/names.ts"
+import { EMPTY, swatchOf, type Doc } from "../shared/doc.ts"
+
 type Props = Record<string, unknown>
 
 /** Small element builder. Text goes in as text nodes, so names typed by others are never markup. */
@@ -11,6 +14,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props =
   }
   node.append(...kids.filter((x): x is Node | string => x != null && x !== false))
   return node
+}
+
+/** The drawing from the front, one screen pixel each; the page enlarges it. */
+export function picture(d: Doc): HTMLCanvasElement {
+  const c = el("canvas", { width: d.w, height: d.h, "aria-hidden": "true" }), g = c.getContext("2d")
+  for (let i = 0; g && i < d.cells.length; i++) {
+    if (d.cells[i] === EMPTY) continue
+    g.fillStyle = swatchOf(d, d.cells[i]!)?.hex ?? "#888"
+    g.fillRect(i % d.w, (i / d.w) | 0, 1, 1)
+  }
+  return c
 }
 
 /** Icons are pixel art too: 11 x 11 rows, '#' is ink. */
@@ -27,6 +41,7 @@ const ICONS: Record<string, string> = {
   plus: "...........|.....#.....|.....#.....|.....#.....|.....#.....|.#########.|.....#.....|.....#.....|.....#.....|.....#.....|...........",
   cross: "...........|.##.....##.|.###...###.|..###.###..|...#####...|....###....|...#####...|..###.###..|.###...###.|.##.....##.|...........",
   move: ".....#.....|....###....|.....#.....|.....#.....|.#...#...#.|###########|.#...#...#.|.....#.....|.....#.....|....###....|.....#.....",
+  eye: "...........|...........|...#####...|.##.....##.|#...###...#|#...###...#|#...###...#|.##.....##.|...#####...|...........|...........",
   mirror: ".....#.....|...........|.##..#..##.|.###...###.|.####.####.|.####.####.|.####.####.|.###...###.|.##..#..##.|...........|.....#.....",
   undo: "...........|...#.......|..##.......|.#######...|########...|.#######.#.|..##....##.|...#.....##|.........##|........##.|....####...",
   enlarge: ".......####|.........##|........#.#|.......#..#|...........|...........|...........|#..#.......|#.#........|##.........|####.......",
@@ -54,13 +69,29 @@ export const write = (key: string, v: unknown) => { try { localStorage.setItem(k
 
 export const prefs = { get: (k: string, or: string) => read(`gridlings.${k}`, or), set: (k: string, v: string) => write(`gridlings.${k}`, v) }
 
+const random = (bytes: number) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")
+/** A mark for one edit or one stroke. Nobody can guess the next one. */
+export const mark = () => random(12)
+
+/** Links for looking only say so themselves. */
+export const pathOf = (link: string) => `/${link.startsWith("view-") ? "v" : "m"}/${link}`
+/** `id` is the link it was opened with. */
 export type Recent = { id: string; name: string; at: number }
 export const recent = {
   list: () => read<Recent[]>("gridlings.recent", []),
   add: (id: string, name: string) => write("gridlings.recent", [{ id, name, at: Date.now() }, ...recent.list().filter((r) => r.id !== id)].slice(0, 12)),
+  drop: (id: string) => write("gridlings.recent", recent.list().filter((r) => r.id !== id)),
 }
 export const me = {
-  id: read("gridlings.id", "") || (() => { const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""); write("gridlings.id", id); return id })(),
-  name: read("gridlings.name", "Guest"),
-  rename(name: string) { me.name = name.trim().slice(0, 24) || "Guest"; write("gridlings.name", me.name) },
+  /** Proves to the server that this is the same browser as before. The number used earlier was shown to everyone, so it cannot do that. */
+  secret: read("gridlings.secret", "") || (() => { const secret = random(24); write("gridlings.secret", secret); return secret })(),
+  /** Chosen in another tab. "" if taken away there, which only the author of a mini may do. */
+  onRenamed(then: (name: string) => void): () => void {
+    const hear = (e: StorageEvent) => { if (e.key === "gridlings.name") then(chosenName(read("gridlings.name", ""))) }
+    addEventListener("storage", hear)
+    return () => removeEventListener("storage", hear)
+  },
+  /** "" as long as nobody has chosen one */
+  name: chosenName(read("gridlings.name", "")),
+  rename(name: string) { me.name = chosenName(name); write("gridlings.name", me.name) },
 }

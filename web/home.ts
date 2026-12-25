@@ -1,10 +1,11 @@
 import "@fontsource-variable/archivo/wdth.css" // the wide headlines, only needed here
 import { STARTERS } from "../shared/starters.ts"
 import { fromFile, LARGEST_FILE, type Doc } from "../shared/doc.ts"
+import { fromPicture, isPng, LARGEST_PICTURE } from "../shared/picture.ts"
 import { report } from "../shared/solid.ts"
-import { el, recent } from "./dom.ts"
+import { el, pathOf, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
-import { ask, cameBack, foot, goTo, intent, sayNow, signInLink, site, when, type Started } from "./site.ts"
+import { ask, cameBack, foot, goTo, intent, plansHint, sayNow, sells, signInLink, site, when, type Started } from "./site.ts"
 import { together } from "./together.ts"
 
 async function start(button: HTMLButtonElement, status: HTMLElement, path: string, body: () => Promise<unknown>) {
@@ -17,9 +18,13 @@ async function start(button: HTMLButtonElement, status: HTMLElement, path: strin
   button.ariaDisabled = null
 }
 
+/** A picture with the drawing in it, or the drawing alone, as files were until December 2026. */
 async function readFile(file: File): Promise<string> {
-  if (file.size > LARGEST_FILE) throw new Error("This file is too large to be a mini. Choose one that was saved with “Save as file”.")
-  const text = await file.text().catch(() => { throw new Error("The file could not be read. Try again.") })
+  const picture = file.type.startsWith("image/")
+  if (file.size > (picture ? LARGEST_PICTURE : LARGEST_FILE)) throw new Error("This file is too large to be a mini. Choose one that was saved with “Save as file”.")
+  const bytes = new Uint8Array(await file.arrayBuffer().catch(() => { throw new Error("The file could not be read. Try again.") }))
+  const text = isPng(bytes) ? fromPicture(bytes) : picture ? null : new TextDecoder().decode(bytes)
+  if (text === null) throw new Error("There is no mini in this picture. Choose one that was saved with “Save as file”. Messengers and picture editors often remove the mini from it, so use the original file.")
   let content: unknown
   try { content = JSON.parse(text) } catch { /* fromFile says it */ }
   fromFile(content)
@@ -29,7 +34,9 @@ async function readFile(file: File): Promise<string> {
 /** What becomes of a mini, in a few words */
 function fate(s: { life: Life | null } | { gone: string } | null | undefined): { text: string; gone?: boolean } {
   if (s === undefined) return { text: "" }
-  if (s === null || "gone" in s) return { text: "removed", gone: true }
+  // It may still exist: whoever owns it can have replaced this link.
+  if (s === null) return { text: "link no longer works", gone: true }
+  if ("gone" in s) return { text: "removed", gone: true }
   if (s.life?.state === "kept") return { text: "kept" }
   if (s.life?.state === "locked") return { text: `read-only, will be deleted ${when(s.life.until)}` }
   if (!s.life?.until) return { text: "" }
@@ -126,7 +133,7 @@ export function openHome(app: HTMLElement) {
   document.body.className = "start"
   const names = Object.keys(STARTERS).filter((k) => k !== "empty")
   const status = el("p", { role: "status", className: "status" })
-  if (location.search === "?missing") status.textContent = "That mini does not exist. Check the link, or start a new one here."
+  if (location.search === "?missing") status.textContent = "This link opens no mini. Check it, ask for a new link, or start a new mini here."
   sayNow(status, cameBack())
   const create = (b: HTMLButtonElement, k: string) => start(b, status, "/api/minis", async () => ({ start: k }))
   const starting = (k: string, className: string, ...kids: (Node | string)[]) => { const b: HTMLButtonElement = el("button", { type: "button", className, onclick: () => create(b, k) }, ...kids); return b }
@@ -135,7 +142,7 @@ export function openHome(app: HTMLElement) {
     const img = el("img", { alt: "", width: 440, height: 440, src: picture(d) })
     return { b: starting(k, "starter", img, d.name), img }
   })
-  const chooser = el("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => {
+  const chooser = el("input", { type: "file", accept: ".png,.json,image/png,application/json", hidden: true, onchange: () => {
     const file = chooser.files?.[0]
     chooser.value = "" // so the same file can be chosen again
     if (file) void start(open, status, "/api/minis/from-file", () => readFile(file))
@@ -187,7 +194,7 @@ export function openHome(app: HTMLElement) {
       el("div", { className: "starters" }, ...cards.map((c) => c.b), starting("empty", "starter blank", el("span", { className: "sheet" }), "Start with an empty canvas"))),
     ...(past.length ? [el("section", { className: "past", id: "past", "aria-labelledby": "past-title" },
       el("h2", { id: "past-title" }, "Your recent minis"),
-      el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: `/m/${r.id}` }, r.name), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
+      el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: pathOf(r.id) }, r.name), " ", pathOf(r.id).startsWith("/v/") && el("span", { className: "badge" }, "View only"), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
     el("div", { className: "end" }, keeping, foot()),
     el("div", { className: "notice" }, status, el("button", { type: "button", className: "link", onclick: () => (status.textContent = "") }, "Close")),
   )
@@ -199,6 +206,7 @@ export function openHome(app: HTMLElement) {
     account.replaceChildren(...(s.account ? [el("a", { href: "/gallery" }, "Your gallery"), el("a", { href: "/account" }, "Your account")] : [el("a", { href: signInLink("/") }, "Sign in with GitHub")]))
     keeping.textContent = s.account && !s.account.unlimited && s.account.minis >= s.terms.minis ? `Your gallery is full (${s.account.minis} of ${s.terms.minis}). New minis are removed ${s.terms.anonymousHours} hours after their last change, unless you make room and keep them.`
       : s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it. You can also save it as a file and open it again later.`
+    if (sells(s) && s.account && !s.account.unlimited && s.account.minis >= s.terms.minis) keeping.append(" ", ...plansHint())
     if (!past.length) return
     const found = await ask<Record<string, Parameters<typeof fate>[0]>>("GET", `/api/minis?ids=${past.map((r) => r.id).join(",")}`).catch(() => null)
     for (const r of past) {

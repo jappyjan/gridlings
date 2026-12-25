@@ -44,6 +44,13 @@ export type Op =
   | { t: "size"; w: number; h: number; ox: number; oy: number }
   | { t: "print"; patch: Partial<Print> }
   | { t: "name"; name: string }
+  /**
+   * Name, print settings and colours exactly as given, also with heights that no other edit could give, and only those
+   * that change: what is not named here may have been changed by others since. `order` of the colours, those not in it
+   * last; `drop`: the ones that go; a setting that is null goes, too. Only the server makes these, see change() in
+   * server/rooms.ts; cleanOps() refuses them.
+   */
+  | { t: "look"; name?: string; print: { [K in keyof Print]?: Print[K] | null }; swatches: Swatch[]; order: string[]; drop: string[] }
 
 export const DEFAULT_PRINT: Print = {
   pixel: 1.6, core: 1.6, layer: 0.2, back: "double", gap: 0.1, stand: "base",
@@ -90,6 +97,8 @@ export const hexColour = (v: unknown, what = "Colour"): string => {
 export const colourKey = (v: unknown): string =>
   typeof v === "string" && /^[A-Za-z0-9]$/.test(v) ? v : bad("A colour key must be a single letter or digit.")
 
+/** A height as people read it: with a second decimal only if the layers need one. */
+export const heightText = (mm: number, layer: number) => `${mm.toFixed(layer % 0.1 > 0.001 && layer % 0.1 < 0.099 ? 2 : 1)} mm`
 export const snap = (mm: number, layer: number) => +(Math.max(1, Math.round(mm / layer)) * layer).toFixed(3)
 
 const cleanSwatch = (s: Swatch, layer: number): Swatch => ({
@@ -262,6 +271,19 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       const name = text(op.name, "Name") || "Untitled mini"
       return name === d.name ? { doc: d, inverse: [] } : { doc: { ...d, name }, inverse: [{ t: "name", name: d.name }] }
     }
+    case "look": {
+      const all = new Map(d.palette.map((s) => [s.key, s])), old = [...op.swatches.map((s) => s.key), ...op.drop].flatMap((k) => all.get(k) ?? [])
+      const drop = op.swatches.filter((s) => !all.has(s.key)).map((s) => s.key), was = Object.fromEntries(Object.keys(op.print).map((k) => [k, d.print[k as keyof Print] ?? null]))
+      for (const s of op.swatches) all.set(s.key, s)
+      for (const k of op.drop) all.delete(k)
+      if (all.size > MAX_COLOURS) bad(`A mini can have at most ${MAX_COLOURS} colours.`)
+      const palette = [...new Set([...op.order, ...all.keys()])].flatMap((k) => all.get(k) ?? []), back: Px[] = []
+      const cells = [...d.cells].map((c, i) => { if (c === EMPTY || all.has(c)) return c; back.push([i % d.w, (i / d.w) | 0, c, EMPTY]); return EMPTY }).join("")
+      const print = Object.fromEntries(Object.entries({ ...d.print, ...op.print }).filter(([, v]) => v != null)) as Print
+      const inverse: Op[] = [{ t: "look", ...(op.name !== undefined && { name: d.name }), print: was, swatches: old, order: d.palette.map((s) => s.key), drop }]
+      if (back.length) inverse.push({ t: "px", cells: back })
+      return { doc: { ...d, name: op.name ?? d.name, palette, print, cells }, inverse }
+    }
     default:
       return bad("Unknown edit.")
   }
@@ -276,6 +298,27 @@ export function applyAll(d: Doc, ops: Op[]): { doc: Doc; inverse: Op[] } {
     inverse.unshift(...r.inverse)
   }
   return { doc: d, inverse }
+}
+
+/**
+ * Edits that turn one drawing into another, down to the order of its colours. Pages from before an update
+ * know them, too. Colours go from the end and come back in order, so undoing them gives the old order again.
+ */
+export function setTo(from: Doc, to: Doc): Op[] {
+  const ops: Op[] = []
+  let d = from
+  const go = (op: Op) => { d = apply(d, op).doc; ops.push(op) }
+  let same = 0
+  while (same < from.palette.length && from.palette[same]!.key === to.palette[same]?.key) same++
+  for (const s of from.palette.slice(same).reverse()) go({ t: "unswatch", key: s.key })
+  if (d.w !== to.w || d.h !== to.h) go({ t: "size", w: to.w, h: to.h, ox: 0, oy: 0 })
+  const patch = Object.fromEntries(Object.entries(to.print).filter(([k, v]) => d.print[k as keyof Print] !== v))
+  if (Object.keys(patch).length) go({ t: "print", patch })
+  for (const s of to.palette) if (JSON.stringify(swatchOf(d, s.key)) !== JSON.stringify(s)) go({ t: "swatch", swatch: s })
+  if (d.name !== to.name) go({ t: "name", name: to.name })
+  const cells = changedPixels(d, to).map(([x, y]): Px => [x, y, at(to, x, y)])
+  if (cells.length) go({ t: "px", cells })
+  return ops
 }
 
 // ---- drawing helpers, shared by the mouse tools and the agent tools ----

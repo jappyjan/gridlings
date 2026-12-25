@@ -1,11 +1,13 @@
 // The pages around accounts in a real browser, with a stand-in for GitHub and a throwaway
 // data folder. Run `pnpm build` first. SHOTS=<folder> also saves screenshots.
 import assert from "node:assert/strict"
-import { readFile, utimes } from "node:fs/promises"
+import { readFile, utimes, writeFile as write } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { chromium, type BrowserContext, type Page } from "playwright"
 import { unzipSync } from "fflate"
+import { toFile } from "../shared/doc.ts"
+import { fromPicture } from "../shared/picture.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { settings, startGitHub } from "./github.ts"
 import { startServer } from "./harness.ts"
@@ -23,6 +25,8 @@ const page = async (c: BrowserContext) => {
   p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource/.test(m.text())) errors.push(m.text()) })
   return p
 }
+/** Whoever comes through a link says a name first. */
+const enter = async (p: Page, name: string) => { await p.locator("#my-name").fill(name); await p.keyboard.press("Enter"); await p.locator(".board").waitFor() }
 const until = async (what: string, f: () => Promise<boolean>) => { for (let i = 0; i < 200; i++) { if (await f().catch(() => false)) return; await new Promise((r) => setTimeout(r, 50)) } assert.fail(what) }
 const says = (p: Page, where: string, text: RegExp) => until(`${where} says ${text}`, async () => text.test((await p.locator(where).allTextContents()).join(" ")))
 /** Changes the database as if time had passed. */
@@ -49,7 +53,7 @@ try {
   const link = anna.url(), id = link.split("/").at(-1)!
   await says(anna, ".life", /Nobody keeps this mini yet\. It will be removed tomorrow at \d\d:\d\d/)
   await shot(anna, "02-editor-anonymous-creator")
-  await ben.goto(link)
+  await ben.goto(link); await ben.getByRole("link", { name: "Sign in with GitHub" }).waitFor(); await shot(ben, "03-name"); await enter(ben, "Ben")
   await says(ben, ".life", /Only the person who started it can keep it/)
   assert.equal(await ben.getByRole("button", { name: "Keep this mini" }).count(), 0)
   await shot(ben, "03-editor-anonymous-guest")
@@ -101,10 +105,12 @@ try {
   await until("Ben sees the new name", async () => (await ben.locator("#title").inputValue()) === "Sir Pixel")
   const [zip] = await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: "Save all as ZIP" }).click()])
   const inside = unzipSync(await readFile(await zip.path()))
-  assert.equal(Object.keys(inside).length, 3); assert.ok(inside["sir-pixel.gridlings.json"])
+  assert.equal(Object.keys(inside).length, 3); assert.ok(inside["sir-pixel.gridlings.png"])
   const [file] = await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: "Save Sir Pixel as a file" }).click()])
-  const saved = await file.path(), text = await readFile(saved, "utf8")
-  assert.equal(file.suggestedFilename(), "sir-pixel.gridlings.json"); assert.doesNotMatch(text, /Guest|entries|keep/)
+  const saved = { name: file.suggestedFilename(), mimeType: "image/png", buffer: await readFile(await file.path()) }, text = fromPicture(saved.buffer)!
+  assert.equal(saved.name, "sir-pixel.gridlings.png")
+  if (process.env.SHOTS) await write(join(process.env.SHOTS, saved.name), saved.buffer)
+ ; assert.doesNotMatch(text, /Guest|entries|keep/)
   step("the gallery shows, renames and saves")
 
   await anna.goto(`${site}/m/${locked}`)
@@ -114,9 +120,9 @@ try {
   for (let i = 0; i < 4; i++) { await anna.keyboard.press("Space"); await anna.keyboard.press("ArrowUp") }
   await says(anna, ".toast", /read-only because its free period has ended/)
   await shot(anna, "08-editor-locked-owner")
-  await anna.getByRole("button", { name: "Invite" }).click()
+  await anna.getByRole("button", { name: "Share" }).click()
   await says(anna, "dialog[open]", /It is read-only/); assert.equal(await anna.getByText("Bring an agent").isVisible(), false)
-  await shot(anna, "08-invite-locked"); await anna.keyboard.press("Escape")
+  await shot(anna, "08-share-locked"); await anna.keyboard.press("Escape")
   await anna.getByRole("button", { name: "Download 3MF" }).click()
   await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: /^Bambu Studio and others/ }).click()])
   await anna.goto(`${site}/m/${old}`)
@@ -130,7 +136,14 @@ try {
   await ben.getByRole("button", { name: "Open a file" }).click()
   await (await chooser).setFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from("{}") })
   await says(ben, ".status", /not a Gridlings file/)
+  // A picture without a mini in it: any screenshot
+  await ben.locator("input[type=file]").setInputFiles({ name: "x.png", mimeType: "image/png", buffer: await ben.screenshot() })
+  await says(ben, ".status", /no mini in this picture/)
   await shot(ben, "10-home-wrong-file")
+  // The files from before they were pictures
+  await ben.locator("input[type=file]").setInputFiles({ name: "old.gridlings.json", mimeType: "application/json", buffer: Buffer.from(toFile(STARTERS.goblin!)) })
+  await ben.waitForURL("**/m/**")
+  await ben.goto(site)
   await ben.locator("input[type=file]").setInputFiles(saved)
   await ben.waitForURL("**/m/**")
   assert.notEqual(ben.url(), link)
@@ -171,7 +184,7 @@ try {
   // Away while it was removed
   const cleo = await page(await context())
   await cleo.goto(`${site}/m/${old}`)
-  await cleo.locator(".board").waitFor()
+  await enter(cleo, "Cleo")
   await cleo.context().setOffline(true)
   await says(cleo, ".offline", /Offline\. Keep drawing/)
   const agent = (tool: string, args: object) => cleo.evaluate(async ([n, a]) => {
@@ -189,17 +202,71 @@ try {
 
   // A keep link from an agent
   const made = await s.tool("create_mini", { name: "Agent's ghost", start_from: "knight" })
-  await anna.goto(made.link); await says(anna, ".life", /Only the person who started it/)
+  const lost = await (await browser.newContext()).newPage()
+  await lost.goto(made.link + "?signin=cancelled"); await lost.getByText("Signing in was cancelled. Nothing has changed.").waitFor(); assert.ok(!lost.url().includes("signin")); await shot(lost, "13-name-cancelled"); await lost.context().close()
+  await anna.goto(made.link); await anna.getByRole("heading", { name: "What is your name?" }).waitFor(); assert.equal(await anna.getByRole("link", { name: "Sign in with GitHub" }).isVisible(), false)
+  await enter(anna, "Anna"); await says(anna, ".life", /Only the person who started it/)
   await anna.evaluate((to) => { location.href = to }, made.keep_link) // in the same tab
   await anna.getByRole("button", { name: "Keep this mini" }).waitFor()
   assert.ok(!anna.url().includes("#")); await says(anna, ".life", /Nobody keeps this mini yet/)
-  await anna.getByRole("button", { name: "Invite" }).click()
+  await anna.getByRole("button", { name: "Share" }).click()
   assert.ok(!(await anna.locator("#share").inputValue()).includes("keep"))
+  await says(anna, "dialog[open]", /both links stop working\. Keep it, and they go on working/); assert.equal(await anna.getByRole("button", { name: /^Replace/ }).count(), 0)
+  await shot(anna, "14-share-unowned")
   await anna.keyboard.press("Escape")
   await anna.getByRole("button", { name: "Keep this mini" }).click()
   await says(anna, ".life", /in your gallery/)
   await until("the focus is not lost with the button", () => anna.evaluate(() => document.activeElement?.textContent === "Your gallery"))
   step("a keep link offers to keep, and disappears from the address")
+
+  // The owner replaces the links
+  const url1 = anna.url(), dora = await page(await context()), viewer = await page(await context())
+  await anna.getByRole("button", { name: "Share" }).click()
+  const view1 = await anna.locator("#share-view").inputValue()
+  await dora.goto(url1); await enter(dora, "Dora"); await viewer.goto(view1); await enter(viewer, "Vera")
+  await anna.keyboard.press("Escape"); await anna.locator(".here").click(); await says(anna, "#people-here", /Dora.*Vera.*Only you see them/); await shot(anna, "14-people-owner"); await anna.keyboard.press("Escape"); await anna.getByRole("button", { name: "Share" }).click()
+  const own = await annas.newPage(); await own.goto(view1); await own.locator(".board").waitFor(); await own.close()
+  await dora.getByRole("button", { name: "Share" }).click(); assert.equal(await dora.getByRole("button", { name: /^Replace/ }).count(), 0, "only for the owner"); await dora.keyboard.press("Escape")
+  await shot(anna, "14-share-owner")
+  // One was away, and one is the owner's own second tab
+  const away = await page(await context()), tab = await annas.newPage()
+  for (const p of [away, tab]) { await p.goto(url1); if (p === away) await enter(p, "Away"); await p.locator(".board").waitFor() }
+  await away.context().setOffline(true); await says(away, ".offline", /Offline/); await away.waitForTimeout(3000)
+  await anna.getByRole("button", { name: "Replace edit link" }).click()
+  await says(anna, "dialog[open]", /stops working at once\. Everybody who is drawing with it/); await readable(anna); await shot(anna, "14-replace-edit")
+  await anna.getByRole("dialog", { name: "Replace the edit link?" }).getByRole("button", { name: "Replace edit link" }).click()
+  await anna.waitForURL((u) => u.href !== url1); await anna.locator(".board").waitFor(); await says(anna, "body", /The edit link was replaced/)
+  const url2 = anna.url(), id2 = made.link.split("/m/")[1]!
+  await dora.getByRole("heading", { name: "This link no longer works" }).waitFor(); await says(dora, "main", /The owner replaced this link\./); assert.ok(!(await dora.content()).includes(url2.split("/").at(-1)!))
+  await shot(dora, "14-replaced"); let tries = 0; dora.on("websocket", () => tries++); await dora.waitForTimeout(2500); assert.equal(tries, 0, "it does not try for ever")
+  assert.ok(await viewer.locator(".board").isVisible())
+  await tab.getByRole("link", { name: "your gallery" }).waitFor(); assert.ok(await tab.getByRole("link", { name: "your gallery" }).evaluate((a) => getComputedStyle(a).color === getComputedStyle(a.parentElement!).color), "readable"); await shot(tab, "14-replaced-owner"); await tab.close()
+  assert.equal(await dora.getByRole("link", { name: "your gallery" }).count(), 0)
+  await away.context().setOffline(false)
+  await away.getByRole("heading", { name: "This link no longer works" }).waitFor({ timeout: 5000 }); await says(away, "main", /Maybe the owner replaced it\. Ask the owner/); await shot(away, "14-replaced-away"); await away.close()
+  await anna.getByRole("button", { name: "Share" }).click(); assert.equal(await anna.locator("#share-view").inputValue(), view1)
+  await anna.getByRole("button", { name: "Replace view-only link" }).click()
+  await anna.getByRole("dialog", { name: "Replace the view-only link?" }).getByRole("button", { name: "Replace view-only link" }).click()
+  await until("a new view-only link", async () => (await anna.locator("#share-view").inputValue()) !== view1); await says(anna, ".said", /The view-only link was replaced/)
+  await viewer.getByRole("heading", { name: "This link no longer works" }).waitFor(); assert.equal(await viewer.getByRole("button", { name: "Save as file" }).count(), 0)
+  await anna.keyboard.press("Escape"); await anna.goto(site); assert.equal(await anna.locator(`.past a[href="${new URL(url1).pathname}"]`).count(), 0); await anna.goto(site + "/gallery")
+  await until("the gallery has the new link", async () => (await anna.locator(`.kept a[href="${new URL(url2).pathname}"]`).count()) > 0)
+  for (const p of [dora, viewer]) { await p.goto(site); await until("the mini is not called removed", async () => /\(link no longer works\)/.test((await p.locator(".past li").first().textContent())!)) }
+  // Signed out while the page is open, and then the connection drops: the page asks, and nothing drawn is lost
+  const out = await annas.newPage(), cookies = await annas.cookies()
+  await out.goto(url2); await out.evaluate(() => localStorage.removeItem("gridlings.name")); await out.reload(); await out.locator(".board").waitFor()
+  await annas.clearCookies(); await annas.setOffline(true); await says(out, ".offline", /Offline/); const drawnBefore = (await s.file(id2)).rev
+  await out.locator(".board").focus()
+  for (let i = 0; i < 12; i++) { await out.keyboard.press("ArrowLeft"); await out.keyboard.press("Space") }
+  await annas.setOffline(false)
+  const asks = out.getByRole("dialog", { name: "What is your name?" }); await asks.waitFor(); await readable(out); await shot(out, "14-name-while-open")
+  await out.keyboard.press("Escape"); await out.keyboard.press("Escape"); await asks.waitFor()
+  await asks.locator("#my-name").fill("Anna"); await out.keyboard.press("Enter")
+  await until("back, under a name", async () => (await out.locator(".offline").textContent()) === "" && (await out.locator(".my-name strong").textContent()) === "Anna")
+  await until("what was drawn meanwhile is there", async () => (await s.file(id2)).rev > drawnBefore)
+  await annas.addCookies(cookies); await out.close()
+  await dora.close(); await viewer.close()
+  step("the owner replaces either link, and whoever had the old one is told")
 
   // Accounts, privacy, imprint
   await anna.goto(site + "/account")
@@ -215,12 +282,12 @@ try {
     await phone.goto(site + path); await phone.waitForTimeout(500); await fits(phone); await shot(phone, `17-phone${path.replaceAll("/", "-").replace(locked, "locked")}`)
   }
   const guest = await page(await context(360, 740))
-  await guest.goto(`${site}/m/${bens}`)
+  await guest.goto(`${site}/m/${bens}`); await fits(guest); await enter(guest, "Gustav")
   await says(guest, ".life", /Only the person/); await fits(guest)
   const friend = await page(await context(360, 740))
-  await friend.goto(`${site}/m/${bens}`)
-  await until("two people", async () => (await guest.locator(".people li").count()) === 2)
-  assert.ok(await guest.evaluate(() => { const box = document.querySelector(".people")!.getBoundingClientRect(); return [...document.querySelectorAll(".people li")].every((e) => e.getBoundingClientRect().right <= box.right + 1) }), "nobody in the drawing is cut off")
+  await friend.goto(`${site}/m/${bens}`); await enter(friend, "Frida")
+  await until("two people", async () => (await guest.locator(".people > span").count()) === 2)
+  assert.ok(await guest.evaluate(() => { const box = document.querySelector(".people")!.getBoundingClientRect(); return [...document.querySelectorAll(".people > span")].every((e) => e.getBoundingClientRect().right <= box.right + 1) }), "nobody in the drawing is cut off")
   await friend.close()
   await shot(guest, "17-phone-editor-guest")
   await guest.goto(site + "/gallery"); await says(guest, "main", /Sign in to see/); await shot(guest, "18-gallery-signed-out")

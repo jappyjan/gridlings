@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { complain } from "./limits.ts"
 
 /** A disk hands out space in blocks. */
-const onDisk = (bytes: number) => Math.ceil(bytes / 4096) * 4096
+export const onDisk = (bytes: number) => Math.ceil(bytes / 4096) * 4096
 const RECOUNT_MS = 3_600_000
 
 /** Lets only a few do something at the same time. */
@@ -61,20 +61,28 @@ export class Storage {
   }
   read(name: string) { return readFile(this.path(name), "utf8") }
   /** The first `bytes` of a file. */
-  async start(name: string, bytes: number): Promise<string> {
+  async start(name: string, bytes: number): Promise<string> { return (await this.bytes(name, bytes)).toString("utf8") }
+  /** The whole file, or only its first `most` bytes */
+  async bytes(name: string, most = Infinity): Promise<Buffer> {
+    if (most === Infinity) return readFile(this.path(name))
     const file = await open(this.path(name))
     try {
-      const { buffer, bytesRead } = await file.read(Buffer.alloc(bytes), 0, bytes, 0)
-      return buffer.toString("utf8", 0, bytesRead)
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(most), 0, most, 0)
+      return buffer.subarray(0, bytesRead)
     } finally { await file.close() }
   }
 
   /** Replaces the file at once or not at all. `make` runs when it is this file's turn, so few are in memory together. */
-  write(name: string, make: () => string) {
+  write(name: string, make: () => string) { return this.#put(name, async () => Buffer.from(make())) }
+  /** The same, for a file that is made from what was in it. Null: there was none. */
+  replace(name: string, make: (old: Buffer | null) => Buffer) {
+    return this.#put(name, async () => make(await this.bytes(name).catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return null; throw e })))
+  }
+  #put(name: string, make: () => Promise<Buffer>) {
     const file = this.path(name), tmp = file + ".tmp"
     return this.#writing.run(async () => {
       try {
-        const data = Buffer.from(make())
+        const data = await make()
         const before = (await this.info(name))?.size ?? 0
         await writeFile(tmp, data, { flush: true }) // or a power cut could leave an empty file under the new name
         await rename(tmp, file)
@@ -87,6 +95,8 @@ export class Storage {
       }
     })
   }
+  /** To a name that is not in use */
+  move(from: string, to: string) { return rename(this.path(from), this.path(to)) }
   /** One after the other, so a crash in between leaves the later ones. Files that are not there are fine. */
   async remove(...names: string[]) {
     for (const name of names) {

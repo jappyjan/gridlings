@@ -36,12 +36,20 @@ export const LIMITS = {
 
   // ---- one mini ----
   roomConnections: 50,
+  /** Of these, so many may only look. The others are always free for people who draw. */
+  roomViewers: 40,
+  /** And of those, so many from one address: a link in a public post must not be blocked by one visitor. */
+  visitorViewers: 20,
   roomAgents: 20,
   historyLines: 200,
   historyBytes: MB,
   entryBytes: 256 * 1024,
   /** Instead of historyBytes while the storage or the memory for history is full. The latest change always stays. */
   historyBytesWhenFull: 64 * 1024,
+  /** All earlier versions together, compressed */
+  snapshotBytes: MB,
+  /** How often a mini can be set back to an earlier version within 10 minutes */
+  restores: 6,
   /** A larger file is not parsed whole: only the drawing is taken from it. */
   parseBytes: 4 * MB,
 
@@ -140,6 +148,20 @@ export const creations = new Budget(30, 1 / 120)
 export const signIns = new Budget(20, 1 / 30)
 /** Attempts to keep a mini, so nobody can guess the secret of one */
 export const claims = new Budget(30, 1 / 20)
+/** Orders and new cards: each one makes something at the payment provider */
+export const orders = new Budget(12, 1 / 60)
+/** The public forms to cancel and to withdraw. Both send mail. */
+export const notices = new Budget(5, 1 / 600)
+/** Of these, the ones that lead to no contract, for the whole site: nobody can flood the owner of the site through them */
+export const strangers = new Budget(100, 1 / 120)
+/** And the mails to one address that belongs to no contract */
+export const strangersMail = new Budget(2, 1 / 43_200)
+/** The answers to the forms for one contract, whoever sends them */
+export const noticeMail = new Budget(5, 1 / 43_200)
+/** Beyond that, the owner still hears of a contract once a day */
+export const noticeOwner = new Budget(1, 1 / 86_400)
+/** Changes of the address for the mails about a plan, for each account */
+export const addresses = new Budget(5, 1 / 14_400)
 /** Agent names a visitor has not used lately */
 const names = new Budget(30, 1 / 20)
 /** Bytes sent to everyone because of what a visitor does */
@@ -147,7 +169,11 @@ export const traffic = new Budget(32 * MB, 16 * MB)
 /** Milliseconds of computing for a visitor's live edits and for loading the minis they open */
 export const computing = new Budget(1500, 400)
 export const connections = new Slots(LIMITS.visitorConnections, LIMITS.connections)
+/** Whoever only looks never takes the last places on the server. */
+export const viewing = new Slots(LIMITS.visitorConnections, Math.ceil(LIMITS.connections * 0.8))
 export const waiting = new Slots(LIMITS.visitorWaiting, LIMITS.waiting)
+/** Of these, the agents that may only look */
+export const watching = new Slots(LIMITS.visitorWaiting, Math.ceil(LIMITS.waiting * 0.8))
 export const requests = new Slots(LIMITS.visitorRequests, Infinity)
 
 export const tooMany = (who: string) => `Too many requests from your address (${who}). Wait a minute and try again.`

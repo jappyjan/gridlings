@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { stat } from "node:fs/promises"
 import { join } from "node:path"
 import { test } from "node:test"
-import { all, dense, quickest, sharedServer, SLOW, sleep, toolCall, until, visitor } from "./harness.ts"
+import { all, dense, quickest, secretOf, sharedServer, SLOW, sleep, toolCall, until, visitor } from "./harness.ts"
 
 const s = sharedServer()
 
@@ -98,8 +98,8 @@ test("5: undo in circles is slowed down by what it sends, and hello twice sends 
   c.ws.terminate()
 
   const d = await s.join(await s.create("knight"), "Dora", visitor()), size = d.bytes
-  d.send({ t: "hello", id: "dora", name: "Dora" }, { t: "hello", id: "someone-else", name: "Theodora" }, { t: "hello", id: "dora", name: "Theodora" })
-  await until("the new name", () => d.of("people").at(-1)?.people.some((p) => p.name === "Theodora" && p.id === "human:dora"))
+  d.send({ t: "hello", secret: secretOf("Dora"), name: "Dora" }, { t: "hello", secret: secretOf("somebody else"), name: "Theodora" }, { t: "hello", secret: secretOf("Dora"), name: "Theodora" })
+  await until("the new name", () => d.of("people").at(-1)?.people.some((p) => p.name === "Theodora" && p.id === d.of("welcome")[0]!.you.id))
   assert.equal(d.of("welcome").length, 1)
   assert.ok(d.bytes - size < 20_000)
 })
