@@ -82,6 +82,13 @@ try {
   const p = await page(annas)
   await p.goto(site + "/de")
   await says(p, ".offline-bar", /Du bist offline/); await says(p, ".past", /Ritter.*Kopie/)
+  const size = p.viewportSize()!
+  await p.setViewportSize({ width: 390, height: 844 })
+  await until("the figure has the room between the message and the headline", () => p.evaluate(() => {
+    const y = (what: string) => document.querySelector(what)!.getBoundingClientRect()
+    return y(".scene3d").top === 0 && y(".top").bottom > y(".offline-bar").bottom && y(".words").top - y(".top").bottom > 150
+  }))
+  await p.setViewportSize(size)
   await p.locator('[data-start="empty"]').first().click(); await says(p, ".status", /offline/)
   assert.equal(p.url(), site + "/de"); await shot(p, "offline-start")
   assert.ok(await p.locator('[data-start="goblin"] img').evaluate((i: HTMLImageElement) => { i.loading = "eager"; return i.decode().then(() => i.naturalWidth > 0) }), "the pictures are there")

@@ -256,7 +256,7 @@ export const fr: Texts = {
   "home.full": { one: "Ta galerie est pleine ({minis} sur {most}). Les nouvelles minis sont retirées {n} heure après leur dernière modification, sauf si tu fais de la place et que tu les gardes.", other: "Ta galerie est pleine ({minis} sur {most}). Les nouvelles minis sont retirées {n} heures après leur dernière modification, sauf si tu fais de la place et que tu les gardes." },
   "home.intoGallery": "Les nouvelles minis vont directement dans ta galerie.",
   "home.noAccount": { one: "Tu n’as pas besoin de compte. Une mini est retirée {n} heure après sa dernière modification, sauf si tu te connectes et que tu la gardes. Tu peux aussi l’enregistrer dans un fichier et la rouvrir plus tard.", other: "Tu n’as pas besoin de compte. Une mini est retirée {n} heures après sa dernière modification, sauf si tu te connectes et que tu la gardes. Tu peux aussi l’enregistrer dans un fichier et la rouvrir plus tard." },
-  "home.offline": "Tu es hors ligne. Il faut une connexion pour commencer une mini ou ouvrir un fichier. Tu peux regarder ci-dessous les minis dont cet appareil a une copie.",
+  "home.offline": "Tu es hors ligne. Il faut une connexion pour créer ou ouvrir. Tes copies sont plus bas.",
   "home.offlineNone": "Tu es hors ligne. Il faut une connexion pour commencer une mini ou ouvrir un fichier.",
   "home.needsNet": "Tu es hors ligne. Il faut une connexion pour cela.",
   "home.installed": "Gridlings est installé.",

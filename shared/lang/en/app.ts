@@ -269,7 +269,7 @@ export const en = {
   "home.full": { one: "Your gallery is full ({minis} of {most}). New minis are removed {n} hour after their last change, unless you make room and keep them.", other: "Your gallery is full ({minis} of {most}). New minis are removed {n} hours after their last change, unless you make room and keep them." },
   "home.intoGallery": "New minis go straight into your gallery.",
   "home.noAccount": { one: "You need no account. A mini is removed {n} hour after its last change, unless you sign in and keep it. You can also save it as a file and open it again later.", other: "You need no account. A mini is removed {n} hours after its last change, unless you sign in and keep it. You can also save it as a file and open it again later." },
-  "home.offline": "You are offline. Starting or opening a file needs a connection. You can look at the minis below that this device has a copy of.",
+  "home.offline": "You are offline. New minis and files need a connection. Your copies are further down.",
   "home.offlineNone": "You are offline. Starting a mini or opening a file needs a connection.",
   "home.needsNet": "You are offline. This needs a connection.",
   "home.installed": "Gridlings is installed.",

@@ -514,6 +514,7 @@ a.secondary { color: inherit; }
 /* Phones: the scene fills the screen in front of the text and shows it through. web/home.ts moves the text. */
 @media (max-width: 860px) and (orientation: portrait) {
   .start .top { position: absolute; z-index: 2; }
+  .offline-bar:not(:empty) ~ .ways-in .install { display: none; }
   .film { display: grid; overflow-x: clip; }
   .film > * { grid-area: 1 / 1; }
   .scene3d { z-index: 1; height: 100dvh; pointer-events: none; }
@@ -540,7 +541,7 @@ a.secondary { color: inherit; }
 }
 
 /* Only where the browser offers it. It comes first in a row that ends on the right, and on phones it hangs below that row, so nothing moves. */
-@media (max-width: 860px) { .install { position: absolute; z-index: 2; top: 100%; right: var(--pad); } }
+@media (max-width: 860px) { .install { position: absolute; z-index: 2; top: calc(100% - 12px); right: var(--pad); } }
 .install[hidden] { display: none; }
 /* Without a script nothing moves: the picture, then the texts one after the other. */
 @media (scripting: none) {
@@ -584,7 +585,8 @@ a.secondary { color: inherit; }
 .start .offer { top: calc(max(14px, env(safe-area-inset-top)) + 50px); right: auto; left: var(--pad); }
 .offline-bar { padding: 10px 16px; background: #17130a; color: #fff; font-size: 15px; font-weight: 600; }
 .home .offline-bar { width: 100%; border-radius: 5px; }
-.start .offline-bar { padding: max(10px, env(safe-area-inset-top)) var(--pad) 10px; }
+/* Within the header, because the film on a phone starts below that */
+.start .offline-bar { flex: 0 0 100%; padding: 10px 14px; border-radius: 5px; margin-bottom: 8px; }
 .offline-bar:empty { display: none; }
 .copy-note { display: grid; gap: 6px; padding: 10px 12px; border-left: 4px solid var(--blade); background: var(--paper); }
 

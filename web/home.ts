@@ -197,7 +197,7 @@ export function openHome(app: HTMLElement) {
     if (found && !offline) showFates((r) => fateText(found[r.id]), (r) => found[r.id] === null || "gone" in (found[r.id] ?? {}))
   }
   void askServer()
-  const bar = offlineBar(app)
+  const bar = offlineBar(find(".top"))
   watchNet((now) => {
     offline = now
     if (!now) { bar(); status.textContent = ""; return void askServer() }
