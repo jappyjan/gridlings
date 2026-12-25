@@ -4,8 +4,7 @@ import { cleanEmail, cleanNumber } from "./contracts.ts"
 import type { Account } from "./accounts.ts"
 import type { Ask } from "./api.ts"
 import { notices, orders, Refusal, strangersMail, tooMany, work } from "./limits.ts"
-import { asText, terms } from "../shared/terms.ts"
-import { siteTerms } from "./settings.ts"
+import { agreement } from "./letters.ts"
 
 const DAY = 86_400_000
 /** Typed by a person: one paragraph or more, without anything that only confuses */
@@ -19,9 +18,6 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
   const { billing, accounts, req, res, who, path, readJson, send } = ask, does = `${req.method} ${path}`
   if (!/^\/api\/(plan|orders|cancel|withdraw)(\/|$)/.test(path) || !billing.here) return false
   const limited = (cost: number) => { if (!work.take(who, cost)) throw new Refusal(429, tooMany(who)) }
-  const file = (text: string, name: string) => void res.writeHead(200, {
-    "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff", "content-disposition": `attachment; filename="${name}.txt"`,
-  }).end(text)
 
   // ---- without signing in ----
 
@@ -53,15 +49,18 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
   if (does === "GET /api/plan") { limited(1); send(200, billing.info(me)); return true }
   const download = /^\/api\/plan\/(receipt|contract)\/([\w-]{1,40})$/.exec(path)
   if (download && req.method === "GET") {
-    limited(1)
+    limited(4)
     const [, kind, id = ""] = download, none = new Refusal(404, "There is no such document in your account.")
-    accounts.books((q) => {
+    const paper = accounts.books((q) => {
       const p = kind === "receipt" ? billing.contracts.payment(q, Number(id) || 0) : undefined, c = billing.contracts.get(q, p?.contract ?? cleanNumber(id))
       if (!c || c.account !== me.id) throw none
-      if (kind === "contract") return file(c.confirmation ?? asText(terms({ operator: accounts.operator, terms: siteTerms() })), `gridlings-${c.id}`)
+      // Without a confirmation nothing was agreed: it was never paid, or paid twice.
+      if (kind === "contract") { if (!c.confirmation) throw none; return agreement(c.id, c.confirmation) }
       if (!p || !p.amount || (p.state !== "paid" && p.state !== "extra")) throw none
-      file(billing.contracts.receipt(q, p), `gridlings-receipt-${p.reference}`)
+      return billing.contracts.receipt(q, p)
     })
+    const pdf = await billing.pdf(who, paper)
+    res.writeHead(200, { "content-type": "application/pdf", "content-length": pdf.length, "x-content-type-options": "nosniff", "content-disposition": `attachment; filename="${paper.file}"` }).end(pdf)
     return true
   }
   if (req.method !== "POST") return false

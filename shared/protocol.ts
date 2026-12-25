@@ -28,8 +28,8 @@ export type Site = {
   operator?: { name: string; address: string; contact: string }
   terms: { anonymousHours: number; minis: number; freeDays: number; lockedDays: number; backupDays: number }
   cloudflare: boolean
-  /** Only if anything is or was sold here. `prices`: what is on sale, maybe nothing any more. */
-  shop?: { prices: Prices }
+  /** Only if anything is or was sold here. `prices`: what is on sale, maybe nothing any more. `copied`: there are copies of payments in the owner's bookkeeping. */
+  shop?: { prices: Prices; copied?: boolean }
 }
 /** One mini in GET /api/gallery. No `doc`: its drawing is missing or damaged. */
 export type Kept = { id: string; doc?: Doc; changed: number; life: Life | null }

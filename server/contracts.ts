@@ -6,6 +6,7 @@ import { addMonths, KEEP_YEARS, REMIND_DAYS, RETRY_DAYS, startsOver, unused, WIT
 import * as letters from "./letters.ts"
 import type { From, Letter } from "./letters.ts"
 import { complain, Refusal } from "./limits.ts"
+import type { Paper, Receipt } from "./papers.ts"
 import type { Look, Provider } from "./till.ts"
 
 export type Q = (sql: string) => StatementSync
@@ -88,13 +89,19 @@ export class Contracts {
       })).reverse(),
     }
   }
-  receipt(q: Q, p: Pay): string { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, c, this.#paid(p), this.refunded(q, p.id), this.#onItsWay(q, p.id)) }
+  receipt(q: Q, p: Pay): Receipt { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, c, this.#paid(p), q("SELECT amount, done_at AS at FROM refunds WHERE payment = ? AND state = 'done' ORDER BY id").all(p.id) as { amount: number; at: number }[], this.#onItsWay(q, p.id)) }
+  /** What goes with a mail about a payment. `body`: the mail, which says what was agreed */
+  papers(q: Q, payment: number, body: string): Paper[] {
+    const p = this.payment(q, payment)
+    return p ? [this.receipt(q, p), ...(p.kind === "first" ? [letters.agreement(p.contract, body)] : [])] : []
+  }
   #paid(p: Pay) { return { receipt: p.reference, at: p.paid_at!, amount: p.amount, tx: p.tx, from: p.covers_from, until: p.covers_until } }
 
   // ---- mail ----
 
-  send(q: Q, to: string | null, l: Letter) {
-    if (to) q("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, ?, ?, ?, ?)").run(to, l.subject, l.body, Date.now(), Date.now())
+  /** `receipt`: the payment it is about, whose papers go with it */
+  send(q: Q, to: string | null, l: Letter, receipt: number | null = null) {
+    if (to) q("INSERT INTO mails (recipient, subject, body, created_at, next_at, receipt) VALUES (?, ?, ?, ?, ?, ?)").run(to, l.subject, l.body, Date.now(), Date.now(), receipt)
   }
   tellOwner(q: Q, subject: string, ...text: string[]) { this.send(q, this.#owner ?? null, { subject: `Gridlings: ${subject}`, body: text.join("\n\n") + "\n" }) }
 
@@ -163,12 +170,12 @@ export class Contracts {
     const paid = this.#paid(this.payment(q, p.id)!)
     if (p.kind === "first") {
       const l = letters.confirmed(this.#from, c, paid, c.email ?? "")
-      q("UPDATE contracts SET confirmation = ? WHERE id = ?").run(l.body, c.id)
-      return this.send(q, c.email, l)
+      q("UPDATE contracts SET confirmation = ? WHERE id = ?").run(letters.withFiles(l.body, "", [], []), c.id)
+      return this.send(q, c.email, l, p.id)
     }
     const last = !!c.wanted && until! >= c.wanted
     if (last) { this.#forget(q, c); q("UPDATE contracts SET ends_at = ?, card = NULL WHERE id = ?").run(until, c.id) }
-    this.send(q, c.email, letters.renewed(this.#from, c, paid, last))
+    this.send(q, c.email, letters.renewed(this.#from, c, paid, last), p.id)
   }
 
   /** The provider says that the bank refused it. */

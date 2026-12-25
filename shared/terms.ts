@@ -65,4 +65,5 @@ export const terms = (f: Facts): Section[] => [
   ...withdrawal(f),
 ]
 
+/** server/letters.ts takes this apart again for the contract as PDF. */
 export const asText = (sections: Section[]) => sections.map((s) => `${s.title.toUpperCase()}\n\n${s.body.join("\n\n")}`).join("\n\n\n")

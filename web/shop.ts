@@ -40,7 +40,7 @@ export const emailField = (value = "", hint = "") => {
 }
 
 /** Runs once at a time, and the button says so to everybody. */
-export function press(button: HTMLButtonElement, status: HTMLElement, f: () => Promise<void>) {
+export function press(button: HTMLElement, status: HTMLElement, f: () => Promise<void>) {
   return async (e?: Event) => {
     e?.preventDefault()
     if (button.ariaDisabled) return

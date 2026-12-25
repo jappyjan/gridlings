@@ -96,6 +96,19 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
     -- Mail that is not sent yet
     CREATE TABLE mails (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL) STRICT;
   `),
+  // Receipts as PDF, and copies for the owner's bookkeeping
+  (db) => db.exec(`
+    ALTER TABLE mails ADD COLUMN receipt INTEGER;    -- the payment whose papers are attached
+    -- When it was copied to Invoice Ninja, how often that did not work, and when it is tried next
+    ALTER TABLE payments ADD COLUMN copied_at INTEGER;
+    ALTER TABLE payments ADD COLUMN copy_tries INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE payments ADD COLUMN copy_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE refunds ADD COLUMN copied_at INTEGER;
+    ALTER TABLE refunds ADD COLUMN copy_tries INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE refunds ADD COLUMN copy_at INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX payments_copy ON payments (copy_at) WHERE copied_at IS NULL AND amount > 0 AND state IN ('paid', 'extra');
+    CREATE INDEX refunds_copy ON refunds (copy_at) WHERE copied_at IS NULL AND state = 'done';
+  `),
 ]
 
 const versionOf = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()!.user_version as number

@@ -82,7 +82,8 @@ export async function startSumUp(port = 0) {
     if (refund && req.method === "POST") {
       if (!paid) return json(404, { title: "Not Found" })
       const left = paid.amount - paid.back.reduce((a, b) => a + b, 0), n = body.amount ?? left
-      if (s.refuseRefunds || !Number.isInteger(n) || n <= 0 || n > left) return json(422, { title: "Unprocessable Entity" })
+      if (s.refuseRefunds) return json(409, { title: "Conflict" }) // seen on 25 December 2026, right after a payment
+      if (!Number.isInteger(n) || n <= 0 || n > left) return json(422, { title: "Unprocessable Entity" })
       paid.back.push(n)
       return json(201, {})
     }
