@@ -74,7 +74,8 @@ export type ToClient =
 
 /** To those who only look. Nothing here may ever name a person, the history, the owner or the edit link. */
 export type ToViewer =
-  | ({ t: "show"; doc: Doc; rev: number } & Counts)
+  /** `author`: only to the author, who may look without a name. */
+  | ({ t: "show"; doc: Doc; rev: number; author?: true } & Counts)
   | { t: "change"; rev: number; ops: Op[] }
   | ({ t: "here" } & Counts)
   | { t: "refused"; reason: string }

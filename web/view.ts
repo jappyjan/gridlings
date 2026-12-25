@@ -1,5 +1,6 @@
 // The page behind a view-only link: the drawing live, in 3D and as a file, and nothing to change it with.
 import { heightText } from "../shared/doc.ts"
+import { bestLook } from "../shared/solid.ts"
 import { el, icon, recent } from "./dom.ts"
 import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
 import { nameLine } from "./name.ts"
@@ -43,7 +44,7 @@ export async function openView(app: HTMLElement, id: string) {
     showWhere()
     colours.replaceChildren(...d.palette.map((s) => el("li", { style: `--c:${s.hex}` }, el("span", { className: "chip" }), el("span", { className: "name" }, s.name), el("span", { className: "height" }, heightText(s.height, p.layer)))))
     settings.replaceChildren(...([
-      ["Canvas", `${d.w} × ${d.h} px`], ["Pixel size", `${p.pixel} mm`], ["Filament changes", changes], ["Body thickness", `${p.core} mm`], ["Layer height", `${p.layer} mm`],
+      ["Canvas", `${d.w} × ${d.h} px`], ["Pixel size", `${p.pixel} mm`], ["Way to print", bestLook(d) ? "Best look" : "Save filament"], ["Filament changes", changes], ["Body thickness", `${p.core} mm`], ["Layer height", `${p.layer} mm`],
       ["Back side", BACKS.find(([k]) => k === p.back)?.[1] ?? p.back], ["Base", p.stand === "none" ? "No base" : BASES.find(([k]) => k === String(p.baseDiameter))?.[1] ?? `${p.baseDiameter} mm round`],
     ] as const).map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))
     wait ||= requestAnimationFrame(() => { wait = 0; const r = print.show(live.doc); stage.loose = r.loose; changes.textContent = r.size_mm[0] ? `about ${r.filament_changes}` : "–"; stage.draw() })

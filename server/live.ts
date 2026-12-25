@@ -39,6 +39,8 @@ const MANY = "Many people are looking at this mini. Keep this page open, it open
 const NAMELESS = "Reload this page and enter your name."
 /** Reading earlier versions goes on after handle() has returned, so it has a price in ms: several times what it takes. */
 const READING_MS = 3
+/** Pages say hello at once. Whoever does not would hold a place that nobody sees. */
+const HELLO_MS = 20_000
 
 export function serveLive(http: Server, rooms: Rooms, accounts: Accounts, addresses: Addresses) {
   http.on("upgrade", async (req, socket, head) => {
@@ -68,8 +70,10 @@ export function serveLive(http: Server, rooms: Rooms, accounts: Accounts, addres
       const seat = looks ? viewing.take(who) : () => {}
       if (typeof seat === "string") return explain(req, socket, head, CLOSED.serverFull, FULL)
       socket.once("close", () => { if (!hold.inUse) seat() })
-      const link = { role, current: () => room.links[role] === id }, token = sessionOf(accounts, req)
-      const owns = () => { const me = accounts.who(token); return !!me && accounts.owns(me, room.id) }
+      const link = { role, current: () => room.links[role] === id }
+      // Only from the site itself, like every change of an account: the names of others depend on it.
+      const token = req.headers.origin === accounts.config?.url ? sessionOf(accounts, req) : undefined
+      const owns = () => { const me = accounts.who(token); return (!!me && accounts.owns(me, room.id)) || (accounts.unsure ? null : false) }
       wss.handleUpgrade(req, socket, head, (ws) => { hold.inUse = true; join(ws, room, link, owns, who, () => { slot(); place(); seat() }) })
     } catch (e) {
       if (!(e instanceof Refusal)) complain("upgrade", "Could not open a connection:", e)
@@ -130,8 +134,8 @@ function plan(step: () => boolean) {
   })
 }
 
-/** `link`: what the link of this page allows, for as long as it counts. `owns`: whether the mini is in the account signed in here. */
-function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean }, owns: () => boolean, who: string, release: () => void) {
+/** `link`: what the link of this page allows, for as long as it counts. `owns`: whether the mini is in the account signed in here. Null if nobody can tell now. */
+function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean }, owns: () => boolean | null, who: string, release: () => void) {
   const looks = link.role === "view"
   let me: Person | null = null
   /** From the browser's secret. Its agent has the same one. */
@@ -141,8 +145,10 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
   room.connections++
   if (looks) room.viewers++
   /** What this browser shows for having started the mini */
-  let started: unknown, turnedAway = false
-  const isAuthor = () => owns() || room.startedWith(started)
+  let started: string[] = [], turnedAway = false
+  /** Only what can be one. It stays in memory as long as the page is open. */
+  const secrets = (v: unknown) => (Array.isArray(v) ? v.slice(0, 10).filter((s): s is string => typeof s === "string" && s.length <= 200) : [])
+  const isAuthor = () => !!owns() || room.startedWith(started)
   /** Everybody else says a name first. Without one nobody gets to see or do anything here. */
   const turnAway = () => { turnedAway = true; ws.close(CLOSED.nameless, NAMELESS) }
   const hear = (m: ToClient | ToViewer, data: Buffer) => {
@@ -214,11 +220,14 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
 
   const watchers = () => [...room.watchers.values()]
   let told = ""
-  /** Only the author is told who looks. Asked again each time: they may have signed out. Then the page must not go on showing old names. */
+  /**
+   * Only the author is told who looks. Asked again each time: they may have signed out, or in. Then the page forgets the names and
+   * connects again, with the account that counts now, or with a name.
+   */
   const tellWatchers = () => {
     if (!me || gone) return
     if (!isAuthor()) {
-      if (told) { told = ""; tell({ t: "watchers" }) }
+      if (told && owns() !== null) { told = ""; tell({ t: "watchers" }); ws.close(1012) }
       return
     }
     const names = watchers(), text = JSON.stringify(names)
@@ -229,7 +238,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
     if (me) {
       // Only a new name: who somebody is was settled the first time. The page has everything else already.
-      if (Array.isArray(m.started)) started = m.started
+      if (Array.isArray(m.started)) started = secrets(m.started)
       tellWatchers()
       if (!chosenName(m.name) && !isAuthor()) return tell({ t: "refused", reason: "Enter a name that others can see." })
       const now = room.named(humanPerson(key, m.name))
@@ -238,7 +247,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
       if (!gone) room.humans.set(ws, me)
       return room.announce()
     }
-    started = m.started
+    started = secrets(m.started)
     const author = isAuthor()
     if (!author && !chosenName(m.name)) return turnAway()
     key = whoIs(m, room.id)
@@ -262,15 +271,15 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     if (m.t !== "hello") return show({ t: "refused", reason: VIEW_ONLY })
     if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
     if (gone) return
-    if (Array.isArray(m.started)) started = m.started
-    const name = chosenName(m.name)
-    if (!name && !isAuthor()) return shows ? show({ t: "refused", reason: "Enter a name that can be seen." }) : turnAway()
+    if (Array.isArray(m.started)) started = secrets(m.started)
+    const name = chosenName(m.name), author = isAuthor()
+    if (!name && !author) return shows ? show({ t: "refused", reason: "Enter a name that can be seen." }) : turnAway()
     room.watchers.set(ws, name || AUTHOR)
     room.count()
     if (shows) return
     shows = true
     room.on("view", hear)
-    show({ t: "show", doc: room.doc, rev: room.rev, ...room.countsNow() })
+    show({ t: "show", doc: room.doc, rev: room.rev, ...room.countsNow(), ...(author && { author }) })
   }
 
   const versions = () => tell({ t: "versions", list: room.snapshots.list.map(({ id, at, before }) => ({ id, at, before })) })
@@ -321,8 +330,11 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     if (mid) tell({ t: "edit", rev: room.rev, ops: [], entry: room.entries.at(-1) ?? { id: 0, by, label: "", at: 0, undone: false }, by, mid })
   }
 
+  // Not while its messages wait for the limits.
+  const silent = setTimeout(() => { if (!me && !shows && !queue.length) ws.terminate() }, HELLO_MS).unref()
   ws.on("close", () => {
     gone = true
+    clearTimeout(silent)
     clearInterval(alive)
     clearTimeout(pointing)
     measure(ws)

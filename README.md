@@ -164,7 +164,7 @@ And for each mini. `<mini>` is the code of its first edit link, for good, also a
 | | |
 |---|---|
 | `<mini>.json` | the drawing and its history |
-| `<mini>.links` | which links count. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
+| `<mini>.links` | which links count, and a hash that shows who started the mini. If it is damaged, or missing after the edit link was replaced, the mini does not open until you restore this file, because an old link could work again otherwise. Never just delete it |
 | `<code>.link` | leads from a link to its mini, or says that this first link was replaced. The server makes a missing one again when the mini is opened with its other link or shown in the gallery |
 | `<mini>.snaps` | the earlier versions. If it cannot be read, the mini opens without them, and the log says so |
 | `<mini>.snaps.damaged` | an unreadable one that was put aside. Move it away once you have looked at it |
