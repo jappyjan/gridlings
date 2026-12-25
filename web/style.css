@@ -535,3 +535,4 @@ a.secondary { color: inherit; }
 .keeping a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 /* Addresses and forms inside the terms have lines of their own. */
 .terms-text p { white-space: pre-line; }
+#withdrawal { scroll-margin-top: 16px; }

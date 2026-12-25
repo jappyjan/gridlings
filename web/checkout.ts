@@ -31,7 +31,7 @@ export async function openCheckout(app: HTMLElement) {
   sayNow(status, told)
   const instead = notIn(s, changes ? "/checkout?card" : order ? `/checkout?order=${order}` : isPlan(plan) ? `/checkout?plan=${plan}` : "/pricing", "Sign in to go on.")
   if (instead) return page(app, title, status, ...instead)
-  const problem = (e: unknown) => page(app, title, el("p", { role: "alert" }, (e as Error).message), el("button", { type: "button", className: "primary", onclick: () => location.reload() }, "Try again"))
+  const problem = (e: unknown) => page(app, title, el("p", { role: "alert" }, (e as Error).message), el("div", { className: "tools-row" }, el("button", { type: "button", className: "primary", onclick: () => location.reload() }, "Try again"), el("a", { href: "/account" }, "Your account")))
   try {
     if (changes) return await anotherCard(app, title, q.has("checkout_id"))
     if (order) return follow(app, await ask<Order>("POST", `/api/orders/${encodeURIComponent(order)}/check`))
@@ -56,7 +56,7 @@ function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, statu
   select.value = typed.country
   const country = field("Country where you live", select, () => (select.value ? "" : "Choose your country."))
   const email = emailField(typed.email || info.contract?.email, "The confirmation, receipts and everything about your plan go there. Nothing else.")
-  const mail = el("dd", {}), abroad = el("p", { className: "notice", role: "status" }), button = el("button", { type: "submit", className: "primary order" }, "Order with obligation to pay")
+  const mail = el("dd", {}), abroad = el("p", { className: "heed", role: "status" }), button = el("button", { type: "submit", className: "primary order" }, "Order with obligation to pay")
   const rows: [string, string | HTMLElement][] = [["Plan", planName(plan)], ["You get", "As many minis in your gallery as you want"], ["Billing", plan === "lifetime" ? "Once, nothing renews" : `Now, and then every ${plan} until you cancel`]]
   const rules = plan === "lifetime" ? [LIFETIME, ...(info.contract ? ["Your subscription ends once this is paid. Nothing is charged for it any more."] : [])]
     : [`It renews for another ${plan} at the same price until you cancel.${plan === "year" ? ` We remind you by email ${REMIND_DAYS} days ahead.` : ""}`, "You can cancel at any time. It then ends when the paid period is over.", "Your card is saved at SumUp for the renewals."]
@@ -115,11 +115,13 @@ async function anotherCard(app: HTMLElement, title: string, returned: boolean) {
     return null
   })
   if (returned) return go(await check())
+  if (!(await ask<PlanInfo>("GET", "/api/plan")).contract?.next) return page(app, title, el("p", {}, "You have no subscription that renews, so you need no other card."), el("a", { className: "primary", href: "/account" }, "Your account"))
   const status = el("p", { role: "status", className: "status" }), button: HTMLButtonElement = el("button", { type: "button", className: "primary" }, "Enter another card")
   button.onclick = press(button, status, async () => go(await ask<Order>("POST", "/api/plan/card"), true))
   page(app, title, el("p", {}, "Your subscription is charged to the card that is saved at SumUp. You can save another one instead. Nothing is charged for this."), status, el("div", { className: "tools-row" }, button, el("a", { href: "/account" }, "Your account")))
 }
 
+const UNSURE = "We cannot ask SumUp right now whether you have paid already. If you have, wait here: this page goes on by itself."
 type Ending = readonly [string, ...HTMLElement[]] | null
 function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promise<Order>, ending: (o: Order) => Ending) {
   const began = Date.now(), said = el("p", { role: "status", className: "status" })
@@ -131,15 +133,19 @@ function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promis
     page(app, title, el("div", { className: "paper pay" }, ...kids))
     if (focused) { app.querySelector("h1")!.focus(); scrollTo(0, 0) }
   }
+  const doubt = (o: Order) => {
+    if (o.unsure) said.textContent ||= UNSURE
+    else if (said.textContent === UNSURE) said.textContent = ""
+  }
   const draw = (o: Order, focused: boolean) => {
     // The form must not start again while somebody types in it.
     const what = `${o.state} ${o.form?.checkout ?? o.step?.url ?? ""}`
-    if (what === shown) return
+    if (what === shown) return doubt(o)
     shown = what
     const end = ending(o)
     if (end) { over = true; clearTimeout(timer); const [title, ...kids] = end; return show(title, focused, ...kids) }
     said.textContent = ""
-    if (o.form) return void pay(o, focused)
+    if (o.form) { doubt(o); return void pay(o, focused) }
     if (o.step) {
       const { url, method, fields } = o.step
       return show("One more step at your bank", focused, el("p", {}, "Your card is saved. Your bank wants you to confirm the first payment. You come back here afterwards."),
@@ -150,7 +156,7 @@ function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promis
   async function pay(o: Order, focused: boolean) {
     const saves = o.state === "save", box = el("div", { id: "sumup-card" })
     show(saves ? "Save your card" : "Pay", focused,
-      saves ? el("p", { className: "notice" }, "“Save for future payments” must be on in this form. Without a saved card there can be no subscription.") : false,
+      saves ? el("p", { className: "heed" }, "“Save for future payments” must be on in this form. Without a saved card there can be no subscription.") : false,
       saves ? el("p", {}, location.search.startsWith("?card") ? "Nothing is charged now." : `Saving the card charges nothing. Right after it, we charge the first ${euro(o.amount)}. Your bank may ask you twice to confirm.`) : el("p", {}, `You pay ${euro(o.amount)}, once.`),
       said, box, el("p", { className: "about" }, "This form is from SumUp, who handles the payment. Your card details go straight there."))
     try {
@@ -165,6 +171,7 @@ function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promis
         else { said.textContent = "That did not work. Check what you entered, or use another card. Nothing was charged."; void look() }
       } })
     } catch {
+      box.hidden = true
       said.replaceChildren("The payment form could not be loaded. Your browser or an extension may block it. Nothing was charged. ", el("button", { type: "button", className: "secondary", onclick: () => location.reload() }, "Try again"))
     }
   }

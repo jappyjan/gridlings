@@ -28,7 +28,11 @@ export async function openTerms(app: HTMLElement) {
   page(app, "Terms for paid plans", el("div", { className: "text terms-text" },
     p("These terms apply if you buy a plan. Drawing, sharing and exporting are free and need no contract."), ...parts,
     el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(asText(all), "gridlings-terms.txt", "text/plain") }, "Save as text"))))
-  if (location.hash === "#withdrawal") document.getElementById("withdrawal")!.scrollIntoView()
+  if (location.hash !== "#withdrawal") return
+  const there = () => document.getElementById("withdrawal")!.scrollIntoView()
+  there()
+  // The text moves once its fonts have arrived.
+  void document.fonts.ready.then(there)
 }
 
 export async function openPrivacy(app: HTMLElement) {
@@ -71,7 +75,7 @@ export async function openPrivacy(app: HTMLElement) {
           `A mini in an account can be changed for ${t.freeDays} days, is then read-only for ${t.lockedDays} days, and is then deleted with its history and earlier versions. An account may have other limits.`,
           "We remember for 90 days that a mini was removed: only the codes in its links, the reason and the time, so that its links can say so.",
           "Your account stays until you delete it. You can do that yourself on the account page. It deletes the account, the number of your GitHub account, all sign-ins and all your minis at once.",
-          ...(shop ? ["What the law makes us keep about a purchase stays for 8 years after the end of the year it was made in, also if you delete your account: the contract number, plan, country, prices, payments and refunds with their dates and numbers. Your email address, the confirmation and the link to your account are deleted with the account."] : []),
+          ...(shop ? ["What the law makes us keep about a purchase stays for 8 years after the end of the year in which the contract ended, also if you delete your account: the contract number, plan, country, prices, payments and refunds with their dates and numbers. Your email address, the confirmation and the link to your account are deleted with the account."] : []),
           `Backups are made against loss of data. What was deleted stays in them for up to ${t.backupDays} days.`)),
     ] : [
       part("How long things stay", p(`Minis stay until the owner of this site removes them. Backups are made against loss of data and are kept for up to ${t.backupDays} days.`)),

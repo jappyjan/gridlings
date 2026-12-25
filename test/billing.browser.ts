@@ -28,6 +28,8 @@ const until = async (what: string, f: () => unknown) => { for (let i = 0; i < 30
 const heading = (p: Page, text: string) => p.getByRole("heading", { level: 1, name: text }).waitFor({ timeout: 15_000 })
 const sql = (text: string, ...args: (string | number)[]) => { const db = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }); try { return db.prepare(text).all(...args) as any[] } finally { db.close() } }
 const fits = async (p: Page) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${p.url()} does not scroll sideways`)
+/** Next to the form, not somewhere over the page */
+const inForm = async (p: Page, text: string) => { const e = p.locator(".paper .heed").getByText(text); await e.waitFor(); assert.equal(await e.evaluate((x) => getComputedStyle(x).position), "static") }
 const signIn = async (p: Page, user: number) => p.getByRole("link", { name: `Continue as user ${user}` }).click()
 const order = async (p: Page, plan: string, email = MAIL) => {
   await p.goto(`${site}/checkout?plan=${plan}`)
@@ -48,18 +50,20 @@ try {
   // Nothing is chosen for anybody, and the way leads through signing in and back to the plan.
   await anna.getByRole("link", { name: "Choose monthly" }).click(); await signIn(anna, 101)
   await heading(anna, "Order a plan"); assert.equal(anna.url(), `${site}/checkout?plan=month`)
+  await anna.goto(`${site}/checkout?card`); await anna.getByText("You have no subscription that renews").waitFor(); await anna.goto(`${site}/checkout?order=GL-AAAAA-BBBBB`); await anna.getByText("no such order").waitFor(); await anna.locator("#app").getByRole("link", { name: "Your account" }).waitFor(); await anna.goto(`${site}/checkout?plan=month`)
   step("the pricing page leads through signing in to the chosen plan")
 
   // A form that is not filled in says so, and nothing is ordered.
   await anna.getByRole("button", { name: "Order with obligation to pay" }).click()
   assert.equal(await anna.evaluate(() => document.activeElement?.id), "country"); assert.match(await anna.locator("#country-wrong").innerText(), /Choose your country/); assert.match(await anna.locator("#email-wrong").innerText(), /name@example\.com/)
+  assert.equal(await anna.evaluate(() => new Set(["country", "email"].map((id) => getComputedStyle(document.getElementById(id)!).borderColor)).size), 1); assert.equal(await anna.locator("#email").evaluate((e) => getComputedStyle(e).borderWidth), "2px", "what is wrong is marked")
   const country = anna.getByLabel("Country where you live"); assert.equal(await country.locator("option").count(), 29)
-  await country.selectOption("other"); await until("not here", async () => /not available in your country yet/.test(await anna.locator(".notice").innerText())); assert.equal(await anna.getByRole("button", { name: "Order with obligation to pay" }).isVisible(), false); await shot(anna, "checkout-not-listed")
+  await country.selectOption("other"); await inForm(anna, "not available in your country"); await until("not here", async () => /not available in your country yet/.test(await anna.locator(".heed").innerText())); assert.equal(await anna.getByRole("button", { name: "Order with obligation to pay" }).isVisible(), false); await shot(anna, "checkout-not-listed")
   await country.selectOption("DE"); await anna.getByLabel("Email address").fill(MAIL)
   assert.match(await anna.locator(".sum").innerText(), /€1 a month[\s\S]*every month until you cancel[\s\S]*anna@example\.org[\s\S]*withdraw within 14 days[\s\S]*§ 19 UStG[\s\S]*Terms[\s\S]*Withdrawal notice[\s\S]*Order with obligation to pay/)
   assert.equal(sumup.checkouts.size, 0); await shot(anna, "2-checkout")
   await anna.keyboard.press("Enter") // from the email field
-  await heading(anna, "Save your card"); await anna.getByText("must be on in this form").waitFor(); await shot(anna, "3-checkout-card")
+  await heading(anna, "Save your card"); await inForm(anna, "must be on in this form"); await shot(anna, "3-checkout-card")
   assert.match(anna.url(), /\/checkout\?order=GL-/)
   // Without the tick there is no subscription, and no charge.
   await save(anna, false); await heading(anna, "Your card was not saved"); assert.equal(sumup.charges.length, 0)

@@ -25,7 +25,7 @@ export function planSection(info: Info, lockedDays: number, status: HTMLElement,
   const button = (text: string, title: string, yes: string, body: string[], path: string, done: (answer: any) => string, sent: object = {}) => {
     const b: HTMLButtonElement = el("button", { type: "button", className: "secondary" }, text)
     b.onclick = press(b, status, async () => {
-      if (await confirm(title, yes, ...body.map((t) => el("p", {}, t)))) await again(done(await ask("POST", path, sent)))
+      if (await confirm(title, { yes, no: c?.plan === "lifetime" ? "Keep lifetime" : "Keep subscription" }, ...body.map((t) => el("p", {}, t)))) await again(done(await ask("POST", path, sent)))
     })
     return b
   }
@@ -52,7 +52,7 @@ export function planSection(info: Info, lockedDays: number, status: HTMLElement,
       edit,
       c.next?.failed && el("p", { className: "urgent" }, "The last charge did not go through. Your plan goes on for now. If your card has changed, save the new one."),
       !!c.wanted && el("p", {}, `You cancelled for ${onDate(c.wanted)}. Until then it renews. If you cancel again, it ends when the paid period is over.`),
-      !!c.endsAt && el("p", {}, "Nothing is charged any more. After that, all your minis can still be changed for the usual free time."),
+      !!c.endsAt && el("p", {}, "Nothing is charged any more. After your plan has ended, all your minis can still be changed for the usual free time."),
       c.plan === "lifetime" && el("p", {}, "Your minis stay for as long as Gridlings is operated. Nothing renews."),
       el("div", { className: "acts" },
         renews && button("Cancel subscription", "Cancel your subscription?", "Cancel subscription", ["It ends when the period you have paid for is over. Until then everything stays as it is. Nothing is charged any more, and your saved card is removed at SumUp."], "/api/plan/cancel", (a: { endsAt: number }) => `Your subscription is cancelled and ends on ${onDate(a.endsAt)}. We are sending a confirmation.`),

@@ -5,18 +5,17 @@
 .offers .price, .sum .total { font-size: 28px; font-weight: 700; color: #fff; }
 .offers .price span { font-size: 16px; font-weight: 500; }
 .offers .option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; padding-top: 12px; border-top: 1px solid var(--mat-line); }
-.offers .secondary, .pay .secondary, .acts .secondary { border: 1.5px solid currentColor; font-size: 16px; padding: 10px 16px; }
+.offers .secondary, .pay .secondary, .acts .secondary { font-size: 16px; padding: 10px 16px; }
 
 /* Forms and what needs calm reading lie on paper. */
 .paper { width: 100%; max-width: 620px; background: var(--paper); color: var(--ink); gap: 18px; }
 .home .paper h2 { margin: 0; color: inherit; }
 .home .paper :focus-visible { outline-color: #1769d2; }
-.home .paper .secondary { border: 1.5px solid var(--muted); }
 .home .paper .secondary:hover { background: var(--case); }
 .paper .status { color: inherit; }
 .paper .facts { width: 100%; grid-template-columns: minmax(110px, auto) 1fr; gap: 8px 20px; }
 .paper .facts > div { display: contents; }
-.paper .facts dd { overflow-wrap: anywhere; font-weight: 600; }
+.paper .facts dd { overflow-wrap: anywhere; font-weight: 600; white-space: pre-line; }
 .paper .facts dt { color: var(--muted); }
 .entry { display: grid; gap: 5px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
 .entry > label, .entry legend { padding: 0; font-weight: 650; }
@@ -25,9 +24,10 @@
 .entry textarea { min-height: 110px; resize: vertical; user-select: text; -webkit-user-select: text; }
 .entry .radio { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .entry .radio input { width: 20px; height: 20px; margin: 0; accent-color: var(--mat); flex: none; }
-.entry [aria-invalid="true"] { border-color: var(--alert); border-width: 2px; }
+.entry :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--alert); border-width: 2px; }
 .entry .wrong { color: var(--alert); font-weight: 650; }
 .entry .wrong:empty { display: none; }
+.paper a:not([class]) { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .about { font-size: 14px; color: var(--muted); }
 .sum { display: grid; gap: 12px; width: 100%; padding-top: 18px; border-top: 1px solid var(--rule); }
 .sum .total { color: inherit; }
@@ -35,7 +35,8 @@
 .home .order { width: 100%; min-height: 52px; }
 .paper .primary[aria-disabled="true"], .acts [aria-disabled="true"] { opacity: .6; cursor: default; }
 #sumup-card { width: 100%; min-height: 200px; }
-.notice { padding: 10px 14px; border-left: 4px solid var(--blade); background: #fdf0c4; }
+/* What must be read before going on. Its place is in the form, unlike the notices of the start page. */
+.heed { padding: 10px 14px; border-left: 4px solid var(--blade); background: #fdf0c4; }
 
 /* ---- in the account ---- */
 .plan { display: grid; gap: 14px; width: 100%; max-width: 760px; }
@@ -44,8 +45,10 @@
 .plan .facts { justify-content: start; }
 .plan dd { overflow-wrap: anywhere; }
 .acts { display: flex; flex-wrap: wrap; gap: 10px 12px; }
+.plan form.acts { display: grid; justify-items: start; }
 .payments { width: 100%; border-collapse: collapse; font-size: 15px; }
 .payments :is(th, td) { text-align: left; vertical-align: top; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--mat-line); }
+.payments a { display: inline-block; padding: 4px 0; margin: -4px 0; }
 .payments .amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .plan a:not([class]) { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .plan .entry { max-width: 420px; color: var(--ink); }
@@ -58,5 +61,11 @@
   .payments td { border: 0; padding: 2px 0; }
   .payments td:nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
   .paper { padding: 18px 16px; }
+}
+/* What was sent with /cancel or /withdraw may have to prove something. Paper has no green. */
+@media print {
+  .home { background: #fff; }
+  .home, .home h1, .home .wordmark { color: #000; }
+  .home .links, .paper .tools-row { display: none; }
 }
 @media (forced-colors: active) { .offers > section, .paper { border: 1px solid; } }

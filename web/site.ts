@@ -138,11 +138,12 @@ export function page(app: HTMLElement, title: string, ...kids: (Node | string | 
     el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", { tabIndex: -1 }, title)),
     ...kids.filter((k): k is Node | string => !!k), foot())
 }
-/** Asks before something that cannot be undone. The harmless answer has the focus. */
-export function confirm(title: string, yes: string, ...body: (Node | string)[]): Promise<boolean> {
+/** Asks before something that cannot be undone. The harmless answer has the focus. `no`: what it says where “Cancel” could mean something else. */
+export function confirm(title: string, answer: string | { yes: string; no: string }, ...body: (Node | string)[]): Promise<boolean> {
+  const { yes, no } = typeof answer === "string" ? { yes: answer, no: "Cancel" } : answer
   return new Promise((done) => {
     const dialog = el("dialog", { "aria-labelledby": "confirm-title" }, el("h1", { id: "confirm-title" }, title), ...body,
-      el("form", { method: "dialog", className: "answers" }, el("button", { className: "secondary", value: "", autofocus: true }, "Cancel"), el("button", { className: "danger", value: "yes" }, yes)))
+      el("form", { method: "dialog", className: "answers" }, el("button", { className: "secondary", value: "", autofocus: true }, no), el("button", { className: "danger", value: "yes" }, yes)))
     dialog.addEventListener("close", () => { dialog.remove(); done(dialog.returnValue === "yes") })
     document.body.append(dialog)
     dialog.showModal()
