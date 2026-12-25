@@ -5,6 +5,7 @@ import { fromPicture, isPng, LARGEST_PICTURE } from "../shared/picture.ts"
 import { report } from "../shared/solid.ts"
 import { el, pathOf, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
+import { euro, every, PLANS } from "../shared/plans.ts"
 import { ask, cameBack, foot, goTo, intent, plansHint, sayNow, sells, signInLink, site, when, type Started } from "./site.ts"
 import { together } from "./together.ts"
 
@@ -150,14 +151,14 @@ export function openHome(app: HTMLElement) {
   const open: HTMLButtonElement = el("button", { type: "button", className: "link", onclick: () => chooser.click() }, "Open a file")
   const past = recent.list().map((r) => ({ ...r, fate: el("span", { className: "fate" }) }))
   const account = el("nav", { className: "account", "aria-label": "Account" })
-  const keeping = el("p", { className: "keeping" })
+  const keeping = el("p", { className: "keeping" }), storage = el("p", { hidden: true })
 
   const d = STARTERS.axolotl!, facts = report(d)
   const both = () => el("div", { className: "tools-row" }, starting("empty", "primary", "Start drawing"), starting("axolotl", "secondary", "Change this axolotl"))
   const step = (className: string, ...kids: Node[]) => el("div", { className }, el("div", { className: "words" }, ...kids))
   const steps = [
     step("step", el("h1", {}, "Draw it in pixels.", el("br"), " Print it in colour."),
-      el("p", {}, "Gridlings turns pixel art into small figures for your 3D printer. Scroll to see how this axolotl is made."), both()),
+      el("p", {}, "Gridlings turns pixel art into small figures for your 3D printer. It is free and needs no sign-up. Scroll to see how this axolotl is made."), both()),
     step("step", el("h2", {}, "Every colour gets its own height"),
       el("p", {}, "That is all it takes to turn a flat drawing into a relief. Set each height yourself, or leave it as it is."),
       el("ul", { className: "heights" }, ...d.palette.map((s) => {
@@ -166,7 +167,7 @@ export function openHome(app: HTMLElement) {
         li.style.setProperty("--h", String(s.height))
         return li
       })),
-      el("p", { className: "small" }, "The picture shows them three times as high as they are printed.")),
+      el("p", { className: "to-scale" }, "The picture shows them three times as high as they are printed.")),
     step("step longer", el("h2", {}, "It prints lying down, without supports"),
       el("p", {}, "Download one 3MF and open it in Bambu Studio or OrcaSlicer. The colours are already set."),
       el("dl", { className: "numbers" }, ...([["Layers", facts.layers], ["Filaments", facts.filaments.length], ["Weight", `${Math.round(facts.grams)} g`], ["Filament changes, at least", facts.filament_changes]] as const)
@@ -195,7 +196,11 @@ export function openHome(app: HTMLElement) {
     ...(past.length ? [el("section", { className: "past", id: "past", "aria-labelledby": "past-title" },
       el("h2", { id: "past-title" }, "Your recent minis"),
       el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: pathOf(r.id) }, r.name), " ", pathOf(r.id).startsWith("/v/") && el("span", { className: "badge" }, "View only"), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
-    el("div", { className: "end" }, keeping, foot()),
+    el("section", { className: "for-free", "aria-labelledby": "for-free-title" },
+      el("h2", { id: "for-free-title" }, "Free to draw, free to print"),
+      el("p", {}, "Drawing, sharing and the files for your printer cost nothing. So does saving a mini as a file: a normal picture with the whole mini in it."),
+      keeping, storage),
+    el("div", { className: "end" }, foot()),
     el("div", { className: "notice" }, status, el("button", { type: "button", className: "link", onclick: () => (status.textContent = "") }, "Close")),
   )
   void showKeeping()
@@ -207,6 +212,12 @@ export function openHome(app: HTMLElement) {
     keeping.textContent = s.account && !s.account.unlimited && s.account.minis >= s.terms.minis ? `Your gallery is full (${s.account.minis} of ${s.terms.minis}). New minis are removed ${s.terms.anonymousHours} hours after their last change, unless you make room and keep them.`
       : s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it. You can also save it as a file and open it again later.`
     if (sells(s) && s.account && !s.account.unlimited && s.account.minis >= s.terms.minis) keeping.append(" ", ...plansHint())
+    if (sells(s) && !s.account?.unlimited) {
+      const { commercial } = s.shop!.prices, [plan, ...others] = PLANS.filter((p) => p !== "commercial" && s.shop!.prices[p])
+      storage.replaceChildren(plan ? `${commercial ? "For private use, only" : "Only"} storage costs money, and only if you want more of it. The free gallery holds ${s.terms.minis} minis for ${s.terms.freeDays} days each. More minis, for longer, cost ${others.length ? "from " : ""}${euro(s.shop!.prices[plan]!)}${every(plan)}. ` : "",
+        commercial ? `If you want to sell what you make, there is a plan for ${euro(commercial)}${every("commercial")}. ` : "", `Paid plans are available in the EU for now. `, el("a", { href: "/pricing" }, "See the prices"))
+      storage.hidden = false
+    }
     if (!past.length) return
     const found = await ask<Record<string, Parameters<typeof fate>[0]>>("GET", `/api/minis?ids=${past.map((r) => r.id).join(",")}`).catch(() => null)
     for (const r of past) {

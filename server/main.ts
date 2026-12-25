@@ -70,6 +70,8 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
   if (!(await file.stat().catch(() => null))?.isFile()) { await file.close(); return false }
   // Whoever has left meanwhile gets nothing, and pipeline() would not close the file.
   if (res.destroyed) { await file.close(); return true }
+  // Whoever shows a preview of a link wants the whole address of the picture.
+  const page = path === "/index.html" ? await file.readFile("utf8").finally(() => file.close()) : null
   res.writeHead(status, {
     "content-type": TYPES[extname(name)] ?? "application/octet-stream",
     "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
@@ -79,6 +81,7 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
     ...(priv && { "x-robots-tag": "noindex" }),
     "content-security-policy": policy(checkout),
   })
+  if (page !== null) { res.end(page.replaceAll("__ORIGIN__", addresses.origin(res.req))); return true }
   // Closes the file and the connection, also if the visitor leaves halfway or reading fails.
   pipeline(file.createReadStream(), res, () => {})
   return true
