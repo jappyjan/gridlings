@@ -31,7 +31,8 @@ test("links are limited per visitor and in total, and make room once their time 
   const links = new PrintLinks(), refused = (status: number) => (e: unknown) => e instanceof Refusal && e.status === status
   const first = links.add("a", "mini", "h2s")
   for (let i = 1; i < LIMITS.visitorPrintLinks; i++) links.add("a", "mini")
-  assert.throws(() => links.add("a", "mini"), refused(429))
+  // It only helps to wait until the links end
+  assert.throws(() => links.add("a", "mini"), (e) => refused(429)(e) && (e as Refusal).retryAfter * 1000 === LIMITS.printLinkMs)
   for (let i = LIMITS.visitorPrintLinks; i < LIMITS.printLinks; i++) links.add(`v${i}`, "mini")
   assert.throws(() => links.add("b", "mini"), refused(503))
   t.mock.timers.tick(LIMITS.printLinkMs - 1)
