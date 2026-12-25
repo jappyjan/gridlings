@@ -397,7 +397,7 @@ export const fr: Texts = {
   "open.linkGoneTab": "Lien inactif",
   "open.gone": "Cette mini n’existe plus",
   "open.goneTab": "Retirée",
-  "open.askOwner": "Demande le nouveau à la personne à qui elle appartient.",
+  "open.askOwner": "Demande le nouveau à la personne à qui appartient la mini.",
   "open.yours": "Si cette mini est à toi, ouvre-la depuis [ta galerie].",
   "open.still": "Cette page a encore le dessin tel que tu l’as vu en dernier. Enregistre-le dans un fichier, puis ouvre ce fichier à l’accueil pour continuer avec un nouveau lien.",
   "open.new": "Commencer une nouvelle mini",
