@@ -55,7 +55,7 @@ export async function offerTools(live: Live, id: string): Promise<number> {
   const w = workspace(live, id), any = globalThis as any
   const run = (t: Tool) => async (input: unknown, options?: { signal?: AbortSignal }) => {
     // Agents are answered in English in every language, and most pages never need these texts.
-    await fetchTexts("en")
+    try { await fetchTexts("en") } catch { return { error: "This page cannot answer without a connection. Try again once it is connected." } }
     if (!live.looks) live.agentHere(BROWSER_AGENT)
     // Some builds still hand the arguments over as a JSON string.
     const args = typeof input === "string" ? JSON.parse(input || "{}") : (input ?? {})

@@ -13,7 +13,11 @@ export const copies = {
     try { return c && { doc: fromFile(c.file), at: Number(c.at) || 0, ...(c.until && { until: Number(c.until) }) } } catch { return null }
   },
   /** Without room for it the older copy stays, and everything else works as ever. */
-  keep(link: string, { doc, at, until }: Copy) { if (recent.list().some((r) => r.id === link)) write(COPY + link, { file: JSON.parse(toFile(doc)), at, until }) },
+  keep(link: string, { doc, at, until }: Copy) {
+    if (!recent.list().some((r) => r.id === link)) return
+    // The server opens slightly damaged drawings that a file may not hold.
+    try { write(COPY + link, { file: JSON.parse(toFile(doc)), at, until }) } catch { /* the older copy stays */ }
+  },
   drop(link: string) { try { localStorage.removeItem(COPY + link) } catch { /* private mode */ } },
 }
 

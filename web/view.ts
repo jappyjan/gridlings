@@ -9,7 +9,7 @@ import { Live } from "./live.ts"
 import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
 import { nameLine } from "./name.ts"
 import { shareView } from "./share.ts"
-import { foot, from, startPage, when, wordmark } from "./site.ts"
+import { foot, from, sayNow, startLink, startPage, when, wordmark, wordsOf } from "./site.ts"
 import { Stage } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
 
@@ -44,18 +44,18 @@ function build(app: HTMLElement, id: string, live: Live, copy?: Copy) {
   const menu = copy ? "" : downloadMenu(id, live, toast), share = copy ? "" : shareView(id), until = copy?.until
   app.replaceChildren(
     el("header", { className: "bar" }, wordmark(), title,
-      ...(copy ? [el("p", { className: "badge" }, icon("eye"), t("offline.copyShort")), el("button", { type: "button", className: "primary", id: "save-copy", onclick: () => saveAsFile(copy.doc) }, t("save.file"))]
+      ...(copy ? [el("p", { className: "badge" }, icon("eye"), t("offline.copyShort")), el("button", { type: "button", className: "primary", id: "save-copy", onclick: () => { try { saveAsFile(copy.doc); toast(t("head.saved")) } catch (e) { toast(wordsOf(e)) } } }, t("save.file"))]
         : [counts, el("p", { className: "badge" }, icon("eye"), t("view.only")),
           el("button", { type: "button", className: "secondary", onclick: () => (share as HTMLDialogElement).showModal() }, t("head.share")), downloadButton()])),
     el("section", { className: "mat", "aria-label": t("draw.drawing") }, canvas, showAll(stage), el("div", { className: "foot" }, where, offline)),
     el("aside", { className: "side", "aria-label": t("draw.print") },
-      copy && el("section", { className: "copy-note", role: "status" }, el("p", {}, t("offline.copy", { when: from(copy.at) })),
+      copy && el("section", { className: "copy-note" }, el("p", {}, t("offline.copy", { when: from(copy.at) })),
         !!until && el("p", {}, until > Date.now() ? t("offline.until", { when: when(until) }) : t("offline.past")), el("p", {}, t("offline.download"))),
       print.view, print.facts, print.problems, print.notes,
       el("section", {}, el("h2", {}, t("list.colours")), colours),
       el("section", {}, el("h2", {}, t("set.title")), settings),
       !copy && nameLine(live),
-      foot(el("a", { href: startPage() }, t("view.own")))),
+      foot(copy ? startLink() : el("a", { href: startPage() }, t("view.own")))),
     menu, share, print.large, say)
   if (menu) placeMenus([["#download", menu]])
 
@@ -79,4 +79,5 @@ function build(app: HTMLElement, id: string, live: Live, copy?: Copy) {
   live.on("status", showStatus)
   live.on("refused", (why) => toast(tell(why)))
   show(); showCounts(); showStatus()
+  if (copy) sayNow(say, t("offline.copy", { when: from(copy.at) })) // only for screen readers: everybody else sees the note
 }

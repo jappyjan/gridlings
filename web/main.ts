@@ -21,9 +21,12 @@ if (id && way === "m") takeSecret(id)
 watchInstall()
 
 /** The app always opens at "/", which is English. This is the only place where the address follows the person. */
-function goHome(): boolean {
+async function goHome(): Promise<boolean> {
   if (path !== "/" || !isApp() || preferred() === "en") return false
-  location.replace(addressOf({ lang: preferred() }) + location.search)
+  const home = addressOf({ lang: preferred() })
+  // Without a connection that page may not be on this device. This one is, and leads to the copies.
+  if (offline && !(await caches.match(home, { ignoreVary: true }).catch(() => null))) return false
+  location.replace(home + location.search)
   return true
 }
 async function open() {
@@ -44,4 +47,4 @@ async function open() {
   if (path === "/privacy") return (await import("./legal.ts")).openPrivacy(app)
   if (path === "/imprint") return (await import("./legal.ts")).openImprint(app)
 }
-if (!goHome()) void open()
+void goHome().then((gone) => { if (!gone) return open() })

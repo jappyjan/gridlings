@@ -100,7 +100,7 @@ try {
     await p.locator(".board").waitFor()
     assert.equal(await p.locator("h1.title").textContent(), "Ritter"); await says(p, ".copy-note", /Offline-Kopie, Stand: .*\d\d:\d\d/); await says(p, ".colours", /\d,\d/)
     // Nothing to change it with, and nothing that needs the server
-    assert.equal(await p.locator(".tools, .paint, #title, #download").count(), 0)
+    assert.equal(await p.locator(".tools, .paint, #title, #download").count(), 0); assert.equal(await p.locator('footer a[href="/de"]').count(), 1)
     assert.equal(await p.locator("html").getAttribute("lang"), "de")
     const [file] = await Promise.all([p.waitForEvent("download"), p.locator("#save-copy").click()])
     assert.deepEqual(fromFile(JSON.parse(fromPicture(await readFile(await file.path()))!)), doc)
@@ -196,7 +196,7 @@ try {
   // ---- a new version ----
   const drawing = await page(annas); await drawing.goto(`${site}/m/${await start(p, "mushroom", "/de")}`); await drawing.locator(".board").waitFor()
   await drawing.evaluate(() => { (window as any).same = true })
-  const [entry] = (await readdir(join(app, "dist/assets"))).filter((f) => /^index-.*\.js$/.test(f))
+  const names = await readdir(join(app, "dist/assets")), [entry] = names.filter((f) => /^index-.*\.js$/.test(f)), [older] = names.filter((f) => /^account-.*\.js$/.test(f))
   await otherVersion(join(app, "dist"))
   const visit = await page(annas); await visit.goto(site + "/de")
   const running = (p: Page) => p.evaluate(() => new URL(document.querySelector<HTMLScriptElement>("script[type=module][src]")!.src).pathname)
@@ -205,8 +205,9 @@ try {
   assert.equal(await drawing.evaluate(() => (window as any).same), true, "the open drawing is not loaded again")
   const one = drawing.url().split("/m/")[1]!, was = (await s.file(one)).rev
   await drawing.locator(".board").focus(); await drawing.keyboard.press("ArrowUp"); await drawing.keyboard.press("Space"); await until("it can still be drawn", async () => (await s.file(one)).rev > was)
-  // What the old version has not loaded yet is still there.
-  assert.ok(await drawing.evaluate(async (e) => (await fetch(e)).ok, `/assets/${entry}`))
+  // What the old version has not loaded yet is still there. Not from the memory of the browser: "no-store".
+  assert.ok(older); assert.equal((await fetch(site + `/assets/${older}`)).status, 404)
+  assert.ok(await drawing.evaluate(async (e) => (await fetch(e, { cache: "no-store" })).ok, `/assets/${older}`))
   // Neither does this server have the texts in another language that the old page asks for: it opens again and finds them.
   await Promise.all([drawing.waitForEvent("load"), drawing.locator(".language select").first().selectOption("es")]); await drawing.locator(".board").waitFor(); assert.equal(await drawing.locator("html").getAttribute("lang"), "es")
   await drawing.close(); await p.close(); await visit.goto(site + "/de"); await visit.waitForTimeout(1500); await visit.goto(site + "/de")
@@ -217,20 +218,31 @@ try {
 
   // ---- installing ----
   const french = await context("fr-FR"), f = await page(french)
-  await f.goto(site + "/fr"); await ready(f, "/fr"); await ready(f, "/index.html")
-  const cdp = await french.newCDPSession(f)
-  const { errors: wrong } = await cdp.send("Page.getAppManifest"), { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors")
-  assert.deepEqual(wrong, []); assert.deepEqual(installabilityErrors.map((e) => e.errorId).filter((e) => e !== "in-incognito"), [])
+  await f.goto(site + "/"); await ready(f, "/index.html"); await f.goto(site + "/fr"); await ready(f, "/fr")
+  // Only the whole Chromium can tell, not the one without a window. On a page without a manifest it has to complain.
+  const whole = await chromium.launch({ channel: "chromium", executablePath: process.env.CHROMIUM }).catch(() => null)
+  if (whole) {
+    const w = await (await whole.newContext()).newPage(), cdp = await w.context().newCDPSession(w)
+    const complaints = async () => (await cdp.send("Page.getInstallabilityErrors")).installabilityErrors.map((e) => e.errorId).filter((e) => e !== "in-incognito")
+    await w.goto(site + "/icon.svg"); assert.notDeepEqual(await complaints(), [])
+    await w.goto(site + "/fr"); await until("it can be installed", async () => !(await complaints()).length)
+    assert.deepEqual((await cdp.send("Page.getAppManifest")).errors, []); await whole.close()
+    step("Chromium finds nothing that is in the way of installing")
+  } else console.log("- NOT CHECKED: whether Chromium would install it. Run: pnpm exec playwright install chromium")
   const install = f.locator(".install"); assert.equal(await install.isVisible(), false)
   await f.evaluate(() => { const e = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => { (window as any).asked = e.defaultPrevented; return { outcome: "accepted" } } }); dispatchEvent(e) })
   await install.waitFor(); await shot(f, "install-button"); await install.click()
-  await until("it was asked", () => f.evaluate(() => (window as any).asked)); await install.waitFor({ state: "hidden" }); await says(f, ".status", /install/)
+  await until("it was asked", () => f.evaluate(() => (window as any).asked)); await install.waitFor({ state: "hidden" }); await says(f, ".status", /install/); assert.equal(await f.evaluate(() => document.activeElement?.id), "open-file", "the keyboard goes on from there")
   await f.evaluate(() => dispatchEvent(new Event("appinstalled")))
   assert.equal(await f.evaluate(() => localStorage.getItem("gridlings.lang")), '"fr"')
   // As an iPhone tells it. Chromium does not let a test say that this is the installed app.
   const opened = await page(french); await opened.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   await opened.goto(site + "/"); await opened.waitForURL("**/fr"); assert.equal(await opened.locator(".install").isVisible(), false)
-  await away(); await opened.goto(site + "/"); await opened.waitForURL("**/fr"); await says(opened, ".offline-bar", /hors ligne/); assert.equal(await opened.locator("html").getAttribute("lang"), "fr"); await back()
+  await away(); await opened.goto(site + "/"); await opened.waitForURL("**/fr"); await says(opened, ".offline-bar", /hors ligne/); assert.equal(await opened.locator("html").getAttribute("lang"), "fr")
+  // A language that is not on this device must not lock anybody out of the start page.
+  await opened.locator('.languages a[lang="es"]').click(); await opened.waitForURL("**/es"); await opened.getByRole("heading", { level: 1 }).waitFor()
+  await opened.goto(site + "/"); await says(opened, ".offline-bar", /./); await opened.locator('[data-start="knight"]').waitFor(); assert.equal(new URL(opened.url()).pathname, "/")
+  await back()
   step("the app can be installed when the browser says so, and opens in the language of the person")
   assert.deepEqual(errors, [])
 } finally {

@@ -1,6 +1,6 @@
 // Which language this page is in, and how somebody changes it. A page loads the texts of its own language only.
 import { placeOf } from "../shared/places.ts"
-import { isLang, knows, LANGS, LANGUAGES, learn, speak, spoken, t, type Lang, type Texts } from "../shared/say.ts"
+import { isLang, knows, LANGS, LANGUAGE_COOKIE, LANGUAGES, learn, speak, spoken, t, type Lang, type Texts } from "../shared/say.ts"
 import { el, read, write } from "./dom.ts"
 import { reachable } from "./reach.ts"
 
@@ -13,7 +13,7 @@ const TEXTS: Record<Lang, () => Promise<Texts>> = {
 /** English is also what agents get, whatever language the page is in. */
 export async function fetchTexts(lang: Lang) { if (!knows(lang)) learn(lang, await TEXTS[lang]()) }
 
-const KEY = "gridlings.lang", FROM = "gridlings.from"
+const KEY = "gridlings.lang", FROM = "gridlings.from", BACK = "gridlings.choice"
 const chosen = (): Lang | null => { const v = read<unknown>(KEY, null); return isLang(v) ? v : null }
 export const hasChosen = () => !!chosen()
 const cameFrom = (): Lang | null => { try { const v = sessionStorage.getItem(FROM); return isLang(v) ? v : null } catch { return null } }
@@ -23,7 +23,7 @@ export const preferred = (): Lang => chosen() ?? cameFrom() ?? browsers() ?? "en
 /** The browser keeps it for the pages, the cookie tells the server for the few pages it writes in the language of a person. */
 export function choose(lang: Lang) {
   write(KEY, lang)
-  document.cookie = `gridlings-lang=${lang}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`
+  document.cookie = `${LANGUAGE_COOKIE}=${lang}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`
 }
 
 /** Before anything is shown. A public page is in the language of its address, any other that the server wrote in that of the server.
@@ -45,6 +45,12 @@ export async function settle() {
 /** A drawing sets `ready`: the page may go away only once everything is sent. */
 export const leaving: { ready: () => boolean; waits: (go: () => void) => void } = { ready: () => true, waits: (go) => go() }
 
+/** Opens this page again. Whoever has just used the choice is back at it then, and can go on with the keyboard. */
+function again() {
+  try { sessionStorage.setItem(BACK, "1") } catch { /* private mode */ }
+  location.reload()
+}
+
 /** On every page that is not a public one: the address stays, and the page opens again in the other language. */
 export function languageChoice() {
   const said = el("span", { role: "status", className: "language-said" })
@@ -54,11 +60,15 @@ export function languageChoice() {
     // After an update the server has these texts under another name, which the page finds when it opens again.
     if (!(await fetchTexts(lang).then(() => true, () => false)) && !(await reachable())) { select.value = spoken(); said.textContent = t("language.offline"); return }
     choose(lang)
-    if (leaving.ready()) return location.reload()
+    if (leaving.ready()) return again()
     said.textContent = t("language.waits")
-    leaving.waits(() => location.reload())
+    leaving.waits(again)
   } }, ...LANGS.map((l) => el("option", { value: l, lang: l }, LANGUAGES[l])))
   select.value = spoken()
+  requestAnimationFrame(() => {
+    if (!select.isConnected) return
+    try { if (sessionStorage.getItem(BACK)) { sessionStorage.removeItem(BACK); select.focus() } } catch { /* private mode */ }
+  })
   return el("span", { className: "language" }, select, said)
 }
 

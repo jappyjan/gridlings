@@ -201,7 +201,7 @@ export function openHome(app: HTMLElement) {
   watchNet((now) => {
     offline = now
     if (!now) { bar(); status.textContent = ""; return void askServer() }
-    bar(...((past.length ? ["home.offline"] : ["home.offlineNone"]) as Said))
+    bar(...((past.some((r) => copies.of(r.id)) ? ["home.offline"] : ["home.offlineNone"]) as Said))
     showFates((r) => t(copies.of(r.id) ? "fate.copy" : "fate.noCopy"))
   })
 }

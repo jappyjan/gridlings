@@ -17,7 +17,12 @@ export function watchInstall() {
   })
 }
 export function offerInstall(button: HTMLElement, status: HTMLElement) {
-  changed = () => { button.hidden = !offer || isApp() }
+  changed = () => {
+    const hide = !offer || isApp()
+    // Whoever pressed it would have to start again at the top of the page.
+    if (hide && document.activeElement === button) (button.nextElementSibling as HTMLElement).focus()
+    button.hidden = hide
+  }
   changed()
   button.addEventListener("click", async () => {
     // It can be used only once. The browser makes a new one if somebody changes their mind.

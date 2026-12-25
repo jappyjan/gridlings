@@ -1,6 +1,6 @@
 // What the drawing page and the page for looking only have in common.
 import { swatchOf, type Doc, type Print, type Pt } from "../shared/doc.ts"
-import { t, tell, type Key } from "../shared/say.ts"
+import { knows, speak, t, tell, type Key } from "../shared/say.ts"
 import { build, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { copies } from "./copies.ts"
@@ -8,6 +8,7 @@ import { el, icon, prefs, rich } from "./dom.ts"
 import { saveAsFile } from "./file.ts"
 import { Live } from "./live.ts"
 import { askName, nameDialog } from "./name.ts"
+import { leaving, preferred } from "./language.ts"
 import { openedOffline } from "./net.ts"
 import type { Pose, Preview } from "./preview.ts"
 import { reachable } from "./reach.ts"
@@ -42,6 +43,7 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
     const copy = copies.of(id)
     if (copy) return (await import("./view.ts")).showCopy(app, id, copy, () => !live.doc)
     document.body.className = "home page"
+    document.title = `${t("offline.title")} · Gridlings`
     app.replaceChildren(el("header", { className: "page-head" }, wordmark(), el("h1", {}, t("offline.title"))), opening, foot(startLink()))
     tellOnce(opening, t("offline.mini"))
   }
@@ -83,6 +85,14 @@ function showRemoved(app: HTMLElement, live: Live) {
       el("a", { className: maySave ? "secondary" : "primary", href: startPage() }, t("open.new"))),
     foot())
   title.focus()
+  // Opening the page again would lose the drawing that can still be saved here, so only the words change.
+  leaving.ready = () => !maySave
+  leaving.waits = () => {
+    if (!knows(preferred())) return
+    speak(preferred())
+    document.documentElement.lang = preferred()
+    showRemoved(app, live)
+  }
 }
 
 export const BACKS: [Print["back"], string][] = [["double", t("back.double")], ["picture", t("back.picture")], ["plain", t("back.plain")]]
@@ -177,7 +187,8 @@ export function downloadMenu(id: string, live: Live, toast: (text: string) => vo
     save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, t("save.file")), el("span", {}, t("get.fileWhy"))))
   return menu
 }
-export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, ...rich(t("get.button"), (text) => el("span", { className: "wide" }, text)))
+/** On small phones only a part of the words is there. */
+export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", "aria-label": t("get.button").replace(/[[\]]/g, ""), popovertarget: "more-files" }, ...rich(t("get.button"), (text) => el("span", { className: "wide" }, text)))
 
 /** Popovers sit next to the button that opens them; done by hand where anchor positioning is missing. */
 export function placeMenus(list: [string, HTMLElement][]) {

@@ -15,6 +15,7 @@ import { startServer } from "./harness.ts"
 const APP: Record<Lang, Record<string, string | Plural>> = { en, de, fr, es }, HTML = { en: "en-GB", de: "de-DE", fr: "fr-FR", es: "es-ES" }
 const github = await startGitHub(), s = await startServer((url) => ({ TRUST_PROXY: "1", ...settings(github, url.replace("127.0.0.1", "localhost")) })), site = s.url.replace("127.0.0.1", "localhost")
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] })
+type Box = { x: number; y: number; width: number; height: number }
 const step = (t: string) => console.log("✔", t), wrong: string[] = []
 const until = async (what: string, f: () => Promise<unknown>) => { for (let i = 0; i < 200; i++) { if (await f().catch(() => false)) return; await new Promise((r) => setTimeout(r, 50)) } assert.fail(what) }
 let visitor = 0
@@ -113,6 +114,7 @@ try {
   await p.goto(site + "/fr"); assert.equal(await lang(), "fr"); await p.goto(site + "/privacy"); await p.locator("h1").waitFor(); assert.equal(await lang(), "fr")
   // The switch can be reached and used with the keyboard alone.
   await p.locator("footer select").focus(); await Promise.all([p.waitForEvent("load"), p.keyboard.press("d")]); await until("German", async () => (await lang()) === "de")
+  await until("the keyboard is where it was", () => p.evaluate(() => !!document.activeElement?.matches("footer select")))
   await p.goto(site + "/fr"); assert.equal(await lang(), "fr", "the address decides"); await p.goto(site + "/imprint"); assert.equal(await lang(), "de", "the choice stays"); await p.reload(); assert.equal(await lang(), "de")
   step("the language follows the address, the choice, the page before and the browser, in this order")
 
@@ -147,23 +149,56 @@ try {
   assert.deepEqual([...new Set(texts)], ["fr"]); await own.close()
   step("only one language is loaded, and nobody waits for the 3D preview to draw")
 
-  // Two people in one mini, each in their own language, and one of them changes it while there is no connection.
+  // Two people in one mini, each in their own language, and one of them changes it before everything is sent.
   const anna = await page(await context("de"), "Anna"), ben = await page(await context("es"), "Ben")
   await anna.goto(site + "/de"); await anna.locator('[data-start="knight"]').click(); await anna.waitForURL("**/m/**"); await anna.locator(".board").waitFor()
+  // What Ben sends can be held back.
+  let hold = false
+  const letters: (() => void)[] = []
+  await ben.routeWebSocket(/\/live\//, (ws) => { const server = ws.connectToServer(); ws.onMessage((m) => { if (hold) letters.push(() => server.send(m)); else server.send(m) }) })
   await ben.goto(anna.url()); await ben.locator(".board").waitFor()
+  const mini = anna.url().split("/m/")[1]!, empty = (await s.file(mini)).rev
   await anna.locator(".board").focus(); await anna.keyboard.press("ArrowUp"); await anna.keyboard.press("Space")
   const line = (p: Page, l: Lang) => until(`the line in ${l}`, async () => (await p.locator("body").textContent())!.includes(say(l, "did.pencil")))
   await line(anna, "de"); await line(ben, "es")
-  const mini = anna.url().split("/m/")[1]!, before = (await s.file(mini)).rev
+  await until("her stroke is stored", async () => (await s.file(mini)).rev > empty); const before = (await s.file(mini)).rev
+  const pick = (l: Lang) => ben.evaluate((l) => { const e = document.querySelector<HTMLSelectElement>(".language select")!; e.value = l; e.dispatchEvent(new Event("change")) }, l)
   await ben.context().setOffline(true); await until("Ben is offline", async () => !!(await ben.locator(".offline").textContent()))
+  await pick("fr"); await until("he is told", async () => (await ben.locator(".language-said").first().textContent()) === es["language.offline"])
+  await ben.context().setOffline(false); await until("Ben is back", async () => !(await ben.locator(".offline").textContent()))
+  hold = true; await ben.evaluate(() => { (window as any).same = true })
   await ben.locator(".board").focus(); await ben.keyboard.press("ArrowRight"); await ben.keyboard.press("ArrowRight"); await ben.keyboard.press("Space")
-  await ben.evaluate(() => { const e = document.querySelector<HTMLSelectElement>(".language select")!; e.value = "fr"; e.dispatchEvent(new Event("change")) })
-  await ben.waitForTimeout(500); await ben.context().setOffline(false)
+  await pick("fr"); await until("it waits", async () => (await ben.locator(".language-said").first().textContent()) === es["language.waits"]); await ben.waitForTimeout(500)
+  assert.equal(await ben.evaluate(() => (window as any).same), true, "the page stays until everything is sent"); assert.equal((await s.file(mini)).rev, before)
+  hold = false; for (const go of letters) go()
   await until("what Ben drew is there", async () => (await s.file(mini)).rev > before)
-  if ((await ben.locator("html").getAttribute("lang")) !== "fr") await ben.evaluate(() => { const e = document.querySelector<HTMLSelectElement>(".language select")!; e.value = "fr"; e.dispatchEvent(new Event("change")) })
   await until("Ben reads French", async () => (await ben.locator("html").getAttribute("lang")) === "fr" && (await ben.locator(".board").count()) === 1); await line(ben, "fr")
   assert.equal(ben.url(), anna.url())
   step(`people read one history in ${LANGUAGES.de}, ${LANGUAGES.es} and ${LANGUAGES.fr}, and changing the language loses nothing`)
+
+  // On a phone, what the page says about the connection lies free, in every language.
+  for (const l of ["en", "de", "fr", "es"] as const) {
+    const c = await context(l, 360, 740), p = await page(c)
+    await p.goto(anna.url()); await p.locator(".board").waitFor(); await c.setOffline(true); await until("offline", async () => !!(await p.locator(".offline").textContent())); await p.waitForTimeout(200)
+    const [text, paint, log, board] = await Promise.all([".offline", ".paint", ".log", ".board"].map(async (w) => (await p.locator(w).boundingBox())!)) as [Box, Box, Box, Box]
+    assert.ok(paint.y + paint.height <= text.y && text.y + text.height <= log.y + 1 && board.y + board.height <= paint.y + 1 && log.x + log.width <= 360, `${l}: ${JSON.stringify([text, paint, log, board])}`)
+    if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, `offline-editor-${l}-360.png`) })
+    await c.close()
+  }
+  step("on a phone nothing covers the message that there is no connection")
+
+  // A mini that is gone can still be saved, so choosing a language there must not open the page again.
+  await anna.goto(`${site}/auth/github?back=/de`); await anna.locator("a").first().click(); await anna.locator('.account a[href="/gallery"]').waitFor()
+  await anna.locator('[data-start="slime"]').click(); await anna.waitForURL("**/m/**"); await anna.locator(".board").waitFor()
+  const doomed = anna.url().split("/m/")[1]!
+  await until("it is in the gallery", async () => (await (await anna.context().request.get(site + "/api/gallery")).json()).minis.some((m: { id: string }) => m.id === doomed))
+  await anna.evaluate(() => { (window as any).same = true })
+  assert.ok((await anna.context().request.delete(`${site}/api/gallery/${doomed}`, { headers: { origin: site } })).ok())
+  await anna.getByRole("heading", { name: say("de", "open.gone") }).waitFor()
+  await anna.locator(".language select").first().selectOption("es")
+  await anna.getByRole("heading", { name: say("es", "open.gone") }).waitFor(); assert.equal(await anna.locator("html").getAttribute("lang"), "es")
+  assert.equal(await anna.evaluate(() => (window as any).same), true); await anna.getByRole("button", { name: say("es", "save.file") }).waitFor()
+  step("the page of a mini that is gone changes its language and keeps the drawing")
   assert.deepEqual(wrong, [])
 } finally {
   await browser.close()

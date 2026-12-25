@@ -27,7 +27,9 @@ export function watchNet(show: (offline: boolean) => void) {
 export function offlineBar(app: HTMLElement) {
   const bar = el("p", { role: "status", className: "offline-bar" })
   app.prepend(bar)
-  return (...text: Said | []) => { bar.textContent = text.length ? t(...text) : "" }
+  let soon = 0
+  // Screen readers only read what changes in a status that is already there.
+  return (...text: Said | []) => { clearTimeout(soon); if (text.length) soon = window.setTimeout(() => (bar.textContent = t(...text)), 100); else bar.textContent = "" }
 }
 
 /** Instead of a page that this device cannot show. It opens as soon as it can. */

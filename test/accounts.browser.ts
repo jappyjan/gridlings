@@ -303,12 +303,17 @@ try {
   step("high contrast shows where the buttons are")
 
   await anna.goto(site + "/account")
+  const went = (await (await anna.request.get(site + "/api/gallery")).json() as { minis: { id: string }[] }).minis.map((m) => m.id)
+  for (const id of went) { await anna.goto(`${site}/m/${id}`); await anna.locator(".board").waitFor(); assert.ok(await anna.evaluate((id) => !!localStorage.getItem("gridlings.copy." + id), id)) }
+  await anna.goto(site + "/account")
   await anna.getByRole("button", { name: "Delete my account" }).click()
   await says(anna, "dialog", /your account and the 2 minis/)
   await readable(anna); await shot(anna, "19-account-delete")
   await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: "Save all as ZIP first" }).click()])
   await anna.getByRole("dialog").getByRole("button", { name: "Delete my account and 2 minis" }).click()
   await anna.getByRole("heading", { name: "Your account was deleted" }).waitFor()
+  const copied = (id: string) => anna.evaluate((id) => !!localStorage.getItem("gridlings.copy." + id), id)
+  for (const id of went) await until("their copies go as well", async () => !(await copied(id)))
   await anna.goto(site + "/gallery"); await says(anna, "main", /Sign in to see/)
   step("deleting the account names what goes with it")
 

@@ -1,6 +1,6 @@
 import { EMPTY, heightText, MAX_COLOURS, MAX_SIDE, MIN_SIDE, swatchOf, type Op, type Print, type Swatch } from "../shared/doc.ts"
 import type { Entry, Person } from "../shared/protocol.ts"
-import { t, tell, type Said } from "../shared/say.ts"
+import { heard, t, tell, type Said } from "../shared/say.ts"
 import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColours, usedColours } from "../shared/solid.ts"
 import { resize } from "../shared/tools.ts"
 import { follow } from "./copies.ts"
@@ -253,7 +253,7 @@ export async function openStudio(app: HTMLElement, id: string) {
     el("div", { className: "history-head" }, el("h2", {}, t("history.title")), el("button", { type: "button", className: "secondary", onclick: () => { historyBox.hidePopover?.(); versions.open() } }, t("history.versions"))), history)
   const offline = el("p", { className: "offline", role: "status" })
   const foot = el("div", { className: "foot" }, where, offline, el("button", { type: "button", className: "log", popovertarget: "history" }, el("strong", {}, t("history.title")), lastChange))
-  const what = (e: Entry) => (e.restored ? t("did.restored", { when: from(e.restored) }) : e.say ? tell(e.say) : e.label)
+  const what = (e: Entry) => (e.restored ? t("did.restored", { when: from(e.restored) }) : tell(heard(e.say) ?? e.label))
   const showHistory = () => {
     const last = live.entries.at(-1)
     lastChange.textContent = last ? t("history.last", { name: shownName(last.by.name), what: what(last) }) : t("history.none")
@@ -267,9 +267,8 @@ export async function openStudio(app: HTMLElement, id: string) {
   const settingsBox = el("details", { className: "print" }, el("summary", {}, t("set.title")), settings), coloursBox = el("section", { className: "colours-box" }, el("h2", {}, t("list.filaments")), colours)
   // ---- small screens show one view at a time ----
   const tabs = el("div", { role: "group", "aria-label": t("tab.label"), className: "tabs" })
-  const warning = el("span", { className: "sr" })
   const views = ([["draw", t("tab.draw"), "pencil"], ["colours", t("tab.colours"), "list"], ["print", t("tab.print"), "figure"]] as const).map(([name, label, sign]) =>
-    ({ name, button: el("button", { type: "button", onclick: () => showView(name) }, icon(sign), el("span", {}, label), name === "print" && warning) }))
+    ({ name, button: el("button", { type: "button", onclick: () => showView(name) }, icon(sign), el("span", {}, label)) }))
   tabs.append(...views.map((v) => v.button))
   const showView = (name: (typeof views)[number]["name"]) => {
     app.dataset.view = name
@@ -284,6 +283,8 @@ export async function openStudio(app: HTMLElement, id: string) {
     if (!("focusGroup" in HTMLElement.prototype)) undo.tabIndex = redo.tabIndex = small.matches ? 0 : -1
   }
   small.addEventListener("change", placeSteps)
+  // On phones the colours lie above the last line, which grows with what it has to say.
+  new ResizeObserver(() => app.style.setProperty("--foot", `${foot.offsetHeight}px`)).observe(foot)
   placeSteps()
 
   const side = el("aside", { className: "side", "aria-label": t("draw.print") },
@@ -310,7 +311,7 @@ export async function openStudio(app: HTMLElement, id: string) {
       stage.loose = r.loose
       stage.draw()
       tabs.classList.toggle("warn", r.problems.length > 0 && w > 0)
-      warning.textContent = r.problems.length && w ? t("tab.attention") : ""
+      views[2]!.button.ariaLabel = r.problems.length && w ? t("tab.attention", { tab: t("tab.print") }) : null
       showCosts(w ? r.filament_changes : null)
     })
   }
@@ -369,7 +370,7 @@ export async function openStudio(app: HTMLElement, id: string) {
 
   // Another language means opening the page again, which must not cost anything that is not sent yet.
   leaving.ready = () => live.online && live.settled
-  leaving.waits = (go) => { for (const e of ["status", "entries"] as const) live.on(e, () => { if (leaving.ready()) go() }) }
+  leaving.waits = (go) => { for (const e of ["status", "entries", "refused"] as const) live.on(e, () => { if (leaving.ready()) go() }) }
   share.agent(await offerTools(live, id))
 }
 

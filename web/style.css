@@ -3,7 +3,8 @@
 @font-face { font-family: "Archivo Wide"; src: url("./fonts/archivo-wide.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
 /* What is there until the fonts are, made as wide as they are, so that nothing moves when they arrive. */
 @font-face { font-family: "Archivo Wide Meanwhile"; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Roboto Bold"); font-weight: 700 900; size-adjust: 127%; ascent-override: 69%; descent-override: 17%; line-gap-override: 0%; }
-@font-face { font-family: "Archivo Meanwhile"; src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Roboto"); font-weight: 100 900; size-adjust: 102%; ascent-override: 86%; descent-override: 21%; line-gap-override: 0%; }
+@font-face { font-family: "Archivo Meanwhile"; src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Roboto"); font-weight: 100 599; size-adjust: 102%; ascent-override: 86%; descent-override: 21%; line-gap-override: 0%; }
+@font-face { font-family: "Archivo Meanwhile"; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Roboto Bold"); font-weight: 600 900; size-adjust: 102%; ascent-override: 86%; descent-override: 21%; line-gap-override: 0%; }
 
 :root {
   color-scheme: light;
@@ -330,7 +331,9 @@ a.secondary { color: inherit; }
   .here { min-height: 44px; max-width: 45vw; }
   .bar .primary, .bar .secondary { padding: 8px 12px; min-height: 44px; }
 
-  .foot { padding: 0 max(12px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); min-height: 44px; gap: 8px; }
+  .foot { padding: 0 max(12px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); min-height: 44px; gap: 0 8px; flex-wrap: wrap; }
+  .foot .offline:not(:empty) { order: -1; flex: 0 0 100%; padding: 6px 8px 0; }
+  .foot .log { flex: 0 1 auto; max-width: calc(100% - 96px); }
   .steps { display: flex; }
   .steps button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; }
   .steps svg { width: 22px; height: 22px; }
@@ -376,12 +379,12 @@ a.secondary { color: inherit; }
   .toast { bottom: 172px; width: max-content; }
 }
 @media (max-width: 860px) and (min-height: 501px) {
-  .board { inset: 62px 0 106px; width: 100%; height: calc(100% - 168px); }
+  .board { inset: 62px 0 calc(var(--foot, 44px) + 62px); width: 100%; height: calc(100% - var(--foot, 44px) - 124px); }
   .dock { display: contents; }
   .tools, .paint { position: absolute; z-index: 1; left: 8px; right: 8px; flex-direction: row; max-height: none; padding: 4px; }
   .tools { top: 8px; gap: 0; }
-  .paint { bottom: 52px; }
-  .show-all { bottom: 116px; }
+  .paint { bottom: calc(var(--foot, 44px) + 8px); }
+  .show-all { bottom: calc(var(--foot, 44px) + 72px); }
   .pot { width: 44px; height: 44px; }
   .tools button { flex: 1 1 24px; min-width: 24px; min-height: 44px; }
   .paint button { min-width: 44px; min-height: 44px; margin-left: auto; }
@@ -553,12 +556,14 @@ a.secondary { color: inherit; }
 @media (max-width: 860px) and (orientation: portrait) { .top:has(.offer:not([hidden])) .install { top: auto; bottom: 1px; } }
 /* Without a script nothing moves: the picture, then the texts one after the other. */
 @media (scripting: none) {
+  .no-script { display: block; }
+  .start .top { position: relative; }
   .film { display: grid; }
   .film > * { grid-area: auto; }
   .scene3d { position: relative; height: 46svh; order: 1; }
   .steps-text { display: contents; }
   .step, .step:first-child, .step:last-child, .step.long, .step.longer { min-height: 0; margin: 0; padding: 24px var(--pad); order: 2; }
-  .step:first-child, .step:first-child:has(> .words:not([style])) { min-height: 0; margin: 0; padding: 80px var(--pad) 24px; order: 0; }
+  .step:first-child, .step:first-child:has(> .words:not([style])) { min-height: 0; margin: 0; padding: 24px var(--pad); order: 0; }
   .words { position: static; }
   .together { display: none; }
 }
@@ -591,8 +596,10 @@ a.secondary { color: inherit; }
 .language option { background: var(--paper); color: var(--ink); }
 .offer { position: absolute; z-index: 2; top: max(4px, env(safe-area-inset-top)); right: var(--pad, max(24px, env(safe-area-inset-right))); padding: 6px 0; font-size: 14px; color: inherit; text-underline-offset: 3px; }
 .start .offer { top: calc(100% - 10px); right: auto; left: var(--pad); }
-.offline-bar { padding: 10px 16px; background: #17130a; color: #fff; font-size: 15px; font-weight: 600; }
-.home .offline-bar { width: 100%; border-radius: 5px; }
+/* Without a script the choice of a language does nothing. */
+@media (scripting: none) { .language { display: none; } }
+.offline-bar, .no-script { padding: 10px 16px; background: #17130a; color: #fff; font-size: 15px; font-weight: 600; }
+.home .offline-bar, .start .no-script { width: 100%; border-radius: 5px; }
 /* Within the header, because the film on a phone starts below that */
 .start .offline-bar { flex: 0 0 100%; padding: 10px 14px; border-radius: 5px; margin-bottom: 8px; }
 .offline-bar:empty { display: none; }

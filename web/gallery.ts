@@ -54,7 +54,6 @@ export async function openGallery(app: HTMLElement) {
     try {
       missing = saveAll(await loadGallery().catch((e) => { if (e instanceof Refused && e.status === 401) throw e; return minis }))
     } catch (e) { return fail(e) }
-      void checkRecent() // it may be among them, also under its other link
     status.textContent = missing ? t("gallery.zipMissing", { n: missing }) : t("gallery.zipDone")
   } }, t("gallery.zip"))
   const locked = el("p", { className: "urgent" }, t("gallery.locked"))
