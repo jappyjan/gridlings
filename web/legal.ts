@@ -46,7 +46,7 @@ export async function openTerms(app: HTMLElement) {
   const all = terms({ operator: s.operator, terms: s.terms }, x, lang), parts = all.map(section)
   page(app, x.title, el("div", { className: "text terms-text" },
     p(x.intro), ...parts,
-    el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(`${x.title.toLocaleUpperCase(lang)}\n\n${x.intro}\n\n\n${asText(all, lang)}`, "gridlings-terms.txt", "text/plain") }, t("shop.save")))))
+    el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(`${x.title}\n\n${x.intro}\n\n\n${asText(all)}`, "gridlings-terms.txt", "text/plain") }, t("shop.save")))))
   const wanted = all.find((x) => x.id && location.hash === `#${x.id}`)?.id
   if (!wanted) return
   const there = () => document.getElementById(wanted)!.scrollIntoView()

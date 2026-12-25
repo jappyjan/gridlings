@@ -39,7 +39,7 @@ test("a contract from before there were PDFs has everything that was agreed, and
 test("both come with the first mail, the terms stay in its text, and later terms and prices change nothing", async () => {
   const s = await shop(), me = s.login(), id = await s.buy(me, "lifetime"), [m] = await s.mails()
   assert.deepEqual(m!.files.map((f) => [f.name, f.type]), [[`gridlings-receipt-${id}-F1-1.pdf`, "application/pdf"], [`gridlings-contract-${id}.pdf`, "application/pdf"]])
-  assert.match(m!.text, /RIGHT OF WITHDRAWAL[\s\S]*FORM FOR WITHDRAWAL/); assert.match(pdfText(m!.files[0]!.data)[0]!, /Total paid\n€25\.00/)
+  assert.match(m!.text, /Right of withdrawal[\s\S]*Form for withdrawal/); assert.match(pdfText(m!.files[0]!.data)[0]!, /Total paid\n€25\.00/)
   const agreed = pdfText(m!.files[1]!.data).join("\n"); assert.match(agreed, /Lifetime, €25 once/); assert.doesNotMatch(agreed, /\{\{|Attached/)
   await s.restart({ PRICE_LIFETIME: "99", OPERATOR_NAME: "Somebody Else" })
   assert.equal((await read(letters.agreement(id, s.contract(id).confirmation))).join("\n"), agreed)
@@ -50,7 +50,7 @@ test("a PDF that cannot be made holds back no mail, and the mail does not claim 
   const s = await shop(), me = s.login()
   for (const [broken, says, files] of [[["contract"], /Attached as PDF: your receipt for €25\.00\.\n\nYou can download your contract on your account page: http:\/\/localhost\/account/, 1], [["receipt", "contract"], /\n\nYou can download your receipt for €25\.00 and your contract on your account page/, 0]] as const) {
     s.papers.make = async (p) => { if ((broken as readonly string[]).includes(p.kind)) throw new Error(`no ${MAIL}`); return asPdf(p) }
-    await s.buy(s.login(files + 2), "lifetime"); const [m] = await s.mails(); assert.match(m!.text, says); assert.equal(m!.files.length, files); assert.match(m!.text, /FORM FOR WITHDRAWAL/); assert.doesNotMatch(m!.text, /\{\{/); if (!files) assert.doesNotMatch(m!.text, /Attached/)
+    await s.buy(s.login(files + 2), "lifetime"); const [m] = await s.mails(); assert.match(m!.text, says); assert.equal(m!.files.length, files); assert.match(m!.text, /Form for withdrawal/); assert.doesNotMatch(m!.text, /\{\{/); if (!files) assert.doesNotMatch(m!.text, /Attached/)
   }
   assert.match(said.join(), /A PDF could not be made for a mail/); assert.doesNotMatch(said.join(), /example\.org/); assert.equal(me.plan, "free"); assert.equal((await s.mails(OWNER)).length, 0)
 })
@@ -103,7 +103,7 @@ test("every word that was agreed is in the contract, for each plan", async () =>
     const { body } = letters.confirmed(f, { lang, id: "GL-ABCDE-FGHJK", provider: "sumup", plan, price: 2500, credit: plan === "lifetime" ? 834 : 0 }, { receipt: "R", at: now, amount: 1666, tx: "t", from: now, until: now + 30 * DAY }, MAIL)
     // Without the two lines at the end of each page
     const all = flat(pdfText(await asPdf(letters.agreement("GL-ABCDE-FGHJK", body, lang))).map((p) => p.split("\n").slice(0, -2).join(" ")).join(" "))
-    const facts = body.split("----------")[0]!.split("\n\n").slice(3).filter((t) => !t.startsWith("{{")).map((t) => t), legal = asText(terms({ operator: f.operator, terms: siteTerms() }, TERMS_TEXTS[lang], lang), lang).split("\n")
+    const facts = body.split("----------")[0]!.split("\n\n").slice(3).filter((t) => !t.startsWith("{{")).map((t) => t), legal = asText(terms({ operator: f.operator, terms: siteTerms() }, TERMS_TEXTS[lang], lang)).split("\n")
     assert.ok(facts.length >= 4 && legal.length > 40)
     for (const line of [...facts, ...legal]) assert.ok(all.includes(flat(line)), `${lang} ${plan}: ${line}`)
     assert.doesNotMatch(all, /\?\?|\ufffd/)
@@ -112,7 +112,7 @@ test("every word that was agreed is in the contract, for each plan", async () =>
 
 test("papers that cannot even be looked up hold back no mail", async () => {
   const s = await shop(); s.billing.contracts.papers = () => { throw new Error(MAIL) }
-  await s.buy(s.login(), "lifetime"); const [m] = await s.mails(); assert.match(m!.text, /FORM FOR WITHDRAWAL/); assert.match(m!.text, /You can download your documents on your account page/); assert.doesNotMatch(m!.text, /\{\{|Attached/); assert.doesNotMatch(said.join(), /@example/)
+  await s.buy(s.login(), "lifetime"); const [m] = await s.mails(); assert.match(m!.text, /Form for withdrawal/); assert.match(m!.text, /You can download your documents on your account page/); assert.doesNotMatch(m!.text, /\{\{|Attached/); assert.doesNotMatch(said.join(), /@example/)
 })
 
 test("PDFs and what the mail says about them are in the language of the contract, also when nothing can be made", async () => {
@@ -133,5 +133,10 @@ test("PDFs and what the mail says about them are in the language of the contract
 test("a German contract keeps its capitals, and a title that was changed since stays readable", () => {
   const { body } = letters.confirmed(seller, { ...deal, lang: "de" }, paid, MAIL), c = letters.agreement(deal.id, body, "de")
   assert.ok(c.sections.some((s) => /^[A-ZÄÖÜ][a-zäöüß]+ .*[A-ZÄÖÜ][a-zäöüß]/.test(s.title))); assert.ok(c.sections.every((s) => s.title !== s.title.toUpperCase()))
-  assert.ok(letters.agreement(deal.id, body.replace("WIDERRUFSRECHT", "RÜCKGABERECHT"), "de").sections.some((s) => s.title === "RÜCKGABERECHT"))
+  assert.ok(letters.agreement(deal.id, body.replace("\nWiderrufsrecht\n", "\nRückgabe von AGB\n"), "de").sections.some((s) => s.title === "Rückgabe von AGB"))
+})
+
+test("a mail that waits names its language unless it is English, and only a paragraph of its own is taken for that", () => {
+  for (const lang of [null, ...LANGS]) assert.ok(letters.confirmed(seller, { ...deal, lang }, paid, MAIL).body.includes(lang && lang !== "en" ? `\n\n{{files:${lang}}}\n\n` : "\n\n{{files}}\n\n"), String(lang))
+  const made = [{ what: "X" }]; assert.equal(letters.withFiles("a {{files}}\n\nb\n\n{{files}}\n\nc", "", made, []), "a {{files}}\n\nb\n\nAttached as PDF: X.\n\nc")
 })

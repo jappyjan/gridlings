@@ -71,7 +71,7 @@ test("plurals have both forms, and numbers are written as in the language", () =
 
 test("the terms name every button as it is called, and are whole in every language", () => {
   for (const lang of LANGS) {
-    const all = asText(terms({ operator: { name: "Anna Example", address: "Street 1, Town", contact: "anna@example.org" }, terms: { minis: 20, freeDays: 90, lockedDays: 30 } }, TERMS_TEXTS[lang], lang), lang)
+    const all = asText(terms({ operator: { name: "Anna Example", address: "Street 1, Town", contact: "anna@example.org" }, terms: { minis: 20, freeDays: 90, lockedDays: 30 } }, TERMS_TEXTS[lang], lang))
     for (const name of [SHOP[lang]["order.button"], APP[lang]["link.cancel"], APP[lang]["link.withdraw"]]) assert.ok(all.toLowerCase().includes((name as string).toLowerCase()), `${lang}: ${name}`)
     assert.doesNotMatch(all, /\{\w+\}|undefined/, lang)
     for (const fact of ["Anna Example", "Street 1, Town", "anna@example.org"]) assert.ok(all.includes(fact), `${lang}: ${fact}`)

@@ -46,8 +46,8 @@ const stop = (f: From, d: Deal) => say(d, "stop", { url: `${f.url}/cancel` })
 /** Names of things and what they are, in two columns */
 const columns = (names: string[]) => { const wide = Math.max(...names.map((n) => n.length)); return (name: string, value: string) => `${name.padEnd(wide)} ${value}` }
 
-/** The terms as they are now, for a contract whose own copy is not there */
-export const contractTerms = (operator: Operator | undefined, d: Of) => asText(terms({ operator, terms: siteTerms() }, TERMS_TEXTS[langOf(d)], langOf(d)), langOf(d))
+/** The terms as they are now. The mail that confirms an order keeps them for its contract. */
+const termsNow = (operator: Operator | undefined, d: Deal) => asText(terms({ operator, terms: siteTerms() }, TERMS_TEXTS[langOf(d)], langOf(d)))
 
 export type Paid = { receipt: string; at: number; amount: number; tx: string | null; from: number | null; until: number | null }
 export function receipt(f: From, d: Deal, p: Paid, back: { amount: number; at: number }[] = [], onItsWay = 0): Receipt {
@@ -66,26 +66,27 @@ export function receipt(f: From, d: Deal, p: Paid, back: { amount: number; at: n
     notes: [sayIn(lang, ["plan.noVat"])],
   }
 }
-/** Stands in a mail until it goes out. Only then is it known which PDFs could be made. It names the language of the mail; one from before there was a choice does not. */
-const FILES = /\{\{files(?::(\w\w))?\}\}/, LINE = "----------"
+/** Stands in a mail until it goes out, as a paragraph of its own. Only then is it known which PDFs could be made. It names the language of the mail
+ * unless that is English: the version before there was a choice knows only `{{files}}`, and may have to send what waits. */
+const FILES = /\{\{files(?::(\w\w))?\}\}/, ONLY = new RegExp(`^${FILES.source}$`), LINE = "----------"
 type Named = Pick<Paper, "what">
 /** `made` are attached, `missing` can only be downloaded. `lost`: it is not even known what there is. */
-export const withFiles = (body: string, site: string, made: Named[], missing: Named[], lost = false) => body.replace(new RegExp(`${FILES.source}\n\n`), (_, of?: string) => {
+export const withFiles = (body: string, site: string, made: Named[], missing: Named[], lost = false) => body.replace(new RegExp(`(?<=\n\n)${FILES.source}\n\n`), (_, of?: string) => {
   const lang = langOf(of as Lang), all = (papers: Named[]) => new Intl.ListFormat(local(lang)).format(papers.map((p) => p.what)), away = lost ? [...missing, { what: say(lang, "papers.some") }] : missing
   return `${made.length ? `${say(lang, "papers.attached", { papers: all(made) })}\n\n` : ""}${away.length ? `${say(lang, "papers.missing", { papers: all(away), url: `${site}/account` })}\n\n` : ""}`
 })
 
-/** The mail has the titles of the terms in capitals. Not every language can be written small again without knowing the words. */
-const asWritten = (title: string, lang: Lang) => [...TERMS_TEXTS[lang].sections, ...TERMS_TEXTS[lang].withdrawal].find((s) => s.title.toLocaleUpperCase(lang) === title)?.title
-  ?? (lang === "en" ? `${title[0] ?? ""}${title.slice(1).toLowerCase()}`.replace("gridlings", "Gridlings") : title)
+/** Before there was a choice of language, the mails had the titles of the terms in capitals. */
+const asWritten = (title: string) => title !== title.toUpperCase() ? title
+  : [...TERMS_TEXTS.en.sections, ...TERMS_TEXTS.en.withdrawal].find((s) => s.title.toUpperCase() === title)?.title ?? `${title[0] ?? ""}${title.slice(1).toLowerCase()}`.replace("gridlings", "Gridlings")
 
 /** What was agreed is kept as the text of the mail that confirmed it, so later terms and prices change nothing. This takes that text apart again, also from
  * the time when the receipt was part of it. It goes by where things stand and not by their words, which differ between languages and may change. */
 export function agreement(id: string, confirmation: string, lang: Lang = "en"): Agreement {
-  const parts = confirmation.trim().split(`\n\n${LINE}\n\n`), order = parts[0]!.split("\n\n").filter((t) => !FILES.test(t)), facts = order.findIndex((t) => t.split("\n")[0]!.endsWith(` ${id}`) && t.includes("\n"))
+  const parts = confirmation.trim().split(`\n\n${LINE}\n\n`), order = parts[0]!.split("\n\n").filter((t) => !ONLY.test(t)), facts = order.findIndex((t) => t.split("\n")[0]!.endsWith(` ${id}`) && t.includes("\n"))
   // Before the terms is a heading for all of them.
   const legal = parts.length > 1 ? parts.at(-1)! : "", text = legal.slice(legal.indexOf("\n\n") + 2)
-  const sections = text.split("\n\n\n").filter(Boolean).map((s) => { const [title = "", ...body] = s.split("\n\n"); return { title: asWritten(title, lang), body } })
+  const sections = text.split("\n\n\n").filter(Boolean).map((s) => { const [title = "", ...body] = s.split("\n\n"); return { title: asWritten(title), body } })
   // Who sells comes first. At the end the same lines only sign the mail.
   const seller = sections[0]?.body.join("\n\n") ?? "", last = sections.at(-1)
   if (last && last !== sections[0] && seller && last.body.join("\n\n").endsWith(`\n\n${seller}`)) last.body = last.body.join("\n\n").slice(0, -seller.length - 2).split("\n\n")
@@ -97,7 +98,7 @@ export function agreement(id: string, confirmation: string, lang: Lang = "en"): 
   }
 }
 
-const files = (d: Deal) => `{{files:${langOf(d)}}}`
+const files = (d: Deal) => (langOf(d) === "en" ? "{{files}}" : `{{files:${langOf(d)}}}`)
 /** agreement() reads this again for the contract as PDF: the blank lines, the facts, which begin with the contract number, and after the last line a heading
  * and the terms. Whoever changes that changes both. What is kept from before must stay readable. */
 export function confirmed(f: From, d: Deal, p: Paid, email: string, lifetime = false): Letter {
@@ -110,7 +111,7 @@ export function confirmed(f: From, d: Deal, p: Paid, email: string, lifetime = f
     d.credit > 0 && say(d, "order.credit", { credit: euro(d.credit, lang, true), price: euro(p.amount, lang, true) }),
     d.plan === "commercial" && say(d, "order.commercial"), lifetime && say(d, "order.waits"),
     renews, sayIn(lang, ["plan.noVat"]), manage(f, d), d.plan !== "lifetime" && stop(f, d), say(d, "order.withdraw", { days: days(WITHDRAW_DAYS), url: `${f.url}/withdraw` }),
-    files(d), LINE, say(d, "order.terms"), contractTerms(f.operator, d))
+    files(d), LINE, say(d, "order.terms"), termsNow(f.operator, d))
 }
 export function renewed(f: From, d: Deal, p: Paid, ends: boolean) {
   const until = date(p.until!, langOf(d))

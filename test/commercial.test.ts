@@ -43,7 +43,7 @@ test("it costs twice as much as a year unless the owner says otherwise, and is s
 test("it runs for a year, is announced before it renews, and can be ended early from the second year on", async () => {
   const s = await shop(), me = s.login(); at("2027-03-01T10:00:00Z")
   const id = await s.buy(me, "commercial"), [m] = await s.mails(); assert.equal(new Date(s.contract(id).paid_until).toISOString().slice(0, 10), "2028-03-01")
-  assert.match(m!.text, /Yearly subscription for commercial use, €20 a year[\s\S]*you may sell what you make[\s\S]*renews for €20 a year[\s\S]*COMMERCIAL USE[\s\S]*also for businesses/); assert.doesNotMatch(m!.text, /lifetime plan waits/)
+  assert.match(m!.text, /Yearly subscription for commercial use, €20 a year[\s\S]*you may sell what you make[\s\S]*renews for €20 a year[\s\S]*Commercial use[\s\S]*also for businesses/); assert.doesNotMatch(m!.text, /lifetime plan waits/)
   assert.match(receipt(m!), /yearly subscription for commercial use[\s\S]*€20\.00/)
   for (const plan of ["month", "year", "lifetime", "commercial"] as const) await assert.rejects(s.order(me, plan), refused(409, plan === "commercial" ? /this plan already/ : /includes what the other plans give/))
   const { lifetime, commercial, contract } = s.billing.info(me); assert.deepEqual([lifetime, commercial, contract!.endNow], [undefined, undefined, undefined])

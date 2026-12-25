@@ -289,7 +289,10 @@ An earlier version does not open a database that a newer one changed: it runs, b
 **One version back:** this version adds one column to the table of contracts, for their language. The version before, with the plan for commercial use, does not
 mind the column. So stop the server, set the number back, and start the earlier version. Nothing is lost:
 
-    node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.env.DATA_DIR + "/gridlings.db").exec("PRAGMA user_version = 4")'
+    node -e 'const { DatabaseSync } = require("node:sqlite"), db = new DatabaseSync(process.env.DATA_DIR + "/gridlings.db"); for (const l of ["de", "fr", "es"]) db.prepare("UPDATE mails SET body = replace(body, ?, ?)").run(`{{files:${l}}}`, "{{files}}"); db.exec("PRAGMA user_version = 4")'
+
+The first part is for mails that still wait. The earlier version writes in English only, also about contracts in another language, and their PDFs then have English headings
+around the text that was agreed. That is over with the return to this version. It also has no service worker: see [there](#service-worker) first.
 
 Do this only with this version's database, and only for that version. Starting this version again later brings the database up to date again.
 
