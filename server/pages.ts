@@ -87,6 +87,10 @@ export class Pages {
     return true
   }
 
+  /** Something for search engines and browsers, compressed and with a mark like the pages */
+  text(req: IncomingMessage, res: ServerResponse, key: string, type: string, write: () => string): Promise<boolean> {
+    return this.#send(req, res, key, write, 200, { "content-type": `${type}; charset=utf-8` })
+  }
   /** One of the sixteen that everybody can find */
   public(req: IncomingMessage, res: ServerResponse, place: Place, about: About): Promise<boolean> {
     return this.#send(req, res, `${about.origin} ${addressOf(place)} ${about.accounts}`, (b) => (place.guide ? guidePage(b, place.lang, place.guide, about) : startPage(b, place.lang, about)))

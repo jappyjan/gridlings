@@ -2,6 +2,8 @@
 // stand-in for GitHub. Run `pnpm build` first. SHOTS=<folder> also saves screenshots.
 import assert from "node:assert/strict"
 import { cp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
+import { createServer, request } from "node:http"
+import type { AddressInfo } from "node:net"
 import { join, resolve } from "node:path"
 import { chromium, type BrowserContext, type Page } from "playwright"
 import { fromFile } from "../shared/doc.ts"
@@ -122,6 +124,23 @@ try {
   await annas.setOffline(false)
   await until("what was drawn meanwhile arrives", async () => (await s.file(id)).rev > before)
   step("a page that was open goes on drawing, and sends it later")
+
+  // A server that takes longer than anybody waits: the page from the device comes first, then the real one, and that is it.
+  let wait = 0
+  const slow = createServer((req, res) => void setTimeout(() => {
+    const r = request(s.url + req.url, { method: req.method, headers: { ...req.headers, host: `localhost:${port}` } }, (a) => { res.writeHead(a.statusCode!, a.headers); a.pipe(res) })
+    r.on("error", () => res.destroy()); req.pipe(r)
+  }, /text\/html/.test(req.headers.accept ?? "") ? wait : 0))
+  await new Promise<void>((done) => slow.listen(0, "127.0.0.1", done))
+  const far = `http://localhost:${(slow.address() as AddressInfo).port}`, patient = await page(await context("de-DE")), loads: string[] = []
+  await patient.goto(far + "/de"); await ready(patient, "/index.html"); await patient.waitForFunction(() => navigator.serviceWorker.controller)
+  wait = 3600
+  patient.on("domcontentloaded", () => loads.push(patient.url()))
+  await patient.goto(far + "/privacy"); await patient.getByRole("heading", { name: "Du bist offline" }).waitFor()
+  await patient.getByRole("heading", { name: "Datenschutz" }).first().waitFor({ timeout: 15_000 }); await patient.waitForTimeout(6000)
+  assert.equal(loads.length, 2); assert.equal(await patient.getByRole("heading", { name: "Du bist offline" }).count(), 0)
+  await patient.context().close(); slow.closeAllConnections(); slow.close()
+  step("a slow server does not make a page open again and again")
 
   // ---- when a copy goes ----
   const ask = (path: RegExp, how: () => { status: number; body: string }) => p.route(path, (r) => r.fulfill({ contentType: "application/json", ...how() }))

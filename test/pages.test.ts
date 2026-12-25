@@ -174,7 +174,7 @@ test("whoever opens a dead link or is refused reads why in their language", asyn
 
 test("texts are compressed as the visitor can read them, and not sent again", async () => {
   const { text: html } = await raw("/"), script = /<script type="module"[^>]* src="([^"]+)"/.exec(html)![1]!, css = /<link rel="stylesheet"[^>]* href="([^"]+)"/.exec(html)![1]!
-  for (const path of ["/", "/de/guides/draw-with-ai-agents", "/privacy", script, css, "/icon.svg", "/sw.js", "/pictures/pictures.json"]) {
+  for (const path of ["/", "/de/guides/draw-with-ai-agents", "/privacy", script, css, "/icon.svg", "/sw.js", "/pictures/pictures.json", "/manifest.webmanifest", "/de/manifest.webmanifest", "/robots.txt", "/sitemap.xml"]) {
     const whole = await raw(path), br = await raw(path, { "accept-encoding": "gzip, deflate, br" }), gz = await raw(path, { "accept-encoding": "gzip" }), no = await raw(path, { "accept-encoding": "br;q=0, identity" })
     assert.deepEqual([whole, br, gz, no].map((r) => r.headers["content-encoding"]), [undefined, "br", "gzip", undefined], path)
     for (const r of [whole, br, gz]) { assert.match(r.headers.vary!, /accept-encoding/i, path); assert.equal(Number(r.headers["content-length"]), r.body.length) }

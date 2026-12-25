@@ -81,6 +81,7 @@ test("the server takes the language from the choice, then the public page, then 
 test("every line the program writes into the history is recognised again", () => {
   for (const [key, text] of Object.entries(en).filter(([k]) => k.startsWith("did.") && k !== "did.restored") as [Key, string][]) {
     const vars = Object.fromEntries([...text.matchAll(/\{(\w+)\}/g)].map((m) => [m[1], /^[nwh]$/.test(m[1]!) ? 12 : "Old Gold"])), said = [key, ...(Object.keys(vars).length ? [vars] : [])] as unknown as Said
+    assert.equal(recognise(english(said))?.[0], key)
     assert.equal(english(recognise(english(said)) ?? ""), english(said), key)
   }
   assert.equal(recognise("Gave the dragon a hat"), undefined)

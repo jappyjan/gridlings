@@ -34,11 +34,12 @@ export const refusal = (e: BadEdit) => { const { reason, say } = told(e.why); re
 // ---- lines of the history ----
 
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-/** Every label the program makes, longest text first, so that "Drew a line" is not taken for a drawing called "a line". */
+/** Every label the program makes, those with a name in them last and longer texts first, so that neither "Drew a line" nor
+ * "Drew 8 × 8 pixels" is taken for a drawing with such a name. */
 const LABELS = Object.entries(en).filter(([key]) => key.startsWith("did.") && key !== "did.restored").map(([key, text]) => {
   const parts = (text as string).split(/\{(\w+)\}/), names = parts.filter((_, i) => i % 2)
-  return { key: key as Key, names, fixed: parts.filter((_, i) => i % 2 === 0).join("").length, like: new RegExp(`^${parts.map((p, i) => (i % 2 ? (/^[nwh]$/.test(p) ? "(\\d+)" : "(.+)") : escaped(p))).join("")}$`, "s") }
-}).sort((a, b) => a.names.length - b.names.length || b.fixed - a.fixed)
+  return { key: key as Key, names, free: names.filter((n) => !/^[nwh]$/.test(n)).length, fixed: parts.filter((_, i) => i % 2 === 0).join("").length, like: new RegExp(`^${parts.map((p, i) => (i % 2 ? (/^[nwh]$/.test(p) ? "(\\d+)" : "(.+)") : escaped(p))).join("")}$`, "s") }
+}).sort((a, b) => a.free - b.free || b.fixed - a.fixed)
 /** The code for an English label, from before there were codes, from an agent or from a page that was opened before an update. */
 export function recognise(label: string): Said | undefined {
   for (const { key, names, like } of LABELS) {

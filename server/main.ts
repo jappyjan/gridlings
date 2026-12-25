@@ -8,7 +8,7 @@ import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
-import { COMMON, sendFile } from "./files.ts"
+import { sendFile } from "./files.ts"
 import { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { isId, isView } from "./links.ts"
@@ -47,7 +47,6 @@ const send = (res: ServerResponse, code: number, v: unknown) => {
   res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(v))
 }
 
-const sendText = (res: ServerResponse, type: string, text: string) => void res.writeHead(200, { ...COMMON, "content-type": `${type}; charset=utf-8`, "cache-control": "no-cache" }).end(text)
 /** For people who opened an address: a page in their language. Anything else gets the reason in English. */
 async function sayOnPage(req: IncomingMessage, res: ServerResponse, status: number, title: (lang: Lang) => string, why: (lang: Lang) => string) {
   if (!/text\/html/.test(req.headers.accept ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" }).end(why("en"))
@@ -122,11 +121,13 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (place ? await pages.public(req, res, place, about()) : await pages.frame(req, res, langOf(req), addresses.origin(req))) return
     return void res.writeHead(404, { "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
   }
-  if (path === "/robots.txt") return sendText(res, "text/plain", robots(addresses.origin(req)))
-  if (path === "/sitemap.xml") return sendText(res, "application/xml", sitemap(addresses.origin(req)))
+  // What is written here instead of by the build. Without a build there are no pages either.
+  const text = (type: string, write: () => string) => pages.text(req, res, `${addresses.origin(req)} ${path}`, type, write)
+  if (path === "/robots.txt" && (await text("text/plain", () => robots(addresses.origin(req))))) return
+  if (path === "/sitemap.xml" && (await text("application/xml", () => sitemap(addresses.origin(req))))) return
   const app = /^(?:\/(de|fr|es))?\/manifest\.webmanifest$/.exec(path)
-  if (app) return sendText(res, "application/manifest+json", appManifest((app[1] ?? "en") as Lang))
-  if (path === "/sw.js" && process.env.SERVICE_WORKER === "off") return sendText(res, "text/javascript", NO_WORKER)
+  if (app && (await text("application/manifest+json", () => appManifest((app[1] ?? "en") as Lang)))) return
+  if (path === "/sw.js" && process.env.SERVICE_WORKER === "off" && (await text("text/javascript", () => NO_WORKER))) return
   // The address of a picture names its content, see pictureAt() in pages.ts.
   if (await sendFile(req, res, path, path.startsWith("/pictures/") && url.searchParams.has("v"))) return
   await sayOnPage(req, res, 404, (l) => sayIn(l, ["no.pageTitle"]), (l) => sayIn(l, path.includes(".") ? ["no.page"] : ["no.pageWhy"]))

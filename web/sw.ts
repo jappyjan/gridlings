@@ -49,12 +49,22 @@ async function keep(lang: string) {
   }
 }
 
+/** Pages that had to open as the empty one because the server was slow. That one tries again by itself, and must then get
+ * the answer however long it takes: otherwise a server that is always slow would have it start over for ever. */
+const late = new Set<string>()
+
 async function page(request: Request, path: string): Promise<Response> {
   const answer = fetch(request)
+  if (late.delete(path)) return answer.catch(() => fallback(path, answer))
   // Whatever arrives counts, also a redirect or a refusal.
   const first = await Promise.race([answer.catch(() => null), new Promise<null>((done) => setTimeout(done, PATIENCE, null))])
-  const old = first ? undefined : (await stored(path)) ?? (await stored(FRAME))
+  return first ? answer : fallback(path, answer)
+}
+async function fallback(path: string, answer: Promise<Response>): Promise<Response> {
+  const own = await stored(path), old = own ?? (await stored(FRAME))
   if (!old) return answer
+  // A mini goes on by itself without opening again, and its address is not for this list.
+  if (!own && !/^\/[mv]\//.test(path)) late.add(path)
   // The page can say at once that there is no connection.
   return new Response((await old.text()).replace(`<main id="app"`, "$& data-offline"), { headers: old.headers })
 }
