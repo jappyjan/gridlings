@@ -114,7 +114,7 @@ async function tour(lang: string) {
   await p.locator("#download").click()
   await p.locator("#more-files").waitFor()
   await p.waitForTimeout(200)
-  await webp(`guides/download-${lang}.webp`, await png(p, { x: 640, y: 0, width: 640, height: 400 }), 640, 400)
+  await webp(`guides/download-${lang}.webp`, await png(p, { x: 640, y: 0, width: 640, height: 480 }), 640, 480)
   await p.keyboard.press("Escape")
 
   // A person draws, an agent joins in.
