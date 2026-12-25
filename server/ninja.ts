@@ -90,7 +90,7 @@ export class InvoiceNinja {
 /** What waits, one after the other. `n`: which refund of its payment it is */
 type Waiting = { id: number; contract: string; plan: Plan; price: number; credit: number; country: string; provider: Provider; kind: string; state: string; reference: string; tx: string | null
   at: number; amount: number; covers_from: number | null; covers_until: number | null; n: number; tries: number }
-const FAILING = "copies_failing_since", TOLD = "copies_told", TELL_MS = 3 * DAY
+const FAILING = "copies_failing_since", TOLD = "copies_told", TELL_MS = 3 * DAY, AGAIN_MS = 30 * DAY
 const later = (tries: number) => Date.now() + Math.min(6 * HOUR, 5 * MINUTE * 2 ** tries)
 
 export class Copies {
@@ -135,18 +135,22 @@ export class Copies {
           if (e instanceof Refused) q(`UPDATE ${of} SET copy_at = ? WHERE id = ?`).run(at, w.id)
           // Nothing works at the moment, so the others wait as well.
           else for (const all of ["payments", "refunds"]) q(`UPDATE ${all} SET copy_at = max(copy_at, ?) WHERE copied_at IS NULL`).run(at)
-          this.#failing(q, e.message)
+          this.#failing(q, e.message, e instanceof Refused ? this.#entry(w).number : undefined)
         })
         if (e instanceof Unsure) return
       }
     }
     accounts.books((q) => { if (!["payments", "refunds"].some((t) => q(`SELECT 1 FROM ${t} WHERE copied_at IS NULL AND copy_tries > 0`).get())) q("DELETE FROM meta WHERE key IN (?, ?)").run(FAILING, TOLD) })
   }
-  /** One mail for all of it, until everything is copied again */
-  #failing(q: Q, why: string) {
-    q("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(FAILING, Date.now())
-    const since = q("SELECT value FROM meta WHERE key = ?").get(FAILING)!.value as number
-    if (Date.now() - since < TELL_MS || !q("INSERT OR IGNORE INTO meta (key, value) VALUES (?, 1)").run(TOLD).changes) return
-    this.#contracts.tellOwner(q, "payments are not copied to Invoice Ninja", `Since ${date(since)} some payments or refunds could not be copied to Invoice Ninja. Buyers do not notice, nothing is lost, and it is tried again. You get no other mail about it until it works again.`, `The last answer: ${why}.`, "Please check INVOICE_NINJA_URL and INVOICE_NINJA_TOKEN, and look at the log of the server.")
+  /** One mail for all of it, and another each month while it lasts: one entry that waits for the owner must not hide that later nothing works at all.
+   * `number`: the entry it is about, if it is not about all of them */
+  #failing(q: Q, why: string, number?: string) {
+    const now = Date.now()
+    q("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(FAILING, now)
+    const at = (key: string) => q("SELECT value FROM meta WHERE key = ?").get(key)?.value as number | undefined, since = at(FAILING)!, told = at(TOLD)
+    if (now - since < TELL_MS || (told && now - told < AGAIN_MS)) return
+    q("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(TOLD, now)
+    this.#contracts.tellOwner(q, "payments are not copied to Invoice Ninja", `Since ${date(since)} some payments or refunds could not be copied to Invoice Ninja. Buyers do not notice, nothing is lost, and it is tried again. While it lasts, you get a mail about it once a month.`, `The last answer${number ? `, about ${number}` : ""}: ${why}.`,
+      number ? `Please look at ${number} in Invoice Ninja, and at the log of the server.` : "Please check INVOICE_NINJA_URL and INVOICE_NINJA_TOKEN, and look at the log of the server.")
   }
 }

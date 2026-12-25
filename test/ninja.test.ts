@@ -156,3 +156,16 @@ test("the sales of the version before are all still there after the update, with
   const [waiting, ...more] = await s.mails(); assert.equal(more.length, 0); assert.equal(waiting!.text.trim(), old.trim()); assert.deepEqual(waiting!.files, [])
   assert.equal(s.login().plan, "unlimited"); assert.deepEqual(books(n).map((b) => [b[0], b[2]]), [[`${id}-F1-1`, 25], [`${gone}-F1-1`, 25], [`${gone}-F1-1-R1`, -25]]); tidy(n)
 })
+
+test("one entry that waits for the owner is named, and does not hide for ever that later nothing works", async () => {
+  const { s, n } = await shop(); n.down = true
+  const id = await s.buy(s.login(1), "lifetime"); n.refuse = `${id}-F1-1`; n.down = false
+  for (let i = 0; i < 16; i++) await s.pass(6 * HOUR)
+  const [first, ...more] = await s.mails(OWNER); assert.equal(more.length, 0); assert.match(first!.text, new RegExp(`about ${id}-F1-1: Invoice Ninja answered 422 \\(number\\)`)); assert.doesNotMatch(first!.text, /INVOICE_NINJA_URL/)
+  n.down = true; await s.buy(s.login(2), "lifetime")
+  for (let i = 0; i < 80; i++) await s.pass(6 * HOUR)
+  assert.equal((await s.mails(OWNER)).length, 0)
+  for (let i = 0; i < 80; i++) await s.pass(6 * HOUR)
+  const again = await s.mails(OWNER); assert.equal(again.length, 1); assert.match(again[0]!.text, /answered 503[\s\S]*INVOICE_NINJA_URL/)
+  n.down = false; n.refuse = ""; await settled(s); assert.equal(n.payments.length, 2); tidy(n)
+})
