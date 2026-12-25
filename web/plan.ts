@@ -16,7 +16,7 @@ const history = (c: Contract) => c.payments.length > 0 && el("table", { classNam
   el("thead", {}, el("tr", {}, ...["Date", "For", "Amount", "Receipt"].map((t) => el("th", { scope: "col" }, t)))),
   el("tbody", {}, ...c.payments.map((p) => el("tr", {}, el("td", {}, onDate(p.at)), el("td", {}, p.twice ? "Paid twice" : `${planName(c.plan)}${p.from && p.until ? `, ${onDate(p.from)} to ${onDate(p.until)}` : ""}`),
     el("td", { className: "amount" }, euro(p.amount), p.refunded > (p.onItsWay ?? 0) && el("div", {}, `${euro(p.refunded - (p.onItsWay ?? 0))} refunded`), !!p.onItsWay && el("div", {}, `${euro(p.onItsWay)} on its way back`)),
-    el("td", {}, file(`/api/plan/receipt/${p.id}`, "Download", `Download the receipt of ${onDate(p.at)}, ${euro(p.amount)}`))))))
+    el("td", {}, file(`/api/plan/receipt/${p.id}`, "Download PDF", `Download the receipt as PDF, of ${onDate(p.at)}, ${euro(p.amount)}`))))))
 
 /** `act` runs what a button does and shows what goes wrong, `again` shows the page anew and says something. */
 export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {

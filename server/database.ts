@@ -96,6 +96,8 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
     -- Mail that is not sent yet
     CREATE TABLE mails (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL) STRICT;
   `),
+  // The payment whose receipt is attached to a mail
+  (db) => db.exec("ALTER TABLE mails ADD COLUMN receipt INTEGER"),
 ]
 
 const versionOf = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()!.user_version as number

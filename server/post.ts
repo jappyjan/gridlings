@@ -2,17 +2,20 @@
 import { createTransport, type Transporter } from "nodemailer"
 import type { Accounts } from "./accounts.ts"
 import { complain } from "./limits.ts"
+import { asPdf, type Receipt } from "./receipt.ts"
 
 const MINUTE = 60_000, DAY = 86_400_000
 
-type Mail = { id: number; recipient: string; subject: string; body: string; created_at: number; tries: number }
+type Mail = { id: number; recipient: string; subject: string; body: string; created_at: number; tries: number; receipt: number | null }
 
 export class Post {
   #accounts: Accounts
   #from: string
   #host: string
   #way: Transporter
-  constructor(accounts: Accounts, url: string, from: string, site: string) {
+  #receipt: (payment: number) => Receipt | null
+  constructor(accounts: Accounts, url: string, from: string, site: string, receipt: (payment: number) => Receipt | null) {
+    this.#receipt = receipt
     this.#accounts = accounts
     this.#from = from
     this.#host = new URL(site).hostname
@@ -29,7 +32,7 @@ export class Post {
       if (!m) return
       try {
         // The same ID for every try: should a mail go out twice, mailboxes can tell.
-        await this.#way.sendMail({ from: this.#from, to: m.recipient, subject: m.subject, text: m.body, messageId: `<${m.id}.${m.created_at}@${this.#host}>` })
+        await this.#way.sendMail({ from: this.#from, to: m.recipient, subject: m.subject, text: m.body, messageId: `<${m.id}.${m.created_at}@${this.#host}>`, attachments: await this.#attached(m) })
       } catch (e) {
         // Never the message itself: mail servers like to repeat the address.
         const { code, responseCode } = e as { code?: string; responseCode?: number }
@@ -41,6 +44,13 @@ export class Post {
       }
       accounts.books((q) => q("DELETE FROM mails WHERE id = ?").run(m.id))
     }
+  }
+  /** A receipt that cannot be made must not keep back the mail: it can still be downloaded. */
+  async #attached(m: Mail) {
+    try {
+      const r = m.receipt === null ? null : this.#receipt(m.receipt)
+      return r ? [{ filename: r.name, content: await asPdf(r), contentType: "application/pdf" }] : []
+    } catch (e) { complain("receipt", `A receipt could not be attached to a mail (${(e as Error).name}).`); return [] }
   }
   close() { this.#way.close() }
 }

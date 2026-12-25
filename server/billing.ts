@@ -59,7 +59,7 @@ export class Billing {
     this.#from = { url: accounts.config?.url ?? "", operator: accounts.operator }
     this.contracts = new Contracts(this.#from, shop.owner)
     this.#till = shop.sumup && new SumUp(shop.sumup)
-    if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url)
+    if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url, (id) => accounts.books((q) => { const p = this.contracts.payment(q, id); return p ? this.contracts.receipt(q, p) : null }))
     if (shop.missing.length) console.error(`Paid plans are not on sale. Missing or wrong: ${shop.missing.join(", ")}.`)
   }
 

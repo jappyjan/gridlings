@@ -6,6 +6,7 @@ import { addMonths, KEEP_YEARS, REMIND_DAYS, RETRY_DAYS, startsOver, unused, WIT
 import * as letters from "./letters.ts"
 import type { From, Letter } from "./letters.ts"
 import { complain, Refusal } from "./limits.ts"
+import type { Receipt } from "./receipt.ts"
 import type { Look, Provider } from "./till.ts"
 
 export type Q = (sql: string) => StatementSync
@@ -88,13 +89,14 @@ export class Contracts {
       })).reverse(),
     }
   }
-  receipt(q: Q, p: Pay): string { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, c, this.#paid(p), this.refunded(q, p.id), this.#onItsWay(q, p.id)) }
+  receipt(q: Q, p: Pay): Receipt { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, c, this.#paid(p), this.refunded(q, p.id), this.#onItsWay(q, p.id)) }
   #paid(p: Pay) { return { receipt: p.reference, at: p.paid_at!, amount: p.amount, tx: p.tx, from: p.covers_from, until: p.covers_until } }
 
   // ---- mail ----
 
-  send(q: Q, to: string | null, l: Letter) {
-    if (to) q("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, ?, ?, ?, ?)").run(to, l.subject, l.body, Date.now(), Date.now())
+  /** `receipt`: the payment whose receipt goes with it */
+  send(q: Q, to: string | null, l: Letter, receipt: number | null = null) {
+    if (to) q("INSERT INTO mails (recipient, subject, body, created_at, next_at, receipt) VALUES (?, ?, ?, ?, ?, ?)").run(to, l.subject, l.body, Date.now(), Date.now(), receipt)
   }
   tellOwner(q: Q, subject: string, ...text: string[]) { this.send(q, this.#owner ?? null, { subject: `Gridlings: ${subject}`, body: text.join("\n\n") + "\n" }) }
 
@@ -164,11 +166,11 @@ export class Contracts {
     if (p.kind === "first") {
       const l = letters.confirmed(this.#from, c, paid, c.email ?? "")
       q("UPDATE contracts SET confirmation = ? WHERE id = ?").run(l.body, c.id)
-      return this.send(q, c.email, l)
+      return this.send(q, c.email, l, p.id)
     }
     const last = !!c.wanted && until! >= c.wanted
     if (last) { this.#forget(q, c); q("UPDATE contracts SET ends_at = ?, card = NULL WHERE id = ?").run(until, c.id) }
-    this.send(q, c.email, letters.renewed(this.#from, c, paid, last))
+    this.send(q, c.email, letters.renewed(this.#from, c, paid, last), p.id)
   }
 
   /** The provider says that the bank refused it. */

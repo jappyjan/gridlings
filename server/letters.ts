@@ -1,6 +1,7 @@
 // The mails about paid plans. Plain text, one function each. Whatever somebody typed goes only to an address that belongs to the contract.
 import { euro, every, planName, REMIND_DAYS, WITHDRAW_DAYS, type Plan } from "../shared/plans.ts"
 import { asText, LIFETIME, NO_VAT, terms } from "../shared/terms.ts"
+import type { Receipt } from "./receipt.ts"
 import { siteTerms, TERMS, type Operator } from "./settings.ts"
 import { PROVIDERS, type Provider } from "./till.ts"
 
@@ -24,17 +25,22 @@ const manage = (f: From) => `Your plan, your receipts and everything else about 
 const stop = (f: From) => `Cancel at any time: ${f.url}/cancel`
 
 export type Paid = { receipt: string; at: number; amount: number; tx: string | null; from: number | null; until: number | null }
-export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): string {
-  return [
-    `RECEIPT ${p.receipt}`, "",
-    ...(f.operator ? [`${f.operator.name}\n${f.operator.address}\n${f.operator.contact}`, ""] : []),
-    `Paid on:         ${date(p.at)}`, `Contract number: ${d.id}`,
-    `For:             Gridlings, ${planName(d.plan).toLowerCase()}${p.from && p.until ? `, ${date(p.from)} to ${date(p.until)}` : ""}`,
-    ...(d.credit ? [`Price:           ${euros(d.price)}`, `Unused time of your subscription: -${euros(d.credit)}`] : []),
-    `Total paid:      ${euros(p.amount)}`, ...(refunded > onItsWay ? [`Refunded:        ${euros(refunded - onItsWay)}`] : []), ...(onItsWay ? [`Being refunded:  ${euros(onItsWay)}`] : []),
-    ...(p.tx ? [`Paid with ${PROVIDERS[d.provider]}, transaction ${p.tx}`] : []), "", NO_VAT,
-  ].join("\n")
+export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): Receipt {
+  return {
+    number: p.receipt, name: `gridlings-receipt-${p.receipt}.pdf`,
+    seller: f.operator ? [f.operator.name, ...f.operator.address.split("\n"), ...f.operator.contact.split("\n")] : [],
+    rows: [
+      ["Paid on", date(p.at)], ["Contract number", d.id], ["For", `Gridlings, ${planName(d.plan).toLowerCase()}`],
+      ...(p.from && p.until ? [["Period", `${date(p.from)} to ${date(p.until)}`] as [string, string]] : []),
+      ...(p.tx ? [["Paid with", `${PROVIDERS[d.provider]}, transaction ${p.tx}`] as [string, string]] : []),
+      ...(d.credit ? [["Price", euros(d.price)], ["Unused time of your subscription", `-${euros(d.credit)}`]] as [string, string][] : []),
+    ],
+    total: ["Total paid", euros(p.amount)],
+    back: [...(refunded > onItsWay ? [["Refunded", euros(refunded - onItsWay)]] : []), ...(onItsWay ? [["Being refunded", euros(onItsWay)]] : [])] as [string, string][],
+    notes: [NO_VAT],
+  }
 }
+const attached = (p: Paid) => `Your receipt for ${euros(p.amount)} is attached as a PDF.`
 
 export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
   const renews = d.plan === "lifetime" ? `It is paid once and does not renew. ${LIFETIME}`
@@ -43,11 +49,11 @@ export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
     "Thank you! Your payment has arrived and your plan is active. All your minis now stay for as long as it runs, and you can keep as many as you like.",
     [`Contract number: ${d.id}`, `Plan:            ${planName(d.plan)}, ${euro(d.price)}${every(d.plan)}`, `Ordered on:      ${date(p.at)}`, `Email address:   ${email}`].join("\n"),
     renews, NO_VAT, manage(f), d.plan !== "lifetime" && stop(f), `Withdraw within ${WITHDRAW_DAYS} days and get everything back: ${f.url}/withdraw`,
-    "----------", receipt(f, d, p), "----------", "TERMS, WITHDRAWAL NOTICE AND FORM", asText(terms({ operator: f.operator, terms: siteTerms() })))
+    attached(p), "----------", "TERMS, WITHDRAWAL NOTICE AND FORM", asText(terms({ operator: f.operator, terms: siteTerms() })))
 }
 export const renewed = (f: From, d: Deal, p: Paid, ends: boolean) => letter(f, `receipt for ${d.id}`,
   `Your ${planName(d.plan).toLowerCase()} was renewed until ${date(p.until!)}.`, ends && "As you asked, it ends then and does not renew again.", !ends && `The next charge of ${euro(d.price)} is on ${date(p.until!)}.`,
-  !ends && stop(f), d.plan === "year" && `You can also end it at once, and get back the price of the days that are left: ${f.url}/account`, "----------", receipt(f, d, p))
+  !ends && stop(f), d.plan === "year" && `You can also end it at once, and get back the price of the days that are left: ${f.url}/account`, attached(p))
 export const reminder = (f: From, d: Deal, until: number) => letter(f, "your yearly subscription renews soon",
   `Your yearly subscription ${d.id} renews on ${date(until)}. We then charge ${euro(d.price)} to your card for another year.`, "If you want that, you do not have to do anything.", `If not, cancel before then: ${f.url}/cancel`, manage(f))
 export const declined = (f: From, d: Deal, again: number) => letter(f, "your payment did not go through",

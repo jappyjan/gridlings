@@ -4,6 +4,7 @@ import { cleanEmail, cleanNumber } from "./contracts.ts"
 import type { Account } from "./accounts.ts"
 import type { Ask } from "./api.ts"
 import { notices, orders, Refusal, strangersMail, tooMany, work } from "./limits.ts"
+import { asPdf } from "./receipt.ts"
 import { asText, terms } from "../shared/terms.ts"
 import { siteTerms } from "./settings.ts"
 
@@ -55,13 +56,17 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
   if (download && req.method === "GET") {
     limited(1)
     const [, kind, id = ""] = download, none = new Refusal(404, "There is no such document in your account.")
-    accounts.books((q) => {
+    const receipt = accounts.books((q) => {
       const p = kind === "receipt" ? billing.contracts.payment(q, Number(id) || 0) : undefined, c = billing.contracts.get(q, p?.contract ?? cleanNumber(id))
       if (!c || c.account !== me.id) throw none
-      if (kind === "contract") return file(c.confirmation ?? asText(terms({ operator: accounts.operator, terms: siteTerms() })), `gridlings-${c.id}`)
+      if (kind === "contract") return void file(c.confirmation ?? asText(terms({ operator: accounts.operator, terms: siteTerms() })), `gridlings-${c.id}`)
       if (!p || !p.amount || (p.state !== "paid" && p.state !== "extra")) throw none
-      file(billing.contracts.receipt(q, p), `gridlings-receipt-${p.reference}`)
+      return billing.contracts.receipt(q, p)
     })
+    if (receipt) {
+      const pdf = await asPdf(receipt)
+      res.writeHead(200, { "content-type": "application/pdf", "content-length": pdf.length, "x-content-type-options": "nosniff", "content-disposition": `attachment; filename="${receipt.name}"` }).end(pdf)
+    }
     return true
   }
   if (req.method !== "POST") return false
