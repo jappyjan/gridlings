@@ -84,7 +84,7 @@ test("5: undo in circles is slowed down by what it sends, and hello twice sends 
   const mini = await s.create(), me = visitor(), c = await s.join(mini, "Anna", me)
   const others = await Promise.all(Array.from({ length: 9 }, (_, i) => s.join(mini, `P${i}`, visitor())))
   c.send({ t: "edit", mid: "1", ops: [{ t: "size", w: 64, h: 64, ox: 0, oy: 0 }, all("w")], label: "All" })
-  await until("the edit", () => c.of("edit").length === 1)
+  await until("the edit, for everybody", () => [c, ...others].every((o) => o.of("edit").length === 1))
   const { entry } = c.of("edit")[0]!, start = others[0]!.bytes
   // Already undone: nothing is sent to the others
   c.send({ t: "undo", entry: entry.id, undone: false, mid: "same" })
