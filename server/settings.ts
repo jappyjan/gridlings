@@ -69,7 +69,7 @@ export function shop(env: Record<string, string | undefined>, accounts: boolean)
   // Only the tests change this: they bring their own stand-in for SumUp.
   const own = site(env.SUMUP_URL)?.origin, owner = has("OPERATOR_EMAIL") || has("MAIL_FROM")
   return {
-    prices: wanted && !missing.length ? prices : {}, missing: wanted ? missing : [],
+    prices: wanted && !missing.length ? prices : {}, missing: ["", "0"].includes(has("PAYMENTS")) ? [] : missing,
     ...(has("SUMUP_API_KEY") && has("SUMUP_MERCHANT_CODE") && { sumup: { key: has("SUMUP_API_KEY"), merchant: has("SUMUP_MERCHANT_CODE"), api: own ?? "https://api.sumup.com", script: `${own ?? "https://gateway.sumup.com"}/gateway/ecom/card/v2/sdk.js` } }),
     ...(mail && has("MAIL_FROM") && { smtp: has("SMTP_URL"), from: has("MAIL_FROM") }), ...(owner && { owner }),
   }

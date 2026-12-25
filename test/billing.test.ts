@@ -36,7 +36,7 @@ test("settings: what is missing is named without secrets, and nothing is on sale
   assert.deepEqual(shopSettings({ ...all, PRICE_LIFETIME: "", PRICE_YEAR: "12,50" }, true).prices, { month: 100, year: 1250 })
   for (const PRICE_YEAR of ["free", "-1", "0", "1.234"]) assert.match(shopSettings({ ...all, PRICE_YEAR }, true).missing.join(), /PRICE_YEAR/)
   const text = shopSettings({ ...all, SMTP_URL: "http://u:hunter2@mail", PAYMENTS: "yes", PRICE_MONTH: "x" }, true).missing.join()
-  assert.doesNotMatch(text, /hunter2|sup_sk/)
+  assert.doesNotMatch(text, /hunter2|sup_sk/); assert.match(text, /PAYMENTS \(it must be 1 or 0\)/, "whoever wrote yes hears why nothing is on sale")
   assert.deepEqual(shopSettings({ ...all, PAYMENTS: "0" }, true).prices, {}); assert.ok(shopSettings({ ...all, PAYMENTS: "0" }, true).sumup, "but who bought before is still served")
 })
 
