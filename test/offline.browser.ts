@@ -5,6 +5,7 @@ import { cp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/p
 import { join, resolve } from "node:path"
 import { chromium, type BrowserContext, type Page } from "playwright"
 import { fromFile } from "../shared/doc.ts"
+import { fromPicture } from "../shared/picture.ts"
 import { settings, startGitHub } from "./github.ts"
 import { startServer, tempDir } from "./harness.ts"
 
@@ -93,7 +94,7 @@ try {
     assert.equal(await p.locator(".tools, .paint, #title, #download").count(), 0)
     assert.equal(await p.locator("html").getAttribute("lang"), "de")
     const [file] = await Promise.all([p.waitForEvent("download"), p.locator("#save-copy").click()])
-    assert.deepEqual(fromFile(JSON.parse(await readFile(await file.path(), "utf8"))), doc)
+    assert.deepEqual(fromFile(JSON.parse(fromPicture(await readFile(await file.path()))!)), doc)
     await p.locator(".view canvas").first().waitFor()
   }
   await shot(p, "offline-copy")
