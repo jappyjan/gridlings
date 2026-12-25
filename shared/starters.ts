@@ -12,6 +12,33 @@ function mini(name: string, palette: Swatch[], art: string, print: Partial<Print
 
 /** Finished minis to start from. */
 export const STARTERS: Record<string, Doc> = {
+  axolotl: mini("Axolotl", [
+    c("k", "Plum", "#43263f", 0.4), c("p", "Pink", "#f7a8bd", 0.8), c("w", "Cream", "#fff3e2", 1), c("t", "Teal", "#1f9c94", 1.2), c("m", "Raspberry", "#dd4a7b", 1.4),
+  ], `
+......kkkkkkkkkk......
+....kkppppppppppkk....
+.kk.kppppppppppppk.kk.
+kmmkkppppppppppppkkmmk
+kmmmkppppppppppppkmmmk
+.kkmkppppppppppppkmkk.
+kkkkkppwkppppwkppkkkkk
+kmmmkppkkppppkkppkmmmk
+kmmmkppkkppppkkppkmmmk
+.kkkkmmppppppppmmkkkk.
+.kmmkmmppkppkppmmkmmk.
+.kkkkkppppkkppppkkkkk.
+....kkppppppppppkk....
+.....kkkkkkkkkkkk.....
+....kttttttttttttk....
+...kkkttttttttttkkk...
+..kppkkwwwwwwttkkppk..
+..kppkwwwwwwwttwkppk..
+...kkkwwwwwwwttwkkk...
+....kppwwwwwwwwppk....
+....kpppppkkpppppk....
+....kpppkk..kkpppk....
+....kkkkk....kkkkk....`),
+
   knight: mini("Knight", [
     OUTLINE, c("s", "Steel", "#9aa5b1", 1), c("b", "Blue", "#2f5fb3", 0.8), c("y", "Gold", "#f0b323", 1.2), c("r", "Red", "#c8372d", 1.4),
   ], `

@@ -272,6 +272,7 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
+| `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
 | `web/legal.ts` | drafts of the privacy notice and the imprint |
 | `web/studio.ts`, `web/view.ts` | the page for drawing and the one for looking |
 | `web/` | everything else in the browser |

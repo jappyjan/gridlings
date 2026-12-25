@@ -250,6 +250,35 @@ try {
   for (const g of guests) g.close()
   step("the drawing page says when a mini is full or not saved, and goes on by itself")
 
+  // The start page tells everything without 3D, and only gets it once somebody scrolls
+  const visitor = await open(), loaded: string[] = []
+  visitor.on("request", (r) => loaded.push(new URL(r.url()).pathname))
+  await visitor.goto(URL_)
+  await visitor.getByRole("heading", { name: "Draw it in pixels" }).waitFor()
+  await visitor.waitForLoadState("networkidle")
+  await shot(visitor, "start")
+  assert.deepEqual(loaded.filter((f) => /film|preview|three/.test(f)), [], "no 3D before scrolling")
+  for (const [i, name] of ["heights", "bed", "apart", "finished"].entries()) {
+    await visitor.evaluate((n) => { const b = document.querySelectorAll(".step")[n]!.getBoundingClientRect(); scrollBy(0, b.top + b.height / 2 - innerHeight / 2) }, i + 1)
+    if (!i) { await visitor.locator(".scene3d.on").waitFor(); assert.ok(loaded.some((f) => /film/.test(f))) }
+    if (process.env.SHOTS) { await visitor.waitForTimeout(1500); await shot(visitor, `start-${name}`) }
+  }
+  await visitor.getByRole("button", { name: "Pause" }).click()
+  const replay = () => visitor.evaluate(() => (document.querySelector(".together canvas") as HTMLCanvasElement).toDataURL())
+  await visitor.waitForTimeout(100)
+  const paused = await replay()
+  await visitor.waitForTimeout(400)
+  assert.equal(await replay(), paused, "a paused replay rests")
+  await visitor.getByRole("button", { name: "Play" }).click()
+  await until("the replay goes on", async () => (await replay()) !== paused)
+  await visitor.setViewportSize({ width: 360, height: 740 })
+  assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the start page does not scroll sideways on a phone")
+  await visitor.getByRole("button", { name: "Change this axolotl" }).first().click()
+  await visitor.waitForURL("**/m/**")
+  await until("the axolotl opens", async () => (await visitor.locator("#title").inputValue()) === "Axolotl")
+  await visitor.close()
+  step("the start page shows how a mini is made, and starts one")
+
   const home = await open(), start = async () => { await home.goto(URL_); await home.getByRole("button", { name: "Start with an empty canvas" }).click() }
   for (let i = 0; i < 30; i++) await fetch(URL_ + "/api/minis", { method: "POST" })
   await start()
