@@ -10,6 +10,7 @@ import { promisify } from "node:util"
 import { blank } from "../shared/doc.ts"
 import { FILE, openDatabase, SAFE_COPY, STEPS } from "../server/database.ts"
 import { Refusal } from "../server/limits.ts"
+import { cleanEmail } from "../shared/plans.ts"
 import { tempDir } from "./harness.ts"
 import { KEY } from "./sumup.ts"
 
@@ -209,4 +210,19 @@ test("payments are part of a backup", async () => {
   const s = await shop(), me = s.login(), id = await s.buy(me, "year"), to = await tempDir()
   await promisify(execFile)(process.execPath, ["server/backup.ts"], { env: { ...process.env, DATA_DIR: s.dir, BACKUP_DIR: to } })
   const db = new DatabaseSync(join(to, "latest", "data", FILE), { readOnly: true }); assert.equal(db.prepare("SELECT c.state FROM contracts c JOIN payments p ON p.contract = c.id WHERE c.id = ? AND p.state = 'paid' AND p.amount = 1000").get(id)!.state, "active"); db.close(); await rm(to, { recursive: true })
+})
+
+test("a mail to an address that is none does not keep back the others", async () => {
+  const s = await shop(), at = Date.now()
+  // More of them than there are rounds in this test
+  for (let i = 0; i < 12; i++) s.rows("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, 'Bad', 'x', ?, 0) RETURNING id", i % 2 ? `.a${i}@example.net` : `a\u200b${i}@example.net`, at)
+  s.rows("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, 'Good', 'x', ?, 0) RETURNING id", MAIL, at)
+  assert.deepEqual((await s.mails()).map((m) => m.subject), ["Good"])
+  // They stay, and are tried again later: the reason could also be a wrong setting of the owner.
+  assert.deepEqual(s.rows("SELECT count(*) n, min(tries) t FROM mails").map((r) => ({ ...r })), [{ n: 12, t: 1 }])
+})
+
+test("addresses that no mail server takes are refused, and unusual ones are not", () => {
+  for (const no of [".a@example.net", "a.@example.net", "a..b@example.net", "a\u200b@example.net", "a\u202e@example.net", "a@exa\u00admple.net", "a@b", "a b@example.net"]) assert.equal(cleanEmail(no), null, JSON.stringify(no))
+  for (const yes of ["a.b+c@example.co.uk", "o'neil@example.net", "jürgen@müller.example", "a_b-c@example.net", "x@xn--mller-kva.example"]) assert.equal(cleanEmail(` ${yes} `), yes)
 })

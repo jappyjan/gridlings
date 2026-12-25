@@ -306,7 +306,8 @@ export class Billing {
     })
   }
 
-  /** The public forms. Nothing they return or throw tells whether there is such a contract. */
+  /** The public forms. What they return does not tell whether there is such a contract. While too many forms
+   * that match none are coming in, only those are refused: a real cancellation must always arrive. To see that, one has to know number and address. */
   notice(n: { what: "cancellation" | "withdrawal"; contract: unknown; email: unknown; name?: string; cause?: string; wanted?: number; now?: boolean; lang?: unknown }, mayWriteToStrangers: () => boolean): { at: number; contract: string } {
     const email = cleanEmail(n.email), id = cleanNumber(n.contract), at = Date.now()
     if (!email) throw new Refusal(400, ["shopNo.formEmail"])

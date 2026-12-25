@@ -43,9 +43,10 @@ export class Post {
         const { code, responseCode } = e as { code?: string; responseCode?: number }
         complain("mail", `A mail could not be sent, will try again (${e instanceof Refusal ? "too busy to make its PDFs" : [code, responseCode].filter(Boolean).join(" ") || "no reason given"}).`)
         accounts.books((q) => q("UPDATE mails SET tries = tries + 1, next_at = ? WHERE id = ? AND created_at = ?").run(Date.now() + Math.min(DAY / 4, MINUTE * 2 ** m.tries), m.id, m.created_at))
-        // Without a mail server the others need not try.
-        if (e instanceof Refusal) continue
-        if (!responseCode || code === "EAUTH") return
+        // Without a mail server the others need not try. An address that nodemailer itself refuses says nothing about the server,
+        // and must not keep back the mails of everybody else.
+        const onlyThis = e instanceof Refusal || code === "EENVELOPE" || code === "EMESSAGE"
+        if (!onlyThis && (!responseCode || code === "EAUTH")) return
         continue
       }
       // Another server may have sent it meanwhile, and a new mail then got its number.
