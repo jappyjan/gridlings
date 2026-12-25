@@ -48,10 +48,10 @@ function write(d: PDFKit.PDFDocument, p: Paper) {
     d.text(plain(text), LEFT, d.y, { width: WIDTH, lineGap: 1.5 })
     d.y += 6
   }
-  /** Never alone at the end of a page: some lines of what it is about must fit below it. */
+  /** Never alone at the end of a page: some lines of what it is about must fit below it, or all of what stays in one piece. */
   const heading = (text: string, size: number, next = "", whole = false) => {
     d.y += 8
-    const here = d.font("bold").fontSize(size).heightOfString(plain(text), { width: WIDTH }), below = Math.min(whole ? 400 : 48, d.font("text").fontSize(9.5).heightOfString(plain(next), { width: WIDTH, lineGap: 1.5 }))
+    const here = d.font("bold").fontSize(size).heightOfString(plain(text), { width: WIDTH }), below = Math.min(whole || next.trim().includes("\n") ? 400 : 48, d.font("text").fontSize(9.5).heightOfString(plain(next), { width: WIDTH, lineGap: 1.5 }))
     if (d.y + here + 4 + below > d.page.height - BOTTOM) d.addPage()
     d.font("bold").fontSize(size).fillColor(INK).text(plain(text), LEFT, d.y, { width: WIDTH }); d.y += 4
   }
@@ -72,7 +72,7 @@ function write(d: PDFKit.PDFDocument, p: Paper) {
     p.notes.forEach((n) => paragraph(n, PALE))
   } else {
     p.notes.forEach((n) => paragraph(n))
-    if (p.heading) heading(p.heading, 14, "\n\n\n")
+    if (p.heading) heading(p.heading, 14, `\n\n\n${p.sections[0]?.body[0] ?? ""}`)
     for (const s of p.sections) {
       // The form comes last, and is to be cut out or filled in as a whole.
       const form = s === p.sections.at(-1)

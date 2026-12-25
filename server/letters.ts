@@ -32,7 +32,7 @@ export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): 
     rows: [
       ["Issued on", date(p.at)], ["Paid on", date(p.at)], ["Contract number", d.id], ["For", `Gridlings, ${planName(d.plan).toLowerCase()}`],
       ...(p.from && p.until ? [["Period", `${date(p.from)} to ${date(p.until)}`] as [string, string]] : []),
-      ...(p.tx ? [["Paid with", `${PROVIDERS[d.provider]}, transaction ${p.tx}`] as [string, string]] : []),
+      ...(p.tx ? [["Paid with", PROVIDERS[d.provider]], ["Transaction", p.tx]] as [string, string][] : []),
       ...(d.credit ? [["Price", euros(d.price)], ["Unused time of your subscription", `-${euros(d.credit)}`]] as [string, string][] : []),
     ],
     total: ["Total paid", euros(p.amount)],

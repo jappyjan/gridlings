@@ -18,7 +18,7 @@ const at = Date.UTC(2026, 11, 25, 12), deal = { id: "GL-ABCDE-FGHJK", provider: 
 
 test("a receipt is one page with everything on its own line, in letters from all over Europe", async () => {
   const [page, ...more] = await read(letters.receipt(seller, { ...deal, credit: 834 }, { ...paid, amount: 1666 }, 1666, 666)); assert.equal(more.length, 0)
-  for (const t of ["Receipt", "GL-ABCDE-FGHJK-F1-1", "Žofia Łukasiewicz", "ул. Витоша 12", "Αθήνα", "??", "shop@example.org", "Issued on\n25 December 2026", "Paid on\n25 December 2026", "SumUp, transaction tx-1", "Price\n€25.00", "Unused time of your subscription\n-€8.34", "Total paid\n€16.66", "Refunded\n€10.00", "Being refunded\n€6.66", "No VAT is charged under § 19 UStG (German small business rule)."]) assert.ok(page!.includes(t), t)
+  for (const t of ["Receipt", "GL-ABCDE-FGHJK-F1-1", "Žofia Łukasiewicz", "ул. Витоша 12", "Αθήνα", "??", "shop@example.org", "Issued on\n25 December 2026", "Paid on\n25 December 2026", "Paid with\nSumUp", "Transaction\ntx-1", "Price\n€25.00", "Unused time of your subscription\n-€8.34", "Total paid\n€16.66", "Refunded\n€10.00", "Being refunded\n€6.66", "No VAT is charged under § 19 UStG (German small business rule)."]) assert.ok(page!.includes(t), t)
   assert.match((await read(letters.receipt(seller, { ...deal, plan: "year" }, { ...paid, from: at, until: at + 365 * DAY })))[0]!, /Period\n25 December 2026 to 25 December 2027/)
 })
 
@@ -38,7 +38,7 @@ test("both come with the first mail, the terms stay in its text, and later terms
   const agreed = pdfText(m!.files[1]!.data).join("\n"); assert.match(agreed, /Lifetime, €25 once/); assert.doesNotMatch(agreed, /\{\{|Attached/)
   await s.restart({ PRICE_LIFETIME: "99", OPERATOR_NAME: "Somebody Else" })
   assert.equal((await read(letters.agreement(id, s.contract(id).confirmation))).join("\n"), agreed)
-  assert.doesNotMatch((await read(s.accounts.books((q) => s.billing.contracts.receipt(q, s.billing.contracts.payments(q, id)[0]!))))[0]!, /99/)
+  assert.doesNotMatch((await read(s.accounts.books((q) => s.billing.contracts.receipt(q, s.billing.contracts.payments(q, id)[0]!))))[0]!, /€99/)
 })
 
 test("a PDF that cannot be made holds back no mail, and the mail does not claim to bring it", async () => {
@@ -54,4 +54,19 @@ test("a mail that waited since before the upgrade goes out as it was written", a
   const s = await shop(), me = s.login(); await s.buy(me, "lifetime"); await s.mails()
   s.rows("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, 'Old', 'RECEIPT 1', ?, 0) RETURNING id", MAIL, Date.now())
   const [m] = await s.mails(); assert.equal(m!.text.trim(), "RECEIPT 1"); assert.equal(m!.files.length, 0)
+})
+
+test("no heading stands alone at the end of a page, however long the address is", async () => {
+  for (let n = 8; n <= 18; n++) {
+    const f = { ...seller, operator: { ...seller.operator, address: Array.from({ length: n }, (_, i) => `Line ${i + 1}`).join("\n") } }, c = letters.agreement(deal.id, letters.confirmed(f, deal, paid, MAIL).body)
+    const titles = [c.heading, ...c.sections.map((s) => s.title)]
+    for (const [i, p] of (await read(c)).entries()) { const last = p.split("\n").at(-3)!; assert.ok(!titles.includes(last), `${n} lines, page ${i + 1}: ${last}`) }
+  }
+})
+
+test("a mail that is written while another one goes out is not taken for it", async () => {
+  const s = await shop(), me = s.login(); let wrote = false
+  // As if another server had sent the first one meanwhile: its number is free again.
+  s.papers.make = async (p) => { if (!wrote) { wrote = true; s.rows("DELETE FROM mails RETURNING id"); s.rows("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, 'Next', 'Another one', ?, 0) RETURNING id", MAIL, Date.now() + 5) } return asPdf(p) }
+  await s.buy(me, "lifetime"); assert.deepEqual((await s.mails()).map((m) => m.subject).filter((t) => t === "Next"), ["Next"])
 })
