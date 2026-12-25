@@ -51,7 +51,7 @@ test("the same person in several tabs, after a reconnect and after a restart", a
   let second: TestServer | undefined
   try {
     const mini = await first.create(), a = await first.join(mini), b = await first.join(mini), id = me(a).id
-    assert.equal(me(b).id, id); assert.deepEqual(names(b), ["Anna"])
+    assert.equal(me(b).id, id); await until("who is here", () => b.of("people").length); assert.deepEqual(names(b), ["Anna"])
     a.send(px(0), px(1)); await until("two edits", () => a.of("edit").length === 2)
     const again = await first.join(mini)
     again.send(px(1)); await until("the resent one is answered", () => again.of("edit").length === 1)
