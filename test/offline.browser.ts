@@ -108,7 +108,7 @@ try {
   }
   await shot(p, "offline-copy")
   await p.goto(`${site}/m/${"unknown".padEnd(id.length, "x")}`); await p.getByRole("heading", { name: "Du bist offline" }).waitFor(); await says(p, "main", /keine Kopie/); await shot(p, "offline-unknown")
-  await p.goto(site + "/gallery"); await p.getByRole("heading", { name: "Du bist offline" }).waitFor()
+  for (const path of ["/gallery", "/account", "/pricing", "/checkout?plan=year", "/cancel", "/withdraw", "/terms"]) { await p.goto(site + path); await p.getByRole("heading", { name: "Du bist offline" }).waitFor() }
   const dead = await annas.newPage(); await dead.goto(`${site}/m/${"unknown".padEnd(id.length, "x")}`); await dead.getByRole("heading", { name: "Du bist offline" }).waitFor()
   await p.goto(`${site}/m/${id}`); await says(p, ".copy-note", /Offline-Kopie/); await p.waitForTimeout(6000)
   await back()

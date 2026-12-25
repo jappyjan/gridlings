@@ -67,8 +67,22 @@ test("it leaves alone what belongs to a mini or an account, what is no GET and w
     for (const mode of ["navigate", "cors"]) assert.equal(w.get(path, { mode }), undefined, `${path} ${mode}`)
   for (const method of ["POST", "HEAD", "DELETE"]) assert.equal(w.get("/de", { method }), undefined, method)
   assert.equal(w.get("/assets/a.js", { mode: "cors", origin: "https://other.example" }), undefined)
+  // Orders, plans, receipts and what is typed into the public forms
+  for (const path of ["/api/plan", "/api/orders/GL-A/check", "/api/plan/receipt/1", "/api/plan/contract/GL-A", "/api/cancel", "/api/withdraw", "/api/sumup"]) assert.equal(w.get(path, { mode: "cors" }), undefined, path)
   // And what is ours it takes: otherwise nothing above would mean anything.
   for (const path of ["/de", "/m/brave-owl", "/apis", "/authors"]) assert.ok(w.get(path), path)
+})
+
+test("nothing about paid plans is stored: neither a page, nor its program, nor what it says", async () => {
+  const { w } = await installed(), before = w.paths().sort()
+  for (const path of ["/pricing", "/checkout", "/checkout?order=GL-AAAAA-BBBBB", "/terms", "/cancel", "/withdraw", "/account"]) assert.equal((await w.get(path)!).status, 200, path)
+  assert.deepEqual(w.paths().sort(), before)
+  const manifest = JSON.parse(await readFile(join(DIST, ".vite/manifest.json"), "utf8")) as Record<string, { file: string; css?: string[] }>
+  const shop = Object.entries(manifest).flatMap(([k, v]) => (/web\/(pricing|checkout|plan|notices)\.ts|(^|\/)(pricing|checkout|plan|notices)\.ts|lang\/\w\w\/(shop|terms)\.ts/.test(k) || /assets\/shop-/.test(v.file) ? [v.file, ...(v.css ?? [])] : []))
+  assert.ok(shop.length >= 13, shop.join(" "))
+  for (const f of shop) assert.ok(!code.includes(f), f)
+  // The program and texts of everything else are there.
+  assert.match(code, /assets\/gallery-/); assert.match(code, /assets\/legal-/)
 })
 
 test("whatever the server answers counts, and only a missing or late one is replaced", async () => {

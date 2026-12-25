@@ -10,6 +10,8 @@ const DIST = join(import.meta.dirname, "dist")
 /** The fonts that every page needs. The others are for letters that none of our languages uses. */
 const FONTS = /\/(archivo-latin-wght-normal|pixelify-sans-latin-600-normal|archivo-wide)-[^/]+\.woff2$/
 
+/** No page about paid plans works without a connection, so nobody needs to have them on the device. */
+const SHOP = /\/(web\/(shop|pricing|checkout|plan|notices)|shared\/lang\/\w\w\/(shop|terms))\.(ts|css)$/
 /** Tells the service worker which files and guides there are. */
 const worker: Plugin = {
   name: "gridlings-worker",
@@ -17,6 +19,7 @@ const worker: Plugin = {
     const all: string[] = [], words: Record<string, string[]> = {}
     for (const [name, f] of Object.entries(bundle)) {
       if (!name.startsWith("assets/") || (/\.woff2?$/.test(name) && !FONTS.test(name))) continue
+      if (f.type === "chunk" ? SHOP.test(f.facadeModuleId ?? "") || (f.moduleIds.length && f.moduleIds.every((m) => SHOP.test(m))) : /\/shop-[^/]+\.css$/.test(name)) continue
       const lang = f.type === "chunk" ? /\/shared\/lang\/(\w\w)\/\w+\.ts$/.exec(f.facadeModuleId ?? "")?.[1] : undefined
       if (lang) (words[lang] ??= []).push(`/${name}`)
       else all.push(`/${name}`)
