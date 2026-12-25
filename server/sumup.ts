@@ -1,5 +1,7 @@
 // Everything that is particular to SumUp. Fields: https://developer.sumup.com/api
 // It has no subscriptions of its own: it saves a card, and billing.ts decides when to charge it.
+import * as http from "node:http"
+import * as https from "node:https"
 import type { Till, Look } from "./till.ts"
 import { Refused, Unsure } from "./till.ts"
 
@@ -19,22 +21,33 @@ export const notified = (body: any): string | null => (body?.event_type === "CHE
 const cents = (v: unknown) => Math.round(Number(v) * 100)
 const part = encodeURIComponent
 
+/**
+ * Over HTTP/1.1, and each request on a connection of its own. fetch shares one HTTP/2 connection, which SumUp sometimes
+ * closes ("enhance your calm") while a card is being charged. The answer is lost then, and with it the way to the bank.
+ */
+const send = (url: URL, method: string, headers: Record<string, string>, body?: string) => new Promise<{ status: number; text: string }>((ok, fail) => {
+  const r = (url.protocol === "http:" ? http : https).request(url, {
+    method, agent: false, signal: AbortSignal.timeout(20_000), headers: { ...headers, "user-agent": "node", ...(body !== undefined && { "content-length": String(Buffer.byteLength(body)) }) },
+  }, (answer) => {
+    const parts: Buffer[] = []
+    answer.on("data", (d: Buffer) => parts.push(d)).on("error", fail).on("end", () => ok({ status: answer.statusCode!, text: Buffer.concat(parts).toString() }))
+  })
+  r.on("error", fail).end(body)
+})
+
 export class SumUp implements Till {
   #s: SumUpSettings
   constructor(s: SumUpSettings) { this.#s = s }
 
   /** Error texts name neither the address nor the content: both can hold tokens. */
   async #ask(method: string, path: string, body?: unknown, fine: number[] = []): Promise<{ status: number; body: any }> {
-    let r: Response, text: string
-    try {
-      r = await fetch(this.#s.api + path, {
-        method, redirect: "error", signal: AbortSignal.timeout(20_000), body: body === undefined ? undefined : JSON.stringify(body),
-        headers: { authorization: `Bearer ${this.#s.key}`, accept: "application/json", ...(body !== undefined && { "content-type": "application/json" }) },
-      })
-      text = await r.text()
-    } catch (e) { throw new Unsure(`SumUp did not answer (${(e as Error)?.name})`) }
-    const answer = (() => { try { return JSON.parse(text) } catch { return null } })()
-    if (r.ok || fine.includes(r.status)) return { status: r.status, body: answer }
+    const r = await send(new URL(this.#s.api + path), method, {
+      authorization: `Bearer ${this.#s.key}`, accept: "application/json", ...(body !== undefined && { "content-type": "application/json" }),
+    }, body === undefined ? undefined : JSON.stringify(body)).catch((e) => { throw new Unsure(`SumUp did not answer (${e?.code ?? e?.name})`) })
+    // Nobody follows it, so nothing is known.
+    if (r.status >= 300 && r.status < 400) throw new Unsure(`SumUp answered ${r.status}`)
+    const answer = (() => { try { return JSON.parse(r.text) } catch { return null } })()
+    if (r.status < 300 || fine.includes(r.status)) return { status: r.status, body: answer }
     const code = /^[\w-]{1,60}$/.exec(String(answer?.error_code ?? ""))?.[0], why = `SumUp answered ${r.status}${code ? ` ${code}` : ""}`
     // A wrong key or too many requests is our problem, not one of the card.
     throw r.status >= 500 || [401, 403, 408, 425, 429].includes(r.status) ? new Unsure(why) : new Refused(why)
