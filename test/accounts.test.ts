@@ -4,58 +4,16 @@ import assert from "node:assert/strict"
 import { readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { after, before, test } from "node:test"
-import { CLOSED, type Kept, type Life } from "../shared/protocol.ts"
+import { test } from "node:test"
+import { CLOSED } from "../shared/protocol.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { toFile } from "../shared/doc.ts"
-import { APP, PRIVATE, settings, startGitHub, type GitHub } from "./github.ts"
-import { startServer, tempDir, until, visitor, type TestServer } from "./harness.ts"
+import { APP, PRIVATE } from "./github.ts"
+import { Browser, github, withServer } from "./visit.ts"
+import { filesOf, startServer, tempDir, until, type TestServer } from "./harness.ts"
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
-let github: GitHub
-before(async () => { github = await startGitHub() })
-after(() => github.close())
-
-/** A browser: cookies, its own address, and the Origin that browsers send. */
-class Browser {
-  jar = new Map<string, string>()
-  s: TestServer
-  address = visitor()
-  constructor(s: TestServer) { this.s = s }
-  get cookie() { return [...this.jar].map(([k, v]) => `${k}=${v}`).join("; ") }
-  async go(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-    const r = await fetch(path.startsWith("http") ? path : this.s.url + path, {
-      method, redirect: "manual", body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
-      headers: { ...this.address, ...(this.jar.size && { cookie: this.cookie }), ...(method !== "GET" && { origin: this.s.url }), ...headers },
-    })
-    for (const c of r.headers.getSetCookie()) {
-      const [, k, v] = /^([^=]+)=([^;]*)/.exec(c)!
-      if (v) this.jar.set(k!, v)
-      else this.jar.delete(k!)
-    }
-    const text = await r.text()
-    return { status: r.status, headers: r.headers, to: r.headers.get("location"), body: (() => { try { return JSON.parse(text) } catch { return text } })() }
-  }
-  async leave(back = "/") { return new URL((await this.go("GET", `/auth/github?back=${encodeURIComponent(back)}`)).to!) }
-  async signIn(user: number, back = "/") {
-    const r = await this.go("GET", github.approve(await this.leave(back), user))
-    assert.equal(r.to, `${back}?signin=ok`)
-    return this
-  }
-  async create(start = "empty"): Promise<{ id: string; keep?: string; why?: string }> {
-    const r = await this.go("POST", "/api/minis", { start })
-    assert.equal(r.status, 201, JSON.stringify(r.body))
-    return r.body
-  }
-  claim(id: string, secret?: string) { return this.go("POST", `/api/minis/${id}/claim`, { secret }) }
-  async gallery(): Promise<Kept[]> { return (await this.go("GET", "/api/gallery")).body.minis }
-  async life(id: string): Promise<{ life: Life; mine: boolean }> { return (await this.go("GET", `/api/minis/${id}`)).body }
-}
-const withServer = async (f: (s: TestServer) => Promise<void>, more: Record<string, string> = {}, data = "") => {
-  const s = await startServer((url) => ({ TRUST_PROXY: "1", ...settings(github, url), ...more }), { clock: true, data })
-  try { await f(s) } finally { await s.stop() }
-}
-const files = async (s: TestServer, id: string) => (await readdir(s.data)).filter((f) => f.startsWith(id)).sort()
+const files = (s: TestServer, id: string) => filesOf(s.data, id)
 const row = (s: TestServer, sql: string, ...args: string[]) => { const db = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }); try { return db.prepare(sql).all(...args) as any[] } finally { db.close() } }
 const draw = (n = 0) => ({ t: "edit", mid: `d${n}-${Math.random()}`, ops: [{ t: "px", cells: [[n % 16, n >> 4, "r"]] }], label: "Draw" })
 const cells = (d?: { cells: string }) => d?.cells
@@ -322,8 +280,9 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   await until("the last edit", () => c.of("edit").length === 1)
   await s.advance(DAY + HOUR)
   await until("everyone is told", () => c.of("life").at(-1)?.life?.state === "locked")
-  c.send(draw(2), { t: "undo", entry: c.of("edit")[0]!.entry.id, undone: true, mid: "u" }, { ...draw(3), agent: "Bot" })
-  await until("three refusals", () => c.of("refused").length === 3)
+  c.send({ t: "versions" }); await until("the versions", () => c.of("versions").length)
+  c.send(draw(2), { t: "undo", entry: c.of("edit")[0]!.entry.id, undone: true, mid: "u" }, { ...draw(3), agent: "Bot" }, { t: "restore", id: c.of("versions")[0]!.list[0]!.id })
+  await until("four refusals", () => c.of("refused").length === 4)
   for (const r of c.of("refused")) assert.match(r.reason, /read-only because its free period has ended/)
   assert.match((await s.tool("draw_rows", { mini: id, rows: ["r"] })).error, /read-only/)
   assert.equal((await anna.go("PATCH", `/api/gallery/${id}`, { name: "No" })).status, 423)
@@ -388,7 +347,7 @@ test("minis from before get 24 hours once, and anyone with the link can keep the
     assert.match(old.log.join(""), /Accounts are off, and no mini is ever removed\. Not set: GITHUB_CLIENT_ID, .*OPERATOR_CONTACT, PUBLIC_URL/)
     assert.deepEqual((await (await fetch(`${old.url}/api/site`)).json() as any).accounts, "off")
     const plain = await old.tool("get_mini", { mini: ids[0]! }), made: any = await (await fetch(`${old.url}/api/minis`, { method: "POST" })).json()
-    assert.equal(plain.staying, undefined); assert.deepEqual(Object.keys(made), ["id"]); assert.equal((await old.tool("create_mini")).keep_link, undefined)
+    assert.equal(plain.staying, undefined); assert.deepEqual(Object.keys(made), ["id", "starter"], "nothing to keep it with"); assert.equal((await old.tool("create_mini")).keep_link, undefined)
     assert.equal((await fetch(`${old.url}/auth/github`)).status, 404)
     await old.stop()
     const named = await startServer({ OPERATOR_NAME: "A", OPERATOR_ADDRESS: "B", OPERATOR_CONTACT: "C" }, { data })

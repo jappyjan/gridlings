@@ -13,7 +13,8 @@ export type Workspace = {
   rev(): number
   people(): Person[]
   entries(): Entry[]
-  link(): string
+  /** With `edit` whoever has it can draw, with `view` only look. No `edit`: this agent may only look itself. */
+  links(): { edit?: string; view?: string }
   fileLink(orcaPrinter?: string): string
   /** Resolves once everyone has the change. */
   edit(ops: Op[], label: string): Promise<void>
@@ -121,6 +122,13 @@ const needKey = (d: Doc, ops: Op[], key: unknown): string => {
 const UNCHECKED = "The printability check is not available right now. The drawing is up to date, so do not repeat a change. Call get_mini later for the check."
 const reportOf = async (w: Workspace, d: Doc) => (w.report ? w.report(d) : report(d))
 
+const mayDraw = (w: Workspace) => !!w.links().edit
+/** Both links under the names that agents know them by */
+export function links(w: Workspace): Record<string, unknown> {
+  const { edit, view } = w.links()
+  return { ...(edit ? { link: edit } : { access: "view-only: with this link nobody can draw. Ask for the edit link to draw." }), ...(view && { view_link: view }) }
+}
+
 /** How long the mini stays, for an agent to pass on. */
 export function staying(w: Workspace): Record<string, unknown> {
   const life = w.life?.()
@@ -159,12 +167,14 @@ export async function state(w: Workspace): Promise<Record<string, unknown>> {
 export const TOOLS: Tool[] = [
   {
     name: "get_mini", title: "Look at the mini", readOnly: true,
-    description: "Read the drawing: pixel rows as text ('.' is empty, any other character is a colour key; first row is the top), colours with their heights, print settings, printability check, how long it stays, and who else is here. Call this first, and again before editing if others are drawing.",
+    description: "Read the drawing: pixel rows as text ('.' is empty, any other character is a colour key; first row is the top), colours with their heights, print settings, printability check, how long it stays, and who else is here. Whoever has 'link' can draw and change everything; use 'view_link', which only shows the mini, for public posts. Call this first, and again before editing if others are drawing.",
     input: { properties: {} },
     run: async (w) => ({
-      ...(await state(w)), link: w.link(), ...staying(w),
-      people: w.people().map((p) => ({ name: p.name, kind: p.kind })),
-      recent_changes: w.entries().filter((e) => !e.undone).slice(-8).map((e) => `${e.by.name}: ${e.label}`),
+      ...(await state(w)), ...links(w), ...staying(w),
+      ...(mayDraw(w) && {
+        people: w.people().map((p) => ({ name: p.name, kind: p.kind })),
+        recent_changes: w.entries().filter((e) => !e.undone).slice(-8).map((e) => `${e.by.name}: ${e.label}`),
+      }),
     }),
   },
   {
@@ -321,7 +331,7 @@ export const TOOLS: Tool[] = [
     },
     async run(w, i, signal) {
       const changed = await w.waitForOthers(i.since_rev, (i.seconds ?? 25) * 1000, signal)
-      return { changed, recent_changes: changed ? w.entries().slice(-5).map((e) => `${e.by.name}: ${e.label}${e.undone ? " (undone)" : ""}`) : [], ...(await state(w)) }
+      return { changed, ...(mayDraw(w) && { recent_changes: changed ? w.entries().slice(-5).map((e) => `${e.by.name}: ${e.label}${e.undone ? ` (undone${e.turnedBy ? ` by ${e.turnedBy}` : ""})` : ""}`) : [] }), ...(await state(w)) }
     },
   },
   {

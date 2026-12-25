@@ -10,10 +10,11 @@ import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
 import { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
+import { isId, isView } from "./links.ts"
 import { serveLive } from "./live.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
 import { removeInTime } from "./removal.ts"
-import { isId, Rooms } from "./rooms.ts"
+import { Rooms } from "./rooms.ts"
 import { signIn } from "./settings.ts"
 import { CALLBACK, finishSignIn, startSignIn } from "./signin.ts"
 import { Storage } from "./storage.ts"
@@ -53,6 +54,8 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
   const file = await open(name).catch(() => null)
   if (!file) return false
   if (!(await file.stat().catch(() => null))?.isFile()) { await file.close(); return false }
+  // Whoever has left meanwhile gets nothing, and pipeline() would not close the file.
+  if (res.destroyed) { await file.close(); return true }
   res.writeHead(status, {
     "content-type": TYPES[extname(name)] ?? "application/octet-stream",
     "cache-control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
@@ -97,9 +100,9 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   const file = /^\/api\/minis\/([\w-]+)\/mini\.3mf$/.exec(path)
   if (file) {
     if (!work.take(who, 6)) throw new Refusal(429, tooMany(who))
-    const room = await lookups.find(who, () => rooms.get(file[1]!))
-    if (!room) return send(res, 404, { error: "No such mini." })
-    const orca = url.searchParams.get("orca") ?? "", doc = room.doc
+    const found = await lookups.find(who, () => rooms.enter(file[1]!))
+    if (!found) return send(res, 404, { error: "No such mini." })
+    const orca = url.searchParams.get("orca") ?? "", { doc } = found.room
     const data = await heavy.file(who, doc, Object.hasOwn(ORCA_PRINTERS, orca) ? orca : undefined)
     if (!data) return send(res, 404, { error: "Nothing is drawn yet." })
     return void res.writeHead(200, {
@@ -108,9 +111,17 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }).end(data)
   }
   if (path.startsWith("/api/")) return (await handleApi(ask)) ? undefined : send(res, 404, { error: "Not found." })
-  if (path.startsWith("/m/")) {
+  const page = /^\/([mv])\/(.*)$/s.exec(path), link = page?.[2] ?? ""
+  if (page) {
+    if (page[1] === "m" && isView(link)) return void res.writeHead(302, { location: `/v/${link}` }).end()
+    const role = page[1] === "v" ? "view" : "edit"
     let there = true, status = 200
-    try { there = !!(await lookups.find(who, () => rooms.exists(path.slice(3)))) } catch (e) {
+    try {
+      there = !!(await lookups.find(who, async () => {
+        const found = await rooms.access(link)
+        return found?.role === role ? rooms.exists(found.id) : null
+      }))
+    } catch (e) {
       // The page itself says what became of it.
       if (!(e instanceof Refusal && e.status === 410)) throw e
       status = 410
@@ -118,7 +129,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (!there) return void res.writeHead(302, { location: "/?missing" }).end()
     if (await sendFile(res, "/index.html", true, status)) return
   } else if (PAGES.has(path) ? await sendFile(res, "/index.html", path === "/gallery" || path === "/account") : await sendFile(res, path)) return
-  res.writeHead(404, { "content-type": "text/plain" }).end(PAGES.has(path) || path.startsWith("/m/") ? "The pages are missing. Run: pnpm build" : "There is no such page.")
+  res.writeHead(404, { "content-type": "text/plain" }).end(PAGES.has(path) || page ? "The pages are missing. Run: pnpm build" : "There is no such page.")
 }
 
 // Whoever sends too slowly is cut off. The time for headers must be the shorter one, or Node swaps the two.
@@ -131,14 +142,14 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
     const status = e instanceof Refusal ? e.status : refused ? 400 : 500, error = refused ? e.message : "The server has a problem. Try again in a few minutes."
     if (e instanceof Refusal && (status === 429 || status === 503)) res.setHeader("retry-after", String(e.retryAfter))
     // A page shows the text itself, not JSON.
-    if (/^\/(m|auth)\//.test(req.url ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
+    if (/^\/(m|v|auth)\//.test(req.url ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
     send(res, status, { error })
   })
 })
 // Connections that do nothing. An agent may wait up to 50 seconds for its answer.
 http.setTimeout(120_000)
 http.maxConnections = LIMITS.connections + LIMITS.spareConnections
-serveLive(http, rooms, addresses)
+serveLive(http, rooms, accounts, addresses)
 removeInTime(rooms, accounts)
 
 // "0.0.0.0" means everywhere, so include IPv6: Coolify sets it, then asks "localhost", which can be ::1.

@@ -33,12 +33,20 @@ export const LIMITS = {
 
   // ---- one mini ----
   roomConnections: 50,
+  /** Of these, so many may only look. The others are always free for people who draw. */
+  roomViewers: 40,
+  /** And of those, so many from one address: a link in a public post must not be blocked by one visitor. */
+  visitorViewers: 20,
   roomAgents: 20,
   historyLines: 200,
   historyBytes: MB,
   entryBytes: 256 * 1024,
   /** Instead of historyBytes while the storage or the memory for history is full. The latest change always stays. */
   historyBytesWhenFull: 64 * 1024,
+  /** All earlier versions together, compressed */
+  snapshotBytes: MB,
+  /** How often a mini can be set back to an earlier version within 10 minutes */
+  restores: 6,
   /** A larger file is not parsed whole: only the drawing is taken from it. */
   parseBytes: 4 * MB,
 
@@ -142,7 +150,11 @@ export const traffic = new Budget(32 * MB, 16 * MB)
 /** Milliseconds of computing for a visitor's live edits and for loading the minis they open */
 export const computing = new Budget(1500, 400)
 export const connections = new Slots(LIMITS.visitorConnections, LIMITS.connections)
+/** Whoever only looks never takes the last places on the server. */
+export const viewing = new Slots(LIMITS.visitorConnections, Math.ceil(LIMITS.connections * 0.8))
 export const waiting = new Slots(LIMITS.visitorWaiting, LIMITS.waiting)
+/** Of these, the agents that may only look */
+export const watching = new Slots(LIMITS.visitorWaiting, Math.ceil(LIMITS.waiting * 0.8))
 export const requests = new Slots(LIMITS.visitorRequests, Infinity)
 
 export const tooMany = (who: string) => `Too many requests from your address (${who}). Wait a minute and try again.`

@@ -12,9 +12,10 @@ document.addEventListener("gesturechange", take, { passive: false })
 document.addEventListener("wheel", (e) => { if (e.ctrlKey) take(e) }, { passive: false })
 
 const app = document.getElementById("app")!
-const id = /^\/m\/([\w-]+)$/.exec(location.pathname)?.[1]
-if (id) takeSecret(id)
-if (id) void import("./studio.ts").then((m) => m.openStudio(app, id))
+const [, way, id] = /^\/([mv])\/([\w-]+)$/.exec(location.pathname) ?? []
+if (id && way === "m") takeSecret(id)
+if (id && way === "v") void import("./view.ts").then((m) => m.openView(app, id))
+else if (id) void import("./studio.ts").then((m) => m.openStudio(app, id))
 else if (location.pathname === "/gallery") void import("./gallery.ts").then((m) => m.openGallery(app))
 else if (location.pathname === "/account") void import("./account.ts").then((m) => m.openAccount(app))
 else if (location.pathname === "/privacy") void import("./legal.ts").then((m) => m.openPrivacy(app))

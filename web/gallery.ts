@@ -1,20 +1,9 @@
 import { zipSync } from "fflate"
-import { EMPTY, swatchOf, type Doc } from "../shared/doc.ts"
 import { toPicture } from "../shared/picture.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
-import { el, me } from "./dom.ts"
+import { el, me, picture } from "./dom.ts"
 import { ask, cameBack, confirm, download, ENDING, onDate, ownWords, page, plainName, Refused, saveAsFile, sayNow, signInButton, site } from "./site.ts"
 
-/** The drawing from the front, one screen pixel each; the page enlarges it. */
-function picture(d: Doc): HTMLCanvasElement {
-  const c = el("canvas", { width: d.w, height: d.h, "aria-hidden": "true" }), g = c.getContext("2d")
-  for (let i = 0; g && i < d.cells.length; i++) {
-    if (d.cells[i] === EMPTY) continue
-    g.fillStyle = swatchOf(d, d.cells[i]!)?.hex ?? "#888"
-    g.fillRect(i % d.w, (i / d.w) | 0, 1, 1)
-  }
-  return c
-}
 /** Every mini as a file, in one ZIP. Returns how many could not be put in. */
 export function saveAll(minis: Kept[]): number {
   const files: Record<string, Uint8Array> = {}
@@ -83,7 +72,7 @@ export async function openGallery(app: HTMLElement) {
     const field = el("input", { type: "text", value: name(), maxLength: 60, readOnly: locked || !m.doc, "aria-label": "Name", onchange: async () => {
       const before = m.doc!.name
       try {
-        m.doc!.name = (await ask<{ name: string }>("PATCH", `/api/gallery/${m.id}`, { name: field.value, by: { id: me.id, name: me.name } })).name
+        m.doc!.name = (await ask<{ name: string }>("PATCH", `/api/gallery/${m.id}`, { name: field.value, by: { name: me.name } })).name
         status.textContent = `Renamed to ${m.doc!.name}.`
       } catch (e) { m.doc!.name = before; fail(e) }
       field.value = name()
@@ -95,7 +84,7 @@ export async function openGallery(app: HTMLElement) {
       try { saveAsFile(now.find((x) => x.id === m.id)?.doc ?? m.doc!) } catch (e) { fail(e) }
     } }, "Save as file")
     const remove = el("button", { type: "button", className: "quiet", onclick: async () => {
-      if (!(await confirm(m.doc ? `Delete ${name()}?` : "Delete this mini?", "Delete", el("p", {}, m.doc ? "It is deleted for everyone who has its link, and cannot be brought back. Save it as a file first if you may want it again." : "Its drawing is missing or damaged. A backup may still have it: ask the owner of this site before you delete it. It cannot be brought back afterwards.")))) return
+      if (!(await confirm(m.doc ? `Delete ${name()}?` : "Delete this mini?", "Delete", el("p", {}, m.doc ? "It is deleted for everyone who has one of its links, and cannot be brought back. Save it as a file first if you may want it again." : "Its drawing is missing or damaged. A backup may still have it: ask the owner of this site before you delete it. It cannot be brought back afterwards.")))) return
       try { await ask("DELETE", `/api/gallery/${m.id}`) } catch (e) { return fail(e) }
       minis = minis.filter((x) => x !== m)
       const next = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector("input")

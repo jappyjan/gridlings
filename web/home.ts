@@ -3,7 +3,7 @@ import { STARTERS } from "../shared/starters.ts"
 import { fromFile, LARGEST_FILE, type Doc } from "../shared/doc.ts"
 import { fromPicture, isPng, LARGEST_PICTURE } from "../shared/picture.ts"
 import { report } from "../shared/solid.ts"
-import { el, recent } from "./dom.ts"
+import { el, pathOf, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
 import { ask, cameBack, foot, goTo, intent, sayNow, signInLink, site, when, type Started } from "./site.ts"
 import { together } from "./together.ts"
@@ -34,7 +34,9 @@ async function readFile(file: File): Promise<string> {
 /** What becomes of a mini, in a few words */
 function fate(s: { life: Life | null } | { gone: string } | null | undefined): { text: string; gone?: boolean } {
   if (s === undefined) return { text: "" }
-  if (s === null || "gone" in s) return { text: "removed", gone: true }
+  // It may still exist: whoever owns it can have replaced this link.
+  if (s === null) return { text: "link no longer works", gone: true }
+  if ("gone" in s) return { text: "removed", gone: true }
   if (s.life?.state === "kept") return { text: "kept" }
   if (s.life?.state === "locked") return { text: `read-only, will be deleted ${when(s.life.until)}` }
   if (!s.life?.until) return { text: "" }
@@ -131,7 +133,7 @@ export function openHome(app: HTMLElement) {
   document.body.className = "start"
   const names = Object.keys(STARTERS).filter((k) => k !== "empty")
   const status = el("p", { role: "status", className: "status" })
-  if (location.search === "?missing") status.textContent = "That mini does not exist. Check the link, or start a new one here."
+  if (location.search === "?missing") status.textContent = "This link opens no mini. Check it, ask for a new link, or start a new mini here."
   sayNow(status, cameBack())
   const create = (b: HTMLButtonElement, k: string) => start(b, status, "/api/minis", async () => ({ start: k }))
   const starting = (k: string, className: string, ...kids: (Node | string)[]) => { const b: HTMLButtonElement = el("button", { type: "button", className, onclick: () => create(b, k) }, ...kids); return b }
@@ -192,7 +194,7 @@ export function openHome(app: HTMLElement) {
       el("div", { className: "starters" }, ...cards.map((c) => c.b), starting("empty", "starter blank", el("span", { className: "sheet" }), "Start with an empty canvas"))),
     ...(past.length ? [el("section", { className: "past", id: "past", "aria-labelledby": "past-title" },
       el("h2", { id: "past-title" }, "Your recent minis"),
-      el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: `/m/${r.id}` }, r.name), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
+      el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: pathOf(r.id) }, r.name), " ", pathOf(r.id).startsWith("/v/") && el("span", { className: "badge" }, "View only"), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
     el("div", { className: "end" }, keeping, foot()),
     el("div", { className: "notice" }, status, el("button", { type: "button", className: "link", onclick: () => (status.textContent = "") }, "Close")),
   )

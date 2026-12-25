@@ -24,9 +24,11 @@ type Row = {
 /** What is known besides the database: the latest change, and whether something next to the drawing says it is owned. */
 export type Seen = { changed: number; marked: boolean }
 
-const hash = (secret: string) => createHash("sha256").update(secret).digest("hex")
+export const hash = (secret: string) => createHash("sha256").update(secret).digest("hex")
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
-const random = () => randomBytes(32).toString("base64url")
+/** Whether this is the secret with that hash */
+export const proves = (secret: unknown, hashed: string | null | undefined) => !!hashed && typeof secret === "string" && same(hash(secret.slice(0, 200)), hashed)
+export const random = () => randomBytes(32).toString("base64url")
 const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
 export const down = () => new Refusal(503, "Accounts are temporarily unavailable. Drawing still works. Try again in a few minutes.")
 
@@ -69,6 +71,8 @@ export class Accounts {
     this.#open(true)
   }
 
+  /** Nothing can be looked up right now, so "no" may be wrong. */
+  get unsure() { return this.status === "down" || Date.now() < this.#busyUntil }
   get status() { return !this.config ? "off" as const : this.#db ? "on" as const : "down" as const }
 
   // ---- the database, and what happens without it ----
@@ -254,8 +258,7 @@ export class Accounts {
     if (!r) throw new Refusal(409, "This mini cannot be put into a gallery, because nothing is known about who started it. Save it as a file instead.")
     if (r.owner === who.id) return "already"
     if (r.owner !== null) throw new Refusal(409, "Somebody already keeps this mini.")
-    const proven = r.secret !== null && typeof secret === "string" && same(hash(secret.slice(0, 200)), r.secret)
-    if (!proven && !(r.open && !marked)) throw new Refusal(403, "Only the person who started this mini can keep it. You can save it as a file.")
+    if (!proves(secret, r.secret) && !(r.open && !marked)) throw new Refusal(403, "Only the person who started this mini can keep it. You can save it as a file.")
     if (!this.#hasRoom(who.id)) throw full()
     return "yes"
   }
@@ -267,6 +270,8 @@ export class Accounts {
       if (this.#mayClaim(id, who, secret, marked) === "yes") this.#q("UPDATE minis SET owner = ?, kept_at = ?, secret = NULL, open = 0 WHERE id = ?").run(who.id, Date.now(), id)
     })
   }
+  /** For minis from before this was stored next to their links */
+  startedWith(id: string, secret: unknown) { return this.#try(false, () => { const r = this.#row(id); return !!r && r.owner === null && proves(secret, r.secret) }) }
   owns(who: Account, id: string) { return this.#try(false, () => { const r = this.#row(id); return r?.owner === who.id && !r.removing }) }
   minis(who: Account) {
     return this.#must(() => (this.#q("SELECT id, changed_at FROM minis WHERE owner = ? AND removing IS NULL ORDER BY changed_at DESC, id").all(who.id) as { id: string; changed_at: number }[]))
@@ -317,11 +322,12 @@ export class Accounts {
       return null
     })
   }
-  /** Everything stored for it is gone. */
-  finished(id: string, reason: Reason) {
+  /** Everything stored for it is gone. Its links can say so, too. */
+  finished(id: string, reason: Reason, links: (string | undefined)[] = []) {
     this.#try(null, () => inOneGo(this.#db!, () => {
       this.#q("DELETE FROM minis WHERE id = ? AND removing IS NOT NULL").run(id)
       this.#q("INSERT OR REPLACE INTO removed (id, reason, at) VALUES (?, ?, ?)").run(id, reason, Date.now())
+      for (const l of links) if (l && l !== id) this.#q("INSERT OR REPLACE INTO removed (id, reason, at) VALUES (?, ?, ?)").run(l, reason, Date.now())
     }))
   }
   /** Why there is no such mini any more, for 90 days */
