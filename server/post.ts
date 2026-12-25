@@ -42,12 +42,13 @@ export class Post {
         // Never the message itself: mail servers like to repeat the address.
         const { code, responseCode } = e as { code?: string; responseCode?: number }
         complain("mail", `A mail could not be sent, will try again (${[code, responseCode].filter(Boolean).join(" ") || "no reason given"}).`)
-        accounts.books((q) => q("UPDATE mails SET tries = tries + 1, next_at = ? WHERE id = ?").run(Date.now() + Math.min(DAY / 4, MINUTE * 2 ** m.tries), m.id))
+        accounts.books((q) => q("UPDATE mails SET tries = tries + 1, next_at = ? WHERE id = ? AND created_at = ?").run(Date.now() + Math.min(DAY / 4, MINUTE * 2 ** m.tries), m.id, m.created_at))
         // Without a mail server the others need not try.
         if (!responseCode || code === "EAUTH") return
         continue
       }
-      accounts.books((q) => q("DELETE FROM mails WHERE id = ?").run(m.id))
+      // Another server may have sent it meanwhile, and a new mail then got its number.
+      accounts.books((q) => q("DELETE FROM mails WHERE id = ? AND created_at = ?").run(m.id, m.created_at))
     }
   }
   /** A PDF that cannot be made must not keep back the mail. The mail then says where it is, and does not claim to bring it. */
