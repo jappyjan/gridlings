@@ -52,8 +52,8 @@ export async function openStudio(app: HTMLElement, id: string) {
   }
   const mirror = el("button", { type: "button", "aria-label": t("tool.mirror"), "aria-pressed": "false", title: t("tool.key", { name: t("tool.mirror"), key: "M" }), onclick: () => toggleMirror() }, icon("mirror"))
   const toggleMirror = () => { stage.mirror = !stage.mirror; mirror.ariaPressed = String(stage.mirror); stage.draw() }
-  const undo = el("button", { type: "button", "aria-label": t("tool.undoMine"), title: t("tool.key", { name: t("tool.undo"), key: "Ctrl+Z" }), onclick: () => step("undoable") }, icon("undo"))
-  const redo = el("button", { type: "button", "aria-label": t("tool.redo"), title: t("tool.key", { name: t("tool.redo"), key: "Ctrl+Shift+Z" }), onclick: () => step("redoable") }, icon("redo"))
+  const undo = el("button", { type: "button", "aria-label": t("tool.undoMine"), title: t("tool.key", { name: t("tool.undo"), key: `${t("tool.ctrl")}+Z` }), onclick: () => step("undoable") }, icon("undo"))
+  const redo = el("button", { type: "button", "aria-label": t("tool.redo"), title: t("tool.key", { name: t("tool.redo"), key: `${t("tool.ctrl")}+Shift+Z` }), onclick: () => step("redoable") }, icon("redo"))
   const step = (which: "undoable" | "redoable") => void live.step(which).catch((x) => toast(wordsOf(x)))
   const steps = el("div", { className: "steps" }, undo, redo)
   const rule = () => el("span", { role: "separator" })
@@ -151,6 +151,14 @@ export async function openStudio(app: HTMLElement, id: string) {
     fields.push(() => (s.value = get()))
     return s
   }
+  // Number fields go by the language of the browser, not of the page. Some take only a point and drop a comma without a word: 1,2 would become 12.
+  app.addEventListener("beforeinput", ({ data, target }) => {
+    if (data !== "," || !(target instanceof HTMLInputElement) || target.type !== "number") return
+    let taken = false
+    const take = () => { taken = true }
+    target.addEventListener("input", take, { once: true })
+    setTimeout(() => { target.removeEventListener("input", take); if (!taken && document.activeElement === target) document.execCommand("insertText", false, ".") })
+  })
   const setPrint = (patch: Partial<Print>, what: Said) => edit([{ t: "print", patch }], what)
   const whole = (n: number) => Math.round(n)
   const plateField = field(t("set.plate"), colourChoice("coreHex", () => t("set.darkest")))

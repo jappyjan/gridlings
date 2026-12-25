@@ -50,13 +50,13 @@ export const fr: LegalTexts = {
 
   time: "Durées de conservation",
   timeList: [
-    "Une mini que personne ne conserve est supprimée {hours} heures après sa dernière modification, avec son historique et ses versions antérieures.",
-    "Une mini dans un compte peut être modifiée pendant {free} jours, est ensuite en lecture seule pendant {locked} jours, puis est supprimée avec son historique et ses versions antérieures. D’autres limites peuvent s’appliquer à un compte.",
+    "Une mini que personne ne conserve est supprimée {hours} après sa dernière modification, avec son historique et ses versions antérieures.",
+    "Une mini dans un compte peut être modifiée pendant {free}, est ensuite en lecture seule pendant {locked}, puis est supprimée avec son historique et ses versions antérieures. D’autres limites peuvent s’appliquer à un compte.",
     "Nous retenons pendant 90 jours qu’une mini a été supprimée : uniquement les codes de ses liens, la raison et l’heure, afin que ses liens puissent l’indiquer.",
     "Votre compte existe jusqu’à ce que vous le supprimiez. Vous pouvez le faire vous-même sur la page du compte. Cela efface en une fois le compte, le numéro de votre compte GitHub, toutes les connexions et toutes vos minis.",
-    "Des sauvegardes sont effectuées pour éviter les pertes de données. Ce qui a été supprimé y reste pendant {backup} jours au plus.",
+    "Des sauvegardes sont effectuées pour éviter les pertes de données. Ce qui a été supprimé y reste pendant {backup} au plus.",
   ],
-  withoutTime: "Les minis restent jusqu’à ce que l’exploitant de ce site les supprime. Des sauvegardes sont effectuées pour éviter les pertes de données et sont conservées pendant {backup} jours au plus.",
+  withoutTime: "Les minis restent jusqu’à ce que l’exploitant de ce site les supprime. Des sauvegardes sont effectuées pour éviter les pertes de données et sont conservées pendant {backup} au plus.",
 
   others: "Qui d’autre traite les données",
   othersWho: "Les entreprises qui fournissent le serveur et le stockage des sauvegardes traitent les données pour notre compte. Nous ne les vendons pas et ne les transmettons à personne d’autre.",

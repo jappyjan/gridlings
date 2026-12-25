@@ -71,6 +71,8 @@ export class Live {
   /** This page may only look. The server would refuse everything else. */
   readonly looks: boolean
   #failures = 0
+  /** The server did not answer at all the last time, so ask why again as soon as it might. */
+  #away = false
   #server!: Doc
   #pending: Pending[] = []
   #toggles = new Map<string, { entry: Entry; done: () => void; fail: (e: Error) => void }>()
@@ -141,7 +143,7 @@ export class Live {
       return this.#emit("nameless")
     }
     // Browsers do not say why there was no connection. It may be that nobody knows this mini.
-    if (++this.#failures % 8 === 2) void this.#ask()
+    if (++this.#failures % 8 === 2 || this.#away) void this.#ask()
     if (code >= 4000) this.#retry = Math.max(this.#retry, 3000)
     this.refusal = code >= 4000 ? reason : ""
     this.#emit("status")
@@ -151,6 +153,7 @@ export class Live {
   }
   async #ask() {
     const r = await fetch(`/api/minis/${this.#id}`).catch(() => null), answer = r && !r.ok ? await r.json().catch(() => null) : null
+    this.#away = !r || r.status >= 502
     if (!answer?.gone || this.online || this.removed) return
     // 410: the mini was removed. Otherwise nobody can tell from here what became of it.
     if (r!.status !== 410) { this.replaced = true; this.#end(["no.linkGone"]) } else this.#end(heard(answer.say) ?? answer.error)

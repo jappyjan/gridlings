@@ -2,9 +2,11 @@
 // GitHub account and forget everything else, the token included.
 import type { IncomingMessage, ServerResponse } from "node:http"
 import * as oauth from "oauth4webapi"
+import { addressOf } from "../shared/places.ts"
 import { SESSION_SECONDS, SIGN_IN_SECONDS, type Accounts } from "./accounts.ts"
 import { complain, Refusal, signIns } from "./limits.ts"
 import type { SignIn } from "./settings.ts"
+import { langOf } from "./words.ts"
 
 export const CALLBACK = "/auth/github/callback"
 /** What the page is told when somebody comes back. */
@@ -58,14 +60,15 @@ export async function startSignIn(accounts: Accounts, who: string, url: URL, req
 export async function finishSignIn(accounts: Accounts, who: string, url: URL, req: IncomingMessage, res: ServerResponse) {
   const c = accounts.config
   if (!c) throw new Refusal(404, ["no.accounts"])
-  if (!signIns.take(who)) return goBack(res, "/", "busy")
+  const front = addressOf({ lang: langOf(req) })
+  if (!signIns.take(who)) return goBack(res, front, "busy")
   // Only the browser that left may come back, and only once.
   const state = cookie(req, cookieName(c, STATE)), q = new URLSearchParams(url.searchParams)
   setCookie(res, c, STATE, "", 0)
-  if (!state || q.get("state") !== state) return goBack(res, "/", "failed")
+  if (!state || q.get("state") !== state) return goBack(res, front, "failed")
   let left: ReturnType<Accounts["comeBack"]>
-  try { left = accounts.comeBack(state) } catch { return goBack(res, "/", "unavailable") }
-  if (!left) return goBack(res, "/", "failed")
+  try { left = accounts.comeBack(state) } catch { return goBack(res, front, "unavailable") }
+  if (!left) return goBack(res, front, "failed")
   let person: number
   try { person = await askGitHub(c, q, state, left.verifier) } catch (e) {
     if (e instanceof oauth.AuthorizationResponseError && e.error === "access_denied") return goBack(res, left.back, "cancelled")

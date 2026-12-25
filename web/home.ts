@@ -90,10 +90,10 @@ function film(app: HTMLElement, d: Doc) {
   }
   const walk = () => {
     const all = scene.clientHeight
-    // Until it has a style the first step is as high as it was without a script, see style.css.
-    if (tall.matches) words[0]!.style.opacity ||= "1"
+    // Until it has a style the first step is as high as it was without a script, see style.css. WebKit only notices a new attribute.
+    if (tall.matches && !words[0]!.hasAttribute("style")) words[0]!.setAttribute("style", "opacity: 1")
     for (const [i, w] of words.entries()) {
-      if (!tall.matches) { w.style.cssText = ""; continue }
+      if (!tall.matches) { w.removeAttribute("style"); continue }
       const b = steps[i]!.getBoundingClientRect(), high = w.offsetHeight + GAP
       const come = i ? within((all - b.top) / high) : 1, go = i < steps.length - 1 ? within((1.3 * all - b.bottom) / (0.4 * all)) : 0
       w.style.top = `${all - high}px`

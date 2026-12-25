@@ -2,7 +2,7 @@ import { t } from "../shared/say.ts"
 import { checkRecent } from "./copies.ts"
 import { el } from "./dom.ts"
 import { loadGallery, notIn, saveAll } from "./gallery.ts"
-import { ask, cameBack, confirm, page, Refused, sayNow, site, startPage, wordsOf } from "./site.ts"
+import { ask, cameBack, confirm, days, page, Refused, sayNow, site, startPage, wordsOf } from "./site.ts"
 
 export async function openAccount(app: HTMLElement) {
   const title = t("link.account"), told = cameBack(), status = el("p", { role: "status", className: "status" })
@@ -45,7 +45,7 @@ export async function openAccount(app: HTMLElement) {
     el("dl", { className: "facts" },
       el("div", {}, el("dt", {}, t("account.minis")), used),
       el("div", {}, el("dt", {}, t("account.id")), el("dd", {}, el("code", {}, id)))),
-    el("p", {}, unlimited ? t("account.stay") : t("account.terms", { free: terms.freeDays, locked: terms.lockedDays })),
+    el("p", {}, unlimited ? t("account.stay") : t("account.terms", { free: days(terms.freeDays), locked: days(terms.lockedDays) })),
     el("p", {}, t("account.known")),
     el("div", { className: "tools-row" }, el("a", { className: "primary", href: "/gallery" }, t("link.gallery")),
       el("button", { type: "button", className: "secondary", onclick: leave(false) }, t("account.signOut")), el("button", { type: "button", className: "secondary", onclick: leave(true) }, t("account.signOutAll"))),

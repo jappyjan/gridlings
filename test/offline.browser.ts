@@ -109,9 +109,11 @@ try {
   await shot(p, "offline-copy")
   await p.goto(`${site}/m/${"unknown".padEnd(id.length, "x")}`); await p.getByRole("heading", { name: "Du bist offline" }).waitFor(); await says(p, "main", /keine Kopie/); await shot(p, "offline-unknown")
   await p.goto(site + "/gallery"); await p.getByRole("heading", { name: "Du bist offline" }).waitFor()
-  await p.goto(`${site}/m/${id}`); await says(p, ".copy-note", /Offline-Kopie/)
+  const dead = await annas.newPage(); await dead.goto(`${site}/m/${"unknown".padEnd(id.length, "x")}`); await dead.getByRole("heading", { name: "Du bist offline" }).waitFor()
+  await p.goto(`${site}/m/${id}`); await says(p, ".copy-note", /Offline-Kopie/); await p.waitForTimeout(6000)
   await back()
   await p.locator(".tools").waitFor({ timeout: 20_000 }); assert.equal(await p.locator(".copy-note").count(), 0)
+  await dead.getByRole("heading", { name: "Du bist offline" }).waitFor({ state: "detached", timeout: 12_000 }); await dead.close()
   const { rev } = await s.file(id)
   await p.locator(".board").focus(); await p.keyboard.press("ArrowUp"); await p.keyboard.press("ArrowRight"); await p.keyboard.press("Space")
   await until("it is the live mini again", async () => (await s.file(id)).rev > rev && (await p.locator(".offline").textContent()) === "")
@@ -167,6 +169,10 @@ try {
   await second.getByRole("button", { name: /löschen/i }).first().click(); await second.getByRole("dialog").getByRole("button", { name: /löschen/i }).click()
   await until("the copy is gone", async () => !(await copies(p)).includes(mine))
   await until("the open page says so", async () => (await p.locator(".board").count()) === 0)
+  // The same with nobody there to hear it from the server
+  const shut = await start(p, "potion", "/de"); await until("a copy", async () => (await copies(p)).includes(shut)); await p.goto(site + "/de")
+  await second.goto(site + "/gallery"); await second.getByRole("button", { name: /löschen/i }).first().click(); await second.getByRole("dialog").getByRole("button", { name: /löschen/i }).click()
+  await until("the copy is gone", async () => !(await copies(p)).includes(shut))
   step("copies go when their mini is gone, and stay when the server only has trouble")
 
   // A link that was replaced
@@ -201,6 +207,8 @@ try {
   await drawing.locator(".board").focus(); await drawing.keyboard.press("ArrowUp"); await drawing.keyboard.press("Space"); await until("it can still be drawn", async () => (await s.file(one)).rev > was)
   // What the old version has not loaded yet is still there.
   assert.ok(await drawing.evaluate(async (e) => (await fetch(e)).ok, `/assets/${entry}`))
+  // Neither does this server have the texts in another language that the old page asks for: it opens again and finds them.
+  await Promise.all([drawing.waitForEvent("load"), drawing.locator(".language select").first().selectOption("es")]); await drawing.locator(".board").waitFor(); assert.equal(await drawing.locator("html").getAttribute("lang"), "es")
   await drawing.close(); await p.close(); await visit.goto(site + "/de"); await visit.waitForTimeout(1500); await visit.goto(site + "/de")
   await until("only the new version is stored", async () => { const n = await visit.evaluate(() => caches.keys()); return n.length === 1 && !(await stored(visit)).some((u) => u.endsWith(`/${entry}`)) })
   await ready(visit, "/index.html"); await ready(visit, "/de")

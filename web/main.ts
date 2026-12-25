@@ -30,8 +30,9 @@ async function open() {
   await settle()
   startWorker()
   document.body.classList.add("settled") // see "installed app" in style.css
-  if (id && way === "v") return (await import("./view.ts")).openView(app, id)
-  if (id) return (await import("./studio.ts")).openStudio(app, id)
+  // What the server has to say comes first: it is also the answer for a mini, after too many wrong links.
+  if (id && !page && way === "v") return (await import("./view.ts")).openView(app, id)
+  if (id && !page) return (await import("./studio.ts")).openStudio(app, id)
   if (page) greet()
   if (page === "start") return (await import("./home.ts")).openHome(app)
   if (page === "guide") return (await import("./guide.ts")).openGuide(app)

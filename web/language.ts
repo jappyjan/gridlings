@@ -2,6 +2,7 @@
 import { placeOf } from "../shared/places.ts"
 import { isLang, knows, LANGS, LANGUAGES, learn, speak, spoken, t, type Lang, type Texts } from "../shared/say.ts"
 import { el, read, write } from "./dom.ts"
+import { reachable } from "./reach.ts"
 
 const TEXTS: Record<Lang, () => Promise<Texts>> = {
   en: () => import("../shared/lang/en/app.ts").then((m) => m.en),
@@ -50,7 +51,8 @@ export function languageChoice() {
   const select = el("select", { "aria-label": t("language"), onchange: async () => {
     const lang = select.value as Lang
     said.textContent = ""
-    if (!(await fetchTexts(lang).then(() => true, () => false))) { select.value = spoken(); said.textContent = t("language.offline"); return }
+    // After an update the server has these texts under another name, which the page finds when it opens again.
+    if (!(await fetchTexts(lang).then(() => true, () => false)) && !(await reachable())) { select.value = spoken(); said.textContent = t("language.offline"); return }
     choose(lang)
     if (leaving.ready()) return location.reload()
     said.textContent = t("language.waits")

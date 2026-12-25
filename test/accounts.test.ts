@@ -73,6 +73,7 @@ test("sign-in refuses what was tampered with, replayed or leads elsewhere, and i
   mine.searchParams.set("code", other.searchParams.get("code")!)
   assert.equal((await ben.go("GET", mine.href)).to, "/?signin=failed", "PKCE ties the code to the browser that asked")
   assert.equal((await ben.go("GET", github.cancel(await ben.leave("/m/brave-owl-aaaaaa")))).to, "/m/brave-owl-aaaaaa?signin=cancelled")
+  assert.equal((await ben.go("GET", wrong.href, undefined, { "accept-language": "de" })).to, "/de?signin=failed", "nobody knows any more where they came from, only their language")
   const late = github.approve(await ben.leave(), 102)
   await s.advance(11 * 60_000)
   assert.equal((await ben.go("GET", late)).to, "/?signin=failed")

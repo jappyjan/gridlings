@@ -145,7 +145,8 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
     // A page shows the text itself, not JSON.
     const path = (req.url ?? "").split("?")[0]!
     if (!/^\/(api\/|mcp$|healthz$)/.test(path)) return void sayOnPage(req, res, status, (l) => sayIn(l, ["no.title"]), (l) => (typeof why.why === "string" ? why.why : sayIn(l, why.why))).catch(() => res.destroy())
-    send(res, status, refusal(why))
+    // Agents get their English text and nothing else.
+    send(res, status, path === "/mcp" ? { error: why.message } : refusal(why))
   })
 })
 // Connections that do nothing. An agent may wait up to 50 seconds for its answer.

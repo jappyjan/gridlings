@@ -3,7 +3,7 @@ import { lockedText, type Site } from "../shared/protocol.ts"
 import { t, tell } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import type { Live } from "./live.ts"
-import { ask, cameBack, intent, note, ownWords, Refused, secrets, signInLink, site, takeSecret, when, wordsOf } from "./site.ts"
+import { ask, cameBack, days, intent, note, ownWords, Refused, secrets, signInLink, site, takeSecret, when, wordsOf } from "./site.ts"
 
 const URGENT_MS = 3 * 3_600_000
 
@@ -79,7 +79,7 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     say("")
     if (!here?.account) {
       const terms = here?.terms
-      dialog.querySelector(".terms")!.textContent = terms ? t("bar.terms", { free: terms.freeDays, locked: terms.lockedDays, most: terms.minis }) : ""
+      dialog.querySelector(".terms")!.textContent = terms ? t("bar.terms", { free: days(terms.freeDays), locked: days(terms.lockedDays), most: terms.minis }) : ""
       return dialog.showModal()
     }
     keepButton.ariaDisabled = "true"

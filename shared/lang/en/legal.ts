@@ -50,13 +50,13 @@ export const en = {
 
   time: "How long things stay",
   timeList: [
-    "A mini nobody keeps is removed {hours} hours after its last change, with its history and earlier versions.",
-    "A mini in an account can be changed for {free} days, is then read-only for {locked} days, and is then deleted with its history and earlier versions. An account may have other limits.",
+    "A mini nobody keeps is removed {hours} after its last change, with its history and earlier versions.",
+    "A mini in an account can be changed for {free}, is then read-only for {locked}, and is then deleted with its history and earlier versions. An account may have other limits.",
     "We remember for 90 days that a mini was removed: only the codes in its links, the reason and the time, so that its links can say so.",
     "Your account stays until you delete it. You can do that yourself on the account page. It deletes the account, the number of your GitHub account, all sign-ins and all your minis at once.",
-    "Backups are made against loss of data. What was deleted stays in them for up to {backup} days.",
+    "Backups are made against loss of data. What was deleted stays in them for up to {backup}.",
   ],
-  withoutTime: "Minis stay until the owner of this site removes them. Backups are made against loss of data and are kept for up to {backup} days.",
+  withoutTime: "Minis stay until the owner of this site removes them. Backups are made against loss of data and are kept for up to {backup}.",
 
   others: "Who else handles the data",
   othersWho: "The companies that provide the server and the storage for backups process the data for us. We do not sell it or pass it on to anyone else.",

@@ -50,13 +50,13 @@ export const es: LegalTexts = {
 
   time: "Cuánto tiempo se conserva todo",
   timeList: [
-    "Una mini que nadie conserva se elimina {hours} horas después de su último cambio, con su historial y sus versiones anteriores.",
-    "Una mini de una cuenta se puede cambiar durante {free} días, después es de solo lectura durante {locked} días y a continuación se borra con su historial y sus versiones anteriores. Una cuenta puede tener otros límites.",
+    "Una mini que nadie conserva se elimina {hours} después de su último cambio, con su historial y sus versiones anteriores.",
+    "Una mini de una cuenta se puede cambiar durante {free}, después es de solo lectura durante {locked} y a continuación se borra con su historial y sus versiones anteriores. Una cuenta puede tener otros límites.",
     "Recordamos durante 90 días que una mini se eliminó: solo los códigos de sus enlaces, el motivo y la hora, para que sus enlaces puedan indicarlo.",
     "Su cuenta permanece hasta que usted la borre. Puede hacerlo en la página de la cuenta. Con ello se borran a la vez la cuenta, el número de su cuenta de GitHub, todas las sesiones y todas sus minis.",
-    "Se hacen copias de seguridad para evitar la pérdida de datos. Lo que se ha borrado permanece en ellas hasta {backup} días.",
+    "Se hacen copias de seguridad para evitar la pérdida de datos. Lo que se ha borrado permanece en ellas hasta {backup}.",
   ],
-  withoutTime: "Las minis permanecen hasta que el responsable de este sitio las elimina. Se hacen copias de seguridad para evitar la pérdida de datos y se conservan hasta {backup} días.",
+  withoutTime: "Las minis permanecen hasta que el responsable de este sitio las elimina. Se hacen copias de seguridad para evitar la pérdida de datos y se conservan hasta {backup}.",
 
   others: "Quién más trata los datos",
   othersWho: "Las empresas que proporcionan el servidor y el almacenamiento de las copias de seguridad tratan los datos por encargo nuestro. No los vendemos ni los cedemos a nadie más.",

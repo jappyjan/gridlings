@@ -108,12 +108,14 @@ export function shownName(name: string): string {
   return !given ? name : t(given === "Author" ? "name.author" : given === "Guest" ? "name.guest" : given === "Agent" ? "name.agent" : "name.browserAgent") + number
 }
 export const DAY = 86_400_000
+/** "90 days", to stand in another text */
+export const days = (n: number) => ({ say: ["days", { n }] as const })
 /** For a mini in one's own gallery */
 export function ownWords(life: Life | null, lockedDays: number): { text: string; urgent: boolean } {
   if (life?.state === "locked") return { text: t("own.locked", { when: when(life.until) }), urgent: true }
   if (life?.state !== "kept" || !life.until) return { text: "", urgent: false }
   const urgent = life.until - Date.now() <= 30 * DAY
-  return { text: t(urgent ? "own.freeUrgent" : "own.free", { date: onDate(life.until), days: lockedDays }), urgent }
+  return { text: t(urgent ? "own.freeUrgent" : "own.free", { date: onDate(life.until), days: days(lockedDays) }), urgent }
 }
 
 // ---- parts of pages ----

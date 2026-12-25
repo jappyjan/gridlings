@@ -50,13 +50,13 @@ export const de: LegalTexts = {
 
   time: "Wie lange etwas bleibt",
   timeList: [
-    "Ein Mini, das niemand behält, wird {hours} Stunden nach der letzten Änderung entfernt, mit seinem Verlauf und den früheren Versionen.",
-    "Ein Mini in einem Konto kann {free} Tage lang geändert werden, ist dann {locked} Tage lang schreibgeschützt und wird danach mit seinem Verlauf und den früheren Versionen gelöscht. Für ein Konto können andere Grenzen gelten.",
+    "Ein Mini, das niemand behält, wird {hours} nach der letzten Änderung entfernt, mit seinem Verlauf und den früheren Versionen.",
+    "Ein Mini in einem Konto kann {free} lang geändert werden, ist dann {locked} lang schreibgeschützt und wird danach mit seinem Verlauf und den früheren Versionen gelöscht. Für ein Konto können andere Grenzen gelten.",
     "Wir merken uns 90 Tage lang, dass ein Mini entfernt wurde: nur die Codes in seinen Links, den Grund und den Zeitpunkt, damit die Links es mitteilen können.",
     "Ihr Konto bleibt, bis Sie es löschen. Das können Sie auf der Kontoseite selbst tun. Dabei werden das Konto, die Nummer Ihres GitHub-Kontos, alle Anmeldungen und alle Ihre Minis auf einmal gelöscht.",
-    "Zum Schutz vor Datenverlust werden Sicherungen gemacht. Was gelöscht wurde, bleibt darin bis zu {backup} Tage lang erhalten.",
+    "Zum Schutz vor Datenverlust werden Sicherungen gemacht. Was gelöscht wurde, bleibt darin bis zu {backup} lang erhalten.",
   ],
-  withoutTime: "Minis bleiben, bis der Betreiber dieser Website sie entfernt. Zum Schutz vor Datenverlust werden Sicherungen gemacht und bis zu {backup} Tage lang aufbewahrt.",
+  withoutTime: "Minis bleiben, bis der Betreiber dieser Website sie entfernt. Zum Schutz vor Datenverlust werden Sicherungen gemacht und bis zu {backup} lang aufbewahrt.",
 
   others: "Wer sonst mit den Daten umgeht",
   othersWho: "Die Unternehmen, die den Server und den Speicher für die Sicherungen bereitstellen, verarbeiten die Daten für uns. Wir verkaufen sie nicht und geben sie an niemanden sonst weiter.",

@@ -1,17 +1,11 @@
-// Whether there is a connection. The browser only knows about its own network, so the server is asked as well.
+// What a page does without a connection, and when it is back.
 import { t, type Said } from "../shared/say.ts"
 import { el } from "./dom.ts"
+import { reachable } from "./reach.ts"
 import { page } from "./site.ts"
 
 /** The service worker says so when it had to open a page from this device. */
 export const openedOffline = () => "offline" in document.getElementById("app")!.dataset
-
-/** False if nobody answers, or only something in between that does not reach the server either */
-export async function reachable(): Promise<boolean> {
-  if (!navigator.onLine) return false
-  const r = await fetch("/healthz", { cache: "no-store", signal: AbortSignal.timeout(5000) }).catch(() => null)
-  return !!r && ![502, 503, 504].includes(r.status)
-}
 
 /** Calls `show` when the connection is lost and when it is back, and at first only if there is none. */
 export function watchNet(show: (offline: boolean) => void) {

@@ -271,6 +271,20 @@ test("undo restores the exact drawing, and leaves later work by others alone", (
   assert.deepEqual(changedPixels(blank(), undone), [[3, 2]])
 })
 
+test("a value at its limit can still be changed after rounding to layers led past it", () => {
+  for (let l = 8; l <= 32; l++) for (const core of [0.4, 6]) {
+    const layer = l / 100, start = applyAll(blank(), cleanOps([{ t: "print", patch: { core } }, { t: "swatch", swatch: { key: "k", name: "Black", hex: "#000", height: 6 } }])).doc
+    const stuck = applyAll(start, cleanOps([{ t: "print", patch: { layer } }])).doc
+    for (const op of [{ t: "print", patch: { gap: 0.2 } }, { t: "swatch", swatch: { ...stuck.palette[0]!, name: "Coal" } }, { t: "print", patch: { core: 3 } }]) {
+      const { doc, inverse } = applyAll(stuck, cleanOps([op]))
+      assert.notDeepEqual(doc, stuck)
+      assert.deepEqual(applyAll(doc, cleanOps(inverse)).doc, stuck)
+    }
+    assert.deepEqual(cleanDoc(stuck), stuck)
+  }
+  for (const core of [0.2, 6.5]) assert.throws(() => apply(blank(), { t: "print", patch: { core } }), /0\.4 to 6/)
+})
+
 test("bad edits are refused", () => {
   for (const op of [
     { t: "swatch", swatch: { key: "é", name: "x", hex: "#fff", height: 1 } },

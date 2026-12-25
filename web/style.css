@@ -21,9 +21,14 @@
   --wide: "Archivo Wide", "Archivo Wide Meanwhile", Arial, sans-serif;
   --body: "Archivo Variable", "Archivo Meanwhile", "Helvetica Neue", Arial, sans-serif;
   --display: "Pixelify Sans", var(--body);
+  /* What a notch covers of the drawing and the tools */
+  --left: env(safe-area-inset-left, 0px);
 }
 
 * { box-sizing: border-box; }
+/* As one sign "fi" looks like an A in the letters of --display. The others do without it, too.
+ * Important, because every `font` further down would set it back. */
+h1, h2, .wordmark { font-variant-ligatures: none !important; }
 html, body { height: 100%; margin: 0; }
 body { font: 400 15px/1.45 var(--body); color: var(--ink); background: var(--case); }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
@@ -41,8 +46,6 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 /* iOS zooms in on a focused field with smaller text. */
 @media (any-pointer: coarse) { input, select { font-size: 16px; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* As one sign "fi" looks like an A in these letters. */
-.wordmark, .home h1 { font-variant-ligatures: none; }
 .wordmark { font: 600 26px/1 var(--display); color: inherit; text-decoration: none; letter-spacing: .01em; }
 
 .primary, .secondary, .quiet { border: 0; border-radius: 4px; padding: 8px 14px; font-weight: 650; min-height: 36px; }
@@ -78,10 +81,10 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 .mat { position: relative; min-height: 0; overflow: hidden; color: var(--on-mat); background-color: var(--mat);
   background-image: linear-gradient(var(--mat-line) 1px, transparent 1px), linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
   background-size: 48px 48px; background-position: 50% 50%; }
-.board { position: absolute; inset: 0 0 44px 122px; width: calc(100% - 122px); height: calc(100% - 44px); touch-action: none; cursor: crosshair; }
+.board { position: absolute; inset: 0 0 44px calc(122px + var(--left)); width: calc(100% - 122px - var(--left)); height: calc(100% - 44px); touch-action: none; cursor: crosshair; }
 .board[data-tool="move"] { cursor: move; }
 .board:focus-visible { outline-offset: -4px; outline-color: var(--blade); }
-.dock { position: absolute; z-index: 1; left: 14px; inset-block: 8px 52px; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.dock { position: absolute; z-index: 1; left: calc(14px + var(--left)); inset-block: 8px 52px; display: flex; align-items: center; gap: 8px; pointer-events: none; }
 .tools, .paint { display: flex; flex-direction: column; gap: 3px; padding: 5px; background: var(--paper); color: var(--ink); border-radius: 6px; box-shadow: 0 3px 0 rgb(0 0 0 / .25); max-height: 100%; overflow: auto; scrollbar-width: none; pointer-events: auto; }
 .paint { overflow: hidden; }
 /* Only the colours scroll, so the button to add one stays in sight. */
@@ -98,15 +101,15 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 .tools [role="separator"] { border-top: 1px solid var(--rule); margin: 2px 4px; }
 @media (hover: hover) { .paint button:hover, .tools button:not([aria-pressed="true"], [aria-disabled="true"]):hover { background: var(--case); } }
 .show-all { position: absolute; right: 12px; bottom: 56px; min-height: 36px; padding: 6px 14px; border: 0; border-radius: 4px; background: var(--paper); color: var(--ink); font-weight: 650; box-shadow: 0 3px 0 rgb(0 0 0 / .25); }
-.foot { position: absolute; inset: auto 0 0; min-height: 44px; padding: 0 14px 0 84px; display: flex; align-items: center; gap: 16px; font-size: 13.5px; background: var(--mat-deep); }
+.foot { position: absolute; inset: auto 0 0; min-height: 44px; padding: 0 max(14px, env(safe-area-inset-right)) 0 calc(84px + var(--left)); display: flex; align-items: center; gap: 16px; font-size: 13.5px; background: var(--mat-deep); }
 .where { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .offline { font-weight: 650; color: var(--blade); }
 .log { display: flex; gap: 8px; margin-left: auto; min-width: 0; border: 0; background: none; padding: 8px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(228 243 218 / .4); }
 .last { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.side { overflow-y: auto; background: var(--case); border-left: 1px solid var(--rule); padding: 0 16px 24px; display: flex; flex-direction: column; gap: 14px; }
+.side { overflow-y: auto; background: var(--case); border-left: 1px solid var(--rule); padding: 0 max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) 16px; display: flex; flex-direction: column; gap: 14px; }
 .side > * { flex: none; }
-.view { position: relative; margin: 0 -16px; }
+.view { position: relative; margin: 0 calc(-1 * max(16px, env(safe-area-inset-right))) 0 -16px; }
 .view:not(:has(.no3d)) { min-height: 270px; } /* also while the scene is in the dialog */
 .scene { position: relative; background: radial-gradient(circle at 50% 78%, #2f7a67, var(--mat) 45%, var(--mat-deep)); }
 .scene canvas { display: block; width: 100%; height: 270px; cursor: grab; touch-action: pan-y; }
@@ -239,7 +242,7 @@ a.secondary { color: inherit; }
 [hidden] { display: none !important; }
 
 /* How long the mini stays */
-.life { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 16px; font-size: 14px; background: #fdf0c4; border-bottom: 1px solid #e2cd84; }
+.life { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px max(16px, env(safe-area-inset-right)) 7px max(16px, env(safe-area-inset-left)); font-size: 14px; background: #fdf0c4; border-bottom: 1px solid #e2cd84; }
 .life p { flex: 0 1 auto; }
 .life > p:first-child { flex: 1 1 320px; }
 .life .said { font-weight: 650; flex-basis: 100%; order: 1; }
@@ -264,7 +267,7 @@ a.secondary { color: inherit; }
 .viewing .title { flex: 1 1 120px; margin: 0 0 0 8px; border: 0; overflow: hidden; white-space: nowrap; }
 .viewing .mat, .viewing .side { grid-row: 2 / -1; }
 .viewing .board { inset: 0 0 44px; width: 100%; height: calc(100% - 44px); cursor: default; touch-action: pan-x pan-y; }
-.viewing .foot { padding-left: 14px; }
+.viewing .foot { padding-left: max(14px, env(safe-area-inset-left)); }
 .viewing .colours li { grid-template-columns: 30px 1fr auto; }
 .viewing .chip { width: 30px; height: 30px; cursor: default; }
 .viewing .side section > .facts { margin-top: 10px; }
@@ -327,7 +330,7 @@ a.secondary { color: inherit; }
   .here { min-height: 44px; max-width: 45vw; }
   .bar .primary, .bar .secondary { padding: 8px 12px; min-height: 44px; }
 
-  .foot { padding: 0 12px 0 4px; min-height: 44px; gap: 8px; }
+  .foot { padding: 0 max(12px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); min-height: 44px; gap: 8px; }
   .steps { display: flex; }
   .steps button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; }
   .steps svg { width: 22px; height: 22px; }
@@ -337,7 +340,8 @@ a.secondary { color: inherit; }
   .where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .log { min-height: 44px; }
 
-  .side { border-left: 0; }
+  .side { border-left: 0; padding-left: max(16px, env(safe-area-inset-left)); }
+  .view { margin-left: calc(-1 * max(16px, env(safe-area-inset-left))); }
   .view:not(:has(.no3d)) { min-height: 38dvh; }
   .view .scene canvas { height: 38dvh; }
 
@@ -487,7 +491,7 @@ a.secondary { color: inherit; }
 .with :focus-visible { outline-color: var(--blade); }
 .together { position: relative; }
 .together canvas { display: block; width: 100%; aspect-ratio: 24 / 26; border-radius: 4px; }
-.pause { position: absolute; right: 12px; bottom: 12px; min-width: 84px; min-height: 44px; border: 0; border-radius: 4px; background: #17130a; color: #fff; font-size: 15px; font-weight: 650; }
+.pause { position: absolute; right: 12px; bottom: 12px; min-width: 84px; min-height: 44px; border: 0; border-radius: 4px; padding: 0 14px; background: #17130a; color: #fff; font-size: 15px; font-weight: 650; }
 
 .shelf { padding: clamp(48px, 7vw, 100px) var(--pad) 32px; }
 .starters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; margin-top: 20px; }
@@ -513,7 +517,10 @@ a.secondary { color: inherit; }
 }
 /* Phones: the scene fills the screen in front of the text and shows it through. web/home.ts moves the text. */
 @media (max-width: 860px) and (orientation: portrait) {
-  .start .top { position: absolute; z-index: 2; }
+  .start .top { position: absolute; z-index: 2; gap: 2px 16px; }
+  .start .offer { position: static; flex: 0 0 100%; padding: 8px 0; }
+  /* Out of the way of the buttons, which are at the bottom of the first screen */
+  .notice { top: calc(max(6px, env(safe-area-inset-top)) + 96px); bottom: auto; }
   .offline-bar:not(:empty) ~ .ways-in .install { display: none; }
   .film { display: grid; overflow-x: clip; }
   .film > * { grid-area: 1 / 1; }
@@ -543,6 +550,7 @@ a.secondary { color: inherit; }
 /* Only where the browser offers it. It comes first in a row that ends on the right, and on phones it hangs below that row, so nothing moves. */
 @media (max-width: 860px) { .install { position: absolute; z-index: 2; top: calc(100% - 12px); right: var(--pad); } }
 .install[hidden] { display: none; }
+@media (max-width: 860px) and (orientation: portrait) { .top:has(.offer:not([hidden])) .install { top: auto; bottom: 1px; } }
 /* Without a script nothing moves: the picture, then the texts one after the other. */
 @media (scripting: none) {
   .film { display: grid; }
@@ -582,7 +590,7 @@ a.secondary { color: inherit; }
 .language select { min-height: 34px; max-width: 100%; padding: 4px 6px; border: 1px solid; border-radius: 4px; background: none; }
 .language option { background: var(--paper); color: var(--ink); }
 .offer { position: absolute; z-index: 2; top: max(4px, env(safe-area-inset-top)); right: var(--pad, max(24px, env(safe-area-inset-right))); padding: 6px 0; font-size: 14px; color: inherit; text-underline-offset: 3px; }
-.start .offer { top: calc(max(14px, env(safe-area-inset-top)) + 50px); right: auto; left: var(--pad); }
+.start .offer { top: calc(100% - 10px); right: auto; left: var(--pad); }
 .offline-bar { padding: 10px 16px; background: #17130a; color: #fff; font-size: 15px; font-weight: 600; }
 .home .offline-bar { width: 100%; border-radius: 5px; }
 /* Within the header, because the film on a phone starts below that */

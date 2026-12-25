@@ -31,7 +31,7 @@ export async function openImprint(app: HTMLElement) {
 export async function openPrivacy(app: HTMLElement) {
   const [s, x] = await load(), terms = s?.terms, accounts = !!s && s.accounts !== "off"
   if (!s || !terms || !x) return unread(app, t("link.privacy"), x)
-  const values = { hours: terms.anonymousHours, free: terms.freeDays, locked: terms.lockedDays, backup: terms.backupDays }
+  const days = (n: number) => t("days", { n }), values = { hours: t("hours", { n: terms.anonymousHours }), free: days(terms.freeDays), locked: days(terms.lockedDays), backup: days(terms.backupDays) }
   page(app, t("link.privacy"), el("div", { className: "text" },
     p(x.first),
     part(x.responsible, operator(s, x)),

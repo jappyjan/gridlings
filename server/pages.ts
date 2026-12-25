@@ -173,11 +173,11 @@ function startPage(b: Build, lang: Lang, { origin, accounts, terms }: About): st
   const step = (title: string, says: string, more = "", long = "") => `<div class="step${long}"><div class="words"><h2>${esc(title)}</h2><p>${esc(says)}</p>${more}</div></div>`
   const number = (what: string, n: string | number) => `<div><dt>${esc(what)}</dt><dd>${n}</dd></div>`
   const answer = (q: PublicTexts["faq"][number]) => inline(lang, (on ? picked(lang, q.answer, terms.anonymousHours) : q.without ?? picked(lang, q.answer, terms.anonymousHours))
-    .replace(/\{(n|free|locked)\}/g, (_, k) => String({ n: terms.anonymousHours, free: terms.freeDays, locked: terms.lockedDays }[k as "n"])))
+    .replace(/\{(n|free|locked)\}/g, (_, k) => (k === "n" ? String(terms.anonymousHours) : sayIn(lang, ["days", { n: k === "free" ? terms.freeDays : terms.lockedDays }]))))
   // For whoever is not signed in. The script of the page changes it for the others.
   const keeping = accounts === "on" ? say(lang, "home.noAccount", { n: terms.anonymousHours }) : accounts === "down" ? say(lang, "home.down") : ""
   const main = `<header class="top"><p class="wordmark">Gridlings</p><div class="ways-in"><button type="button" class="link install" hidden>${esc(x.install)}</button><button type="button" class="link" id="open-file">${esc(x.file)}</button><nav class="account" aria-label="${say(lang, "home.accountNav")}">`
-    + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div></header>${offers({ lang })}`
+    + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div>${offers({ lang })}</header>`
     + `<section class="film"><div class="scene3d" role="img" aria-label="${esc(x.film)}"><canvas></canvas><canvas class="solid"></canvas><noscript>${image(b, "starters/axolotl.webp", "")}</noscript></div><div class="steps-text">`
     + `<div class="step"><div class="words"><h1>${esc(x.heading[0])}<br> ${esc(x.heading[1])}</h1><p>${esc(x.lead)}</p>${both}</div></div>`
     + step(x.heights.title, x.heights.says, `<ul class="heights">${starterIn(lang, "axolotl").palette.map((s) => `<li style="--c:${s.hex};--h:${s.height}"><span>${esc(s.name)}</span><i></i><b>${say(lang, "mm", { n: s.height })}</b></li>`).join("")}</ul><p class="aside">${esc(x.heights.note)}</p>`)

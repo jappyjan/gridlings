@@ -95,6 +95,10 @@ const num = (v: unknown, lo: number, hi: number, what: What) =>
   typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : bad("bad.range", { what: named(what), lo, hi })
 const int = (v: unknown, lo: number, hi: number, what: What) =>
   Number.isInteger(num(v, lo, hi, what)) ? (v as number) : bad("bad.whole", { what: named(what) })
+/** Rounding a limit to whole layers can lead past it, by half a layer at most. That still counts as the limit, or nothing
+ * could be changed any more once it is stored. */
+const sized = (v: unknown, lo: number, hi: number, what: What) =>
+  num(typeof v !== "number" ? v : v > hi && v <= hi + 0.16 ? hi : lo > 0 && v < lo && v >= lo - 0.16 ? lo : v, lo, hi, what)
 /** At most `most` characters, none cut in half, and none that turn the text around them. */
 export const shorten = (v: string, most: number) =>
   v.slice(0, 1000).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, most).replace(/[\ud800-\udbff]$/, "")
@@ -118,14 +122,14 @@ export const snap = (mm: number, layer: number) => +(Math.max(1, Math.round(mm /
 
 const cleanSwatch = (s: Swatch, layer: number): Swatch => ({
   key: colourKey(s?.key), name: text(s.name, "what.colourName") || "Colour",
-  hex: hexColour(s.hex), height: snap(num(s.height, 0, 6, "what.colourHeight"), layer),
+  hex: hexColour(s.hex), height: snap(sized(s.height, 0, 6, "what.colourHeight"), layer),
 })
 const cleanPrint = (p: Print): Print => {
   const layer = num(p.layer, 0.08, 0.32, "what.layer")
   return {
     layer,
     pixel: num(p.pixel, 0.4, 5, "what.pixel"),
-    core: snap(num(p.core, 0.4, 6, "what.plate"), layer),
+    core: snap(sized(p.core, 0.4, 6, "what.plate"), layer),
     back: oneOf(p.back, ["double", "picture", "plain"], "what.back"),
     gap: num(p.gap, 0, 0.5, "what.gap"),
     stand: oneOf(p.stand, ["base", "none"], "what.stand"),
@@ -158,7 +162,7 @@ export function cleanOps(ops: unknown): Op[] {
       }
       case "swatch": {
         const s = op.swatch
-        return { t: "swatch", swatch: { key: colourKey(s?.key), name: text(s.name, "what.colourName"), hex: hexColour(s.hex), height: num(s.height, 0, 6, "what.colourHeight") } }
+        return { t: "swatch", swatch: { key: colourKey(s?.key), name: text(s.name, "what.colourName"), hex: hexColour(s.hex), height: sized(s.height, 0, 6, "what.colourHeight") } }
       }
       case "unswatch": return { t: "unswatch", key: colourKey(op.key) }
       case "size": return {
@@ -189,7 +193,7 @@ export const LARGEST_FILE = 64 * 1024
 
 /** What the 3MF of a mini is called */
 export const fileName = (d: Doc) =>
-  (d.name.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "mini") + ".3mf"
+  (d.name.replaceAll("ß", "ss").normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "mini") + ".3mf"
 
 /** Without history, names of people or anything else about the mini. */
 export const toFile = (d: Doc) => JSON.stringify({ format: FORMAT, version: VERSION, mini: cleanDoc(d) }, null, 1) + "\n"

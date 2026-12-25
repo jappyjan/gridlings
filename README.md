@@ -336,7 +336,7 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
-| `web/sw.ts`, `web/worker.ts`, `web/net.ts`, `web/copies.ts` | opening without a connection, and the copies of recent minis |
+| `web/sw.ts`, `web/worker.ts`, `web/net.ts`, `web/reach.ts`, `web/copies.ts` | opening without a connection, and the copies of recent minis |
 | `web/install.ts`, `web/language.ts` | installing, and choosing the language |
 | `web/legal.ts` | the privacy notice and the imprint |
 | `scripts/pictures.ts` | makes the pictures |

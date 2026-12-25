@@ -75,7 +75,7 @@ export async function openGallery(app: HTMLElement) {
     const field = el("input", { type: "text", value: name(), maxLength: 60, readOnly: locked || !m.doc, "aria-label": t("gallery.name"), onchange: async () => {
       const before = m.doc!.name
       try {
-        m.doc!.name = (await ask<{ name: string }>("PATCH", `/api/gallery/${m.id}`, { name: field.value, by: { name: me.name } })).name
+        m.doc!.name = (await ask<{ name: string }>("PATCH", `/api/gallery/${m.id}`, { name: field.value.trim() || t("mini.untitled"), by: { name: me.name } })).name
         status.textContent = t("gallery.renamed", { name: m.doc!.name })
       } catch (e) { m.doc!.name = before; fail(e) }
       field.value = name()
@@ -89,6 +89,7 @@ export async function openGallery(app: HTMLElement) {
     const remove = el("button", { type: "button", className: "quiet", onclick: async () => {
       if (!(await confirm(m.doc ? t("gallery.deleteAsk", { name: name() }) : t("gallery.deleteAskThis"), t("delete"), el("p", {}, t(m.doc ? "gallery.deleteWhy" : "gallery.deleteDamaged"))))) return
       try { await ask("DELETE", `/api/gallery/${m.id}`) } catch (e) { return fail(e) }
+      void checkRecent() // also the copy from its view-only link
       minis = minis.filter((x) => x !== m)
       const next = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector("input")
       li.remove()

@@ -116,6 +116,22 @@ try {
   await p.goto(site + "/fr"); assert.equal(await lang(), "fr", "the address decides"); await p.goto(site + "/imprint"); assert.equal(await lang(), "de", "the choice stays"); await p.reload(); assert.equal(await lang(), "de")
   step("the language follows the address, the choice, the page before and the browser, in this order")
 
+  // After too many wrong links the server answers for every mini, and the page leaves its words alone. On a phone, nothing covers anything.
+  const lost = await browser.newContext({ locale: "de", viewport: { width: 360, height: 740 }, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.77" }, serviceWorkers: "block" }), r = await page(lost)
+  await r.goto(site + "/"); await r.locator('.offer[lang="de"]').waitFor()
+  assert.ok(await r.evaluate(() => {
+    const box = (e: Element) => e.getBoundingClientRect(), offer = box(document.querySelector(".offer:not([hidden])")!)
+    return [...document.querySelectorAll(".ways-in > *, .ways-in a, .words h1")].map(box).filter((b) => b.width).every((b) => b.bottom <= offer.top || b.top >= offer.bottom)
+  }), "the offer covers nothing")
+  await r.goto(site + "/guides/multicolour-3mf-bambu-studio-orcaslicer"); assert.equal(await r.locator("h1").evaluate((e) => getComputedStyle(e).fontVariantLigatures), "none", "fi would look like an A")
+  await r.goto(site + "/de?missing"); await r.locator(".status:not(:empty)").waitFor()
+  assert.ok(await r.evaluate(() => document.querySelector(".notice")!.getBoundingClientRect().bottom <= document.querySelector(".step h1")!.getBoundingClientRect().top), "the notice leaves the start buttons free")
+  const { id: fine } = await (await lost.request.post(`${site}/api/minis`, { data: {} })).json() as { id: string }
+  await Promise.all(Array.from({ length: 35 }, (_, i) => lost.request.get(`${site}/m/wrong-link-${"x".repeat(14)}${10 + i}`, { maxRedirects: 0 })))
+  await r.goto(`${site}/m/${fine}`); await r.getByRole("heading", { name: say("de", "no.title") }).waitFor(); await r.waitForTimeout(1500)
+  assert.equal(await r.locator("h1").textContent(), say("de", "no.title")); await lost.close()
+  step("what the server says stays, and nothing covers the header or the buttons of a phone")
+
   // A page loads the texts of one language only, and the drawing does not wait for the 3D preview.
   const own = await context("fr", 1440, 900, { serviceWorkers: "block" }), q = await page(own), files = new Set<string>()
   q.on("request", (r) => files.add(new URL(r.url()).pathname))
