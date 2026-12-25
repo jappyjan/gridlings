@@ -3,7 +3,7 @@ import { lockedText, type Site } from "../shared/protocol.ts"
 import { t, tell } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import type { Live } from "./live.ts"
-import { ask, cameBack, days, intent, note, ownWords, Refused, secrets, signInLink, site, takeSecret, when, wordsOf } from "./site.ts"
+import { ask, cameBack, days, intent, note, ownWords, plansHint, Refused, secrets, sells, signInLink, site, takeSecret, when, wordsOf } from "./site.ts"
 
 const URGENT_MS = 3 * 3_600_000
 
@@ -22,8 +22,8 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
   const words = el("p", {}), said = el("p", { role: "status", className: "said" })
   const keepButton = el("button", { type: "button", className: "primary", onclick: () => void keep() }, t("bar.keep"))
   const saveButton = el("button", { type: "button", className: "secondary", onclick: save }, t("save.file"))
-  const gallery = el("a", { href: "/gallery" }, t("link.gallery"))
-  const bar = el("section", { className: "life", "aria-label": t("bar.label"), hidden: true }, words, said, gallery, keepButton, saveButton)
+  const gallery = el("a", { href: "/gallery" }, t("link.gallery")), plans = el("p", { hidden: true }, ...plansHint())
+  const bar = el("section", { className: "life", "aria-label": t("bar.label"), hidden: true }, words, said, plans, gallery, keepButton, saveButton)
   let here: Site | null = null
   /** What the server says to the signed-in person alone */
   let own: { life: Live["life"]; mine: boolean } = { life: null, mine: false }
@@ -37,7 +37,7 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
 
   const dialog = el("dialog", { closedby: "any", "aria-labelledby": "keep-title" },
     el("h1", { id: "keep-title" }, t("bar.keep")),
-    el("p", {}, t("bar.dialog")),
+    el("p", { className: "about-keeping" }),
     el("p", { className: "terms" }),
     el("div", { className: "answers" },
       el("button", { type: "button", className: "primary", autofocus: true, onclick: () => void leave() }, t("sign.in")),
@@ -78,8 +78,10 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     if (keepButton.ariaDisabled) return
     say("")
     if (!here?.account) {
-      const terms = here?.terms
-      dialog.querySelector(".terms")!.textContent = terms ? t("bar.terms", { free: days(terms.freeDays), locked: days(terms.lockedDays), most: terms.minis }) : ""
+      const terms = here?.terms, about = dialog.querySelector(".terms")!
+      dialog.querySelector(".about-keeping")!.textContent = t(here?.shop ? "bar.dialogShop" : "bar.dialog")
+      about.textContent = terms ? t("bar.terms", { free: days(terms.freeDays), locked: days(terms.lockedDays), most: terms.minis }) : ""
+      if (sells(here)) about.append(" ", ...plansHint())
       return dialog.showModal()
     }
     keepButton.ariaDisabled = "true"
@@ -133,6 +135,9 @@ export function lifeBar(id: string, live: Live, save: () => void, toast: (text: 
     saveButton.hidden = !(life?.state === "anonymous" || life?.state === "locked" || urgent)
     // Also where a full gallery is in the way
     gallery.hidden = !mine && !(here?.account && life?.state === "anonymous")
+    const me = here?.account
+    // Only to the owner, once the limits are in the way
+    plans.hidden = !sells(here) || !me || me.unlimited || !((mine && urgent) || (mayKeep && me.minis >= here!.terms.minis))
     bar.hidden = !life && !text && !said.textContent
     self.onChange()
   }

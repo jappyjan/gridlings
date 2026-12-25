@@ -5,7 +5,7 @@ import { t } from "../shared/say.ts"
 import { checkRecent } from "./copies.ts"
 import { el, me, picture } from "./dom.ts"
 import { download, ENDING, plainName, saveAsFile } from "./file.ts"
-import { ask, cameBack, confirm, onDate, ownWords, page, Refused, sayNow, signInButton, site, startPage, wordsOf } from "./site.ts"
+import { ask, cameBack, confirm, onDate, ownWords, page, plansHint, Refused, sayNow, sells, signInButton, site, startPage, wordsOf } from "./site.ts"
 
 /** Every mini as a file, in one ZIP. Returns how many could not be put in. */
 export function saveAll(minis: Kept[]): number {
@@ -56,8 +56,9 @@ export async function openGallery(app: HTMLElement) {
     } catch (e) { return fail(e) }
     status.textContent = missing ? t("gallery.zipMissing", { n: missing }) : t("gallery.zipDone")
   } }, t("gallery.zip"))
-  const locked = el("p", { className: "urgent" }, t("gallery.locked"))
+  const locked = el("p", { className: "urgent" }, t("gallery.locked")), hint = el("p", {}, ...plansHint())
   const show = () => {
+    hint.hidden = !sells(s) || unlimited || !(minis.length >= terms.minis || minis.some((m) => ownWords(m.life, terms.lockedDays).urgent))
     count.textContent = unlimited ? t("gallery.count", { n: minis.length }) : t("gallery.countOf", { n: minis.length, most: terms.minis })
     empty.hidden = minis.length > 0
     all.hidden = !minis.length
@@ -107,5 +108,5 @@ export async function openGallery(app: HTMLElement) {
   list.append(...minis.map(tile))
   show()
   page(app, title, el("div", { className: "tools-row" }, count, all, el("a", { href: "/account" }, t("link.account"))), status,
-    locked, empty, list)
+    locked, hint, empty, list)
 }

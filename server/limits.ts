@@ -72,7 +72,7 @@ export class Refusal extends BadEdit {
   status: number
   /** Seconds, for answers that ask to come back later */
   retryAfter: number
-  constructor(status: number, why: Said, retryAfter = 60) {
+  constructor(status: number, why: Reason, retryAfter = 60) {
     super("no.notApplied")
     this.why = why
     this.status = status
@@ -148,6 +148,20 @@ export const creations = new Budget(30, 1 / 120)
 export const signIns = new Budget(20, 1 / 30)
 /** Attempts to keep a mini, so nobody can guess the secret of one */
 export const claims = new Budget(30, 1 / 20)
+/** Orders and new cards: each one makes something at the payment provider */
+export const orders = new Budget(12, 1 / 60)
+/** The public forms to cancel and to withdraw. Both send mail. */
+export const notices = new Budget(5, 1 / 600)
+/** Of these, the ones that lead to no contract, for the whole site: nobody can flood the owner of the site through them */
+export const strangers = new Budget(100, 1 / 120)
+/** And the mails to one address that belongs to no contract */
+export const strangersMail = new Budget(2, 1 / 43_200)
+/** The answers to the forms for one contract, whoever sends them */
+export const noticeMail = new Budget(5, 1 / 43_200)
+/** Beyond that, the owner still hears of a contract once a day */
+export const noticeOwner = new Budget(1, 1 / 86_400)
+/** Changes of the address for the mails about a plan, for each account */
+export const addresses = new Budget(5, 1 / 14_400)
 /** Agent names a visitor has not used lately */
 const names = new Budget(30, 1 / 20)
 /** Bytes sent to everyone because of what a visitor does */

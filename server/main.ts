@@ -8,7 +8,8 @@ import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
-import { COMMON, sendFile } from "./files.ts"
+import { Billing, NOTIFY } from "./billing.ts"
+import { COMMON, policy, sendFile } from "./files.ts"
 import { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, Refusal, refuseAgent, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { isId, isView } from "./links.ts"
@@ -17,19 +18,25 @@ import { handleMcp, refuseMessages } from "./mcp.ts"
 import { appManifest, manifestAt, Pages, robots, sitemap } from "./pages.ts"
 import { removeInTime } from "./removal.ts"
 import { Rooms } from "./rooms.ts"
-import { signIn, terms } from "./settings.ts"
+import { shop, signIn, siteTerms } from "./settings.ts"
 import { CALLBACK, finishSignIn, startSignIn } from "./signin.ts"
 import { Storage } from "./storage.ts"
+import { notified, sources } from "./sumup.ts"
 import { langOf, refusal } from "./words.ts"
 
 const PORT = Number(process.env.PORT ?? 4747)
 const HOST = process.env.HOST ?? "127.0.0.1"
 const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
 const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
+const billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives())
 const addresses = new Addresses(process.env), heavy = new Heavy(), pages = new Pages()
 
 /** The same empty page, which looks at the address: they are for one person or need no search engine. */
 const FRAMES = new Set(["/gallery", "/account", "/privacy", "/imprint"])
+/** Only where something is or was sold */
+const SHOP_FRAMES = new Set(["/pricing", "/checkout", "/terms", "/cancel", "/withdraw"])
+/** The form of the payment provider is loaded on one page only, and nothing else of theirs anywhere. */
+const CHECKOUT = { "content-security-policy": policy(billing.shop.sumup && sources(billing.shop.sumup)) }
 /** Removes itself and everything it stored from every browser that still has a worker, see the README. */
 const NO_WORKER = `self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",(e)=>e.waitUntil((async()=>{for(const n of await caches.keys())await caches.delete(n);await self.registration.unregister()})()))`
 
@@ -47,11 +54,12 @@ const send = (res: ServerResponse, code: number, v: unknown) => {
   res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(v))
 }
 
+const selling = () => (billing.here ? { sells: billing.selling } : undefined)
 /** For people who opened an address: a page in their language. Anything else gets the reason in English. */
 async function sayOnPage(req: IncomingMessage, res: ServerResponse, status: number, title: (lang: Lang) => string, why: (lang: Lang) => string) {
   if (!/text\/html/.test(req.headers.accept ?? "")) return void res.writeHead(status, { ...COMMON, "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" }).end(why("en"))
   const lang = langOf(req, /^\/(\w\w)(\/|$)/.exec(req.url ?? "")?.[1])
-  await pages.message(req, res, lang, addresses.origin(req), status, title(lang), why(lang))
+  await pages.message(req, res, lang, addresses.origin(req), status, title(lang), why(lang), selling())
 }
 
 async function route(req: IncomingMessage, res: ServerResponse) {
@@ -73,7 +81,13 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
   if (path === "/auth/github") return startSignIn(accounts, who, url, req, res)
   if (path === CALLBACK) return finishSignIn(accounts, who, url, req, res)
-  const ask = { rooms, accounts, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
+  if (path === NOTIFY && req.method === "POST" && billing.here) {
+    // From the provider's server, so there is no page to check. It says only where to look, and is always thanked.
+    const checkout = work.take(who, 0.2) ? notified(await readJson(req, 4096).catch(() => null)) : null
+    if (checkout) void billing.notified(checkout).catch((e) => complain("notified", "Could not look at a payment:", e))
+    return void res.writeHead(204).end()
+  }
+  const ask = { rooms, accounts, billing, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
   if (path === "/api/minis" && req.method === "POST") {
     if (addresses.foreign(req)) throw new Refusal(403, ["no.onPage"])
     await rooms.mayCreate()
@@ -116,9 +130,9 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
   const place = placeOf(path)
   // "/index.html" is what the service worker opens for an address it has no page for.
-  if (place || FRAMES.has(path) || path === "/index.html") {
-    const about = () => ({ origin: addresses.origin(req), accounts: accounts.status, terms: terms() })
-    if (place ? await pages.public(req, res, place, about()) : await pages.frame(req, res, langOf(req), addresses.origin(req))) return
+  if (place || FRAMES.has(path) || (SHOP_FRAMES.has(path) && billing.here) || path === "/index.html") {
+    const about = () => ({ origin: addresses.origin(req), accounts: accounts.status, terms: siteTerms(), shop: selling() })
+    if (place ? await pages.public(req, res, place, about()) : await pages.frame(req, res, langOf(req), addresses.origin(req), 200, path === "/checkout" ? CHECKOUT : {})) return
     return void res.writeHead(404, { ...COMMON, "content-type": "text/plain" }).end(sayIn("en", ["no.pages"]))
   }
   // What is written here instead of by the build. Without a build there are no pages either.
@@ -153,8 +167,8 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
 http.setTimeout(120_000)
 http.maxConnections = LIMITS.connections + LIMITS.spareConnections
 serveLive(http, rooms, accounts, addresses)
-removeInTime(rooms, accounts)
+removeInTime(rooms, accounts, billing)
 
 // "0.0.0.0" means everywhere, so include IPv6: Coolify sets it, then asks "localhost", which can be ::1.
 http.listen(PORT, HOST === "0.0.0.0" ? undefined : HOST, () => console.log(`Gridlings: http://${HOST}:${PORT}`))
-for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void rooms.close().finally(() => { accounts.close(); process.exit(0) }))
+for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => void rooms.close().finally(() => { billing.close(); accounts.close(); process.exit(0) }))

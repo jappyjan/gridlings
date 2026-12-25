@@ -1,6 +1,6 @@
 // Which language this page is in, and how somebody changes it. A page loads the texts of its own language only.
 import { placeOf } from "../shared/places.ts"
-import { isLang, knows, LANGS, LANGUAGE_COOKIE, LANGUAGES, learn, speak, spoken, t, type Lang, type Texts } from "../shared/say.ts"
+import { isLang, knows, LANGS, LANGUAGE_COOKIE, LANGUAGES, learn, speak, spoken, t, type Lang, type ShopTexts, type Texts } from "../shared/say.ts"
 import { el, read, write } from "./dom.ts"
 import { reachable } from "./reach.ts"
 
@@ -12,6 +12,14 @@ const TEXTS: Record<Lang, () => Promise<Texts>> = {
 }
 /** English is also what agents get, whatever language the page is in. */
 export async function fetchTexts(lang: Lang) { if (!knows(lang)) learn(lang, await TEXTS[lang]()) }
+const SHOP: Record<Lang, () => Promise<ShopTexts>> = {
+  en: () => import("../shared/lang/en/shop.ts").then((m) => m.en),
+  de: () => import("../shared/lang/de/shop.ts").then((m) => m.de),
+  fr: () => import("../shared/lang/fr/shop.ts").then((m) => m.fr),
+  es: () => import("../shared/lang/es/shop.ts").then((m) => m.es),
+}
+/** Only pages about paid plans need these, and only they load them. */
+export async function fetchShopTexts() { const lang = spoken(); learn(lang, await SHOP[lang]()) }
 
 const KEY = "gridlings.lang", FROM = "gridlings.from", BACK = "gridlings.choice"
 const chosen = (): Lang | null => { const v = read<unknown>(KEY, null); return isLang(v) ? v : null }

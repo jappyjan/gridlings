@@ -43,10 +43,23 @@ export const es: LegalTexts = {
 
   account: "Si inicia sesión",
   accountGitHub: "La sesión se inicia con GitHub. GitHub (GitHub, Inc., EE. UU.) sabe entonces que usted inicia sesión aquí; allí se aplica su propia declaración de privacidad. GitHub nos indica quién es usted, y nosotros conservamos únicamente el número de su cuenta de GitHub. No guardamos su nombre, su nombre de usuario, su correo electrónico, su foto ni el token de acceso de GitHub.",
+  accountGitHubShop: "Solo guardamos un correo electrónico si contrata un plan: el que indique allí.",
   accountStores: "Guardamos:",
   accountList: ["un identificador de cuenta aleatorio y el número de su cuenta de GitHub", "cuándo se creó la cuenta y qué límites se le aplican", "qué minis son suyas y desde cuándo", "por cada inicio de sesión, una forma cifrada irreversible de la cookie y cuándo caduca"],
   accountOthers: "A nadie más se le muestra qué minis son suyas. Quienes están en un dibujo solo ven que alguien lo conserva.",
   accountBasis: "Base jurídica: necesitamos estos datos para prestarle el servicio de cuenta (art. 6.1.b del RGPD).",
+
+  plan: "Si compra un plan",
+  planList: [
+    "el país y el correo electrónico que indique",
+    "su contrato: su número, el plan, el precio, el idioma, cuándo empezó y cuándo termina, y lo que se le envió para confirmarlo",
+    "sus pagos y reembolsos: importe, fecha, resultado y los números que les dio SumUp",
+    "en una suscripción, un código con el que SumUp puede volver a cobrar en su tarjeta guardada. No le sirve a nadie más",
+  ],
+  planPays: "El pago lo gestiona SumUp, una empresa de pagos de la UE. Su formulario se carga únicamente en la página en la que usted paga, y los datos de su tarjeta van de allí directamente a SumUp, nunca a nuestro servidor. SumUp conoce entonces su dirección de internet y los datos de su tarjeta y, por nuestra parte, el importe, el número de contrato y, en una suscripción, un número de cliente aleatorio. SumUp puede utilizar cookies en su formulario y es responsable de ello: se aplica su propia declaración de privacidad. Cuando una suscripción termina o se cancela, hacemos que SumUp elimine la tarjeta guardada.",
+  planMails: "Solo le escribimos sobre su plan: confirmaciones, recibos, recordatorios y respuestas. Un servicio de correo entrega estos mensajes por encargo nuestro y ve su dirección y el contenido. No contienen publicidad.",
+  planForms: "Si utiliza los formularios para cancelar o desistir, usamos lo que indique para responderle. Confirmamos la recepción a la dirección que nos dé. Si no se puede tramitar automáticamente o ha indicado un motivo, se envía también por correo al responsable de este sitio.",
+  planBasis: "Base jurídica: el contrato con usted (art. 6.1.b del RGPD) y nuestras obligaciones de llevar la contabilidad y de deshacer un contrato en un plazo de {withdraw} días (art. 6.1.c del RGPD).",
 
   time: "Cuánto tiempo se conserva todo",
   timeList: [
@@ -56,10 +69,15 @@ export const es: LegalTexts = {
     "Su cuenta permanece hasta que usted la borre. Puede hacerlo en la página de la cuenta. Con ello se borran a la vez la cuenta, el número de su cuenta de GitHub, todas las sesiones y todas sus minis.",
     "Se hacen copias de seguridad para evitar la pérdida de datos. Lo que se ha borrado permanece en ellas hasta {backup}.",
   ],
+  timePlan: [
+    "Un pedido que nunca se paga se borra 30 días después de cerrarse, con el país y el correo electrónico.",
+    "Lo que la ley nos obliga a conservar sobre una compra permanece {keep} años después del final del año en que terminó el contrato, aunque borre su cuenta: número de contrato, plan, país, idioma, precios, pagos y reembolsos con sus fechas y números. Su correo electrónico, la confirmación y el vínculo con su cuenta se borran con la cuenta.",
+  ],
   withoutTime: "Las minis permanecen hasta que el responsable de este sitio las elimina. Se hacen copias de seguridad para evitar la pérdida de datos y se conservan hasta {backup}.",
 
   others: "Quién más trata los datos",
   othersWho: "Las empresas que proporcionan el servidor y el almacenamiento de las copias de seguridad tratan los datos por encargo nuestro. No los vendemos ni los cedemos a nadie más.",
+  othersWhoShop: "Las empresas que proporcionan el servidor y el almacenamiento de las copias de seguridad y que entregan nuestros correos tratan los datos por encargo nuestro. SumUp recibe lo necesario para un pago, como se describe arriba. Aparte de eso, no los vendemos ni los cedemos a nadie más.",
 
   rights: "Sus derechos",
   rightsList: "Puede solicitar una copia de sus datos, pedir que se corrijan o se borren, pedir que se limite su uso, recibirlos en un formato habitual y oponerse a su uso cuando se base en nuestro interés legítimo. Escriba al contacto indicado arriba y mencione su identificador de cuenta, porque no podemos encontrarle por su nombre. Puede guardar usted cada mini en un archivo en cualquier momento.",

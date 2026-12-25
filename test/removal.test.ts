@@ -340,7 +340,7 @@ test("a removed mini stays away, whatever was still going on", async () => {
 
   // Its account is deleted while it is being made
   const making = s.storage.write
-  s.storage.write = async (name, make) => { await making.call(s.storage, name, make); if (name.endsWith(".json")) { s.storage.write = making; for (const id of s.accounts.deleteAccount(me, s.accounts.count(me))) await s.rooms.finishRemoval(id) } }
+  s.storage.write = async (name, make) => { await making.call(s.storage, name, make); if (name.endsWith(".json")) { s.storage.write = making; for (const id of s.accounts.deleteAccount(me, s.accounts.count(me), () => {})) await s.rooms.finishRemoval(id) } }
   await assert.rejects(s.rooms.createFor(blank(), me), status(503))
   assert.deepEqual((await readdir(s.dir)).filter((f) => /\.(json|owned)$/.test(f)), [])
   await s.stop()

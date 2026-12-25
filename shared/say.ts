@@ -1,6 +1,7 @@
 // Texts by their code, in the language of whoever reads them. Between server, page and stored history only the code
 // travels, so two people in one mini can each read it in their own language. The texts are in shared/lang.
-import type { en } from "./lang/en/app.ts"
+import type { en as app } from "./lang/en/app.ts"
+import type { en as shop } from "./lang/en/shop.ts"
 
 export const LANGS = ["en", "de", "fr", "es"] as const
 export type Lang = (typeof LANGS)[number]
@@ -12,21 +13,25 @@ export const LANGUAGES: Record<Lang, string> = { en: "English", de: "Deutsch", f
 export const LANGUAGE_COOKIE = "gridlings-lang"
 
 export type Plural = { readonly one: string; readonly other: string }
-export type Key = keyof typeof en
+type English = typeof app & typeof shop
+export type Key = keyof English
+type Same<E> = { readonly [K in keyof E]: E[K] extends string ? string : Plural }
 /** A language has every text, and a number where English has one. */
-export type Texts = { readonly [K in Key]: (typeof en)[K] extends string ? string : Plural }
+export type Texts = Same<typeof app>
+/** The texts about paid plans are apart: only few pages need them, see fetchShopTexts() in web/language.ts. */
+export type ShopTexts = Same<typeof shop>
 
 type Names<S> = S extends `${string}{${infer V}}${infer Rest}` ? V | Names<Rest> : S extends Plural ? Names<S["one"] | S["other"]> : never
 /** What can stand in for a {placeholder}: a day is written out in the language, `say` is a text of its own. */
 export type Value = string | number | { date: number } | { say: Said }
 /** A code, and what goes into its placeholders */
-export type Said = { [K in Key]: [Names<(typeof en)[K]>] extends [never] ? readonly [K] : readonly [K, { readonly [N in Names<(typeof en)[K]>]: Value }] }[Key]
+export type Said = { [K in Key]: [Names<English[K]>] extends [never] ? readonly [K] : readonly [K, { readonly [N in Names<English[K]>]: Value }] }[Key]
 /** Something to tell a person. A plain string comes from somewhere that knows no code for it, and is shown as it is. */
 export type Reason = Said | string
 
-const books: Partial<Record<Lang, Texts>> = {}
+const books: Partial<Record<Lang, Partial<Texts & ShopTexts>>> = {}
 let here: Lang = "en"
-export const learn = (lang: Lang, texts: Texts) => { books[lang] = texts }
+export const learn = (lang: Lang, texts: Texts | ShopTexts) => { books[lang] = { ...books[lang], ...texts } }
 export const knows = (lang: Lang) => !!books[lang]
 /** The language of this page. The server has none: what it says without being asked for one is English. */
 export const speak = (lang: Lang) => { here = lang }

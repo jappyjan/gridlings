@@ -8,7 +8,7 @@ import { checkRecent, copies, type Fate } from "./copies.ts"
 import { el, pathOf, recent } from "./dom.ts"
 import { offerInstall } from "./install.ts"
 import { offlineBar, watchNet } from "./net.ts"
-import { ask, cameBack, goTo, intent, sayNow, signInLink, site, startPage, when, wordsOf, type Started } from "./site.ts"
+import { ask, cameBack, goTo, intent, plansHint, sayNow, sells, signInLink, site, startPage, when, wordsOf, type Started } from "./site.ts"
 import { together } from "./together.ts"
 
 /** A picture with the drawing in it, or the drawing alone, as files were until December 2026. */
@@ -187,9 +187,10 @@ export function openHome(app: HTMLElement) {
     if (s.accounts === "down") return void (keeping.textContent = t("home.down"))
     if (s.account) account.replaceChildren(el("a", { href: "/gallery" }, t("link.gallery")), el("a", { href: "/account" }, t("link.account")))
     else account.replaceChildren(el("a", { href: signInLink(startPage()) }, t("sign.in")))
-    const n = s.terms.anonymousHours
-    keeping.textContent = s.account && !s.account.unlimited && s.account.minis >= s.terms.minis ? t("home.full", { minis: s.account.minis, most: s.terms.minis, n })
+    const n = s.terms.anonymousHours, full = !!s.account && !s.account.unlimited && s.account.minis >= s.terms.minis
+    keeping.textContent = s.account && full ? t("home.full", { minis: s.account.minis, most: s.terms.minis, n })
       : s.account ? t("home.intoGallery") : t("home.noAccount", { n })
+    if (full && sells(s)) keeping.append(" ", ...plansHint())
   }
   const askServer = async () => {
     void site().then((s) => s && showSite(s))

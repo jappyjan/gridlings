@@ -1,5 +1,7 @@
 // What the owner of the site decides about accounts and how long minis are kept.
+import type { Plan, Prices } from "../shared/plans.ts"
 import { setting } from "./limits.ts"
+import type { SumUpSettings } from "./sumup.ts"
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
 
@@ -20,7 +22,7 @@ export const TERMS = {
 }
 
 /** The same for the pages, in the units they name */
-export const terms = () => ({ anonymousHours: TERMS.anonymous / HOUR, minis: TERMS.most, freeDays: TERMS.free / DAY, lockedDays: TERMS.locked / DAY, backupDays: TERMS.backupDays })
+export const siteTerms = () => ({ anonymousHours: TERMS.anonymous / HOUR, minis: TERMS.most, freeDays: TERMS.free / DAY, lockedDays: TERMS.locked / DAY, backupDays: TERMS.backupDays })
 
 const local = (u: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)
 /** Null unless it is https, or http on this computer. */
@@ -40,5 +42,35 @@ export function signIn(env: Record<string, string | undefined>): SignIn | { miss
     id: has("GITHUB_CLIENT_ID"), secret: has("GITHUB_CLIENT_SECRET"), url: url!.origin, operator,
     // Only the tests change these: they bring their own stand-in for GitHub.
     github: site(env.GITHUB_URL)?.origin ?? "https://github.com", api: site(env.GITHUB_API_URL)?.origin ?? "https://api.github.com",
+  }
+}
+
+/** `prices`: what is on sale, empty if nothing is. The rest also serves those who bought something earlier, whether or not anything is on sale. */
+export type Shop = { prices: Prices; sumup?: SumUpSettings; smtp?: string; from?: string; owner?: string; missing: string[] }
+
+/** Selling needs all of it. `accounts`: whether people can sign in. */
+export function shop(env: Record<string, string | undefined>, accounts: boolean): Shop {
+  const has = (k: string) => env[k]?.trim() ?? "", missing: string[] = [], smtp = URL.parse(has("SMTP_URL"))
+  const on = (k: string) => { const v = has(k); if (v && v !== "0" && v !== "1") missing.push(`${k} (it must be 1 or 0)`); return v === "1" }
+  const wanted = on("PAYMENTS"), subscriptions = on("SUBSCRIPTIONS"), mail = !!smtp && ["smtp:", "smtps:"].includes(smtp.protocol) && !!smtp.hostname
+  const price = (k: string, or: string): number | undefined => {
+    const text = env[k] === undefined ? or : has(k)
+    if (!text) return undefined // not on sale
+    if (/^\d{1,5}([.,]\d{1,2})?$/.test(text) && Number(text.replace(",", ".")) >= 1) return Math.round(Number(text.replace(",", ".")) * 100)
+    missing.push(`${k} (it must be an amount in euros of at least 1, such as 10 or 2.50)`)
+  }
+  const all: Record<Plan, number | undefined> = { month: price("PRICE_MONTH", "1"), year: price("PRICE_YEAR", "10"), lifetime: price("PRICE_LIFETIME", "25") }
+  if (!subscriptions) all.month = all.year = undefined
+  const prices = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as Prices
+  if (!accounts) missing.push("the settings for accounts")
+  for (const k of ["SUMUP_API_KEY", "SUMUP_MERCHANT_CODE", "SMTP_URL", "MAIL_FROM"]) if (!has(k)) missing.push(k)
+  if (has("SMTP_URL") && !mail) missing.push("SMTP_URL (it must start with smtp:// or smtps://)")
+  if (!Object.keys(prices).length && !missing.some((m) => m.startsWith("PRICE"))) missing.push("a price for something that is on sale (PRICE_LIFETIME, or PRICE_MONTH and PRICE_YEAR with SUBSCRIPTIONS=1)")
+  // Only the tests change this: they bring their own stand-in for SumUp.
+  const own = site(env.SUMUP_URL)?.origin, owner = has("OPERATOR_EMAIL") || has("MAIL_FROM")
+  return {
+    prices: wanted && !missing.length ? prices : {}, missing: ["", "0"].includes(has("PAYMENTS")) ? [] : missing,
+    ...(has("SUMUP_API_KEY") && has("SUMUP_MERCHANT_CODE") && { sumup: { key: has("SUMUP_API_KEY"), merchant: has("SUMUP_MERCHANT_CODE"), api: own ?? "https://api.sumup.com", script: `${own ?? "https://gateway.sumup.com"}/gateway/ecom/card/v2/sdk.js` } }),
+    ...(mail && has("MAIL_FROM") && { smtp: has("SMTP_URL"), from: has("MAIL_FROM") }), ...(owner && { owner }),
   }
 }

@@ -5,11 +5,13 @@ import { de } from "../shared/lang/de/app.ts"
 import { en } from "../shared/lang/en/app.ts"
 import { es } from "../shared/lang/es/app.ts"
 import { fr } from "../shared/lang/fr/app.ts"
+import { SHOP } from "../shared/lang/shop.ts"
 import { placeOf } from "../shared/places.ts"
 import type { Entry, Told } from "../shared/protocol.ts"
 import { english, heard, isLang, LANGUAGE_COOKIE, learn, type Key, type Lang, type Reason, type Said, type Value } from "../shared/say.ts"
 
 for (const [lang, texts] of Object.entries({ en, de, fr, es })) learn(lang as Lang, texts)
+for (const [lang, texts] of Object.entries(SHOP)) learn(lang as Lang, texts)
 
 /** What somebody chose, else the language of the public page they came from, else what their browser prefers of what there is.
  * `here`: the language of the address, for a page that is not there. */

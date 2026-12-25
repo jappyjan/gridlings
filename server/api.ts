@@ -6,15 +6,17 @@ import type { Kept, Site } from "../shared/protocol.ts"
 import { english } from "../shared/say.ts"
 import { down, gone, goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
+import { shopFor, type Billing } from "./billing.ts"
 import { claims, creations, LIMITS, lookups, Refusal, tooMany, tooManyMinis, work } from "./limits.ts"
 import { viewOnly } from "./links.ts"
 import { humanPerson, whoIs, type Rooms } from "./rooms.ts"
-import { terms } from "./settings.ts"
+import { siteTerms } from "./settings.ts"
+import { handleShop } from "./shop.ts"
 import { endSession, sessionOf } from "./signin.ts"
 import { refusal } from "./words.ts"
 
-export type Desk = { rooms: Rooms; accounts: Accounts; addresses: Addresses }
-type Ask = Desk & { req: IncomingMessage; res: ServerResponse; who: string; url: URL; path: string; readJson(most: number): Promise<any>; send(code: number, v: unknown): void }
+export type Desk = { rooms: Rooms; accounts: Accounts; billing: Billing; addresses: Addresses }
+export type Ask = Desk & { req: IncomingMessage; res: ServerResponse; who: string; url: URL; path: string; readJson(most: number): Promise<any>; send(code: number, v: unknown): void }
 
 /**
  * Who is signed in. A page of another site could send the cookie along, so changes must come from exactly ours:
@@ -55,8 +57,8 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     send(200, {
       accounts: accounts.status, ...(me && { account: { id: me.id, minis: accounts.count(me), unlimited: me.plan === "unlimited" } }),
       operator: accounts.operator,
-      terms: terms(),
-      cloudflare: addresses.cloudflare,
+      terms: siteTerms(),
+      cloudflare: addresses.cloudflare, shop: shopFor(ask.billing),
     } satisfies Site)
     return true
   }
@@ -144,7 +146,8 @@ export async function handleApi(ask: Ask): Promise<boolean> {
   }
   if (does === "DELETE /api/account") {
     const me = mustBeSignedIn(ask), { minis } = (await readJson(4096)) ?? {}
-    const ids = accounts.deleteAccount(me, minis)
+    const ids = accounts.deleteAccount(me, minis, (q) => ask.billing.contracts.leave(q, me.id))
+    ask.billing.kick()
     endSession(accounts, res)
     // Decided already: should this be interrupted, the timer goes on with it.
     for (const mini of ids) await rooms.finishRemoval(mini)
@@ -184,7 +187,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     send(200, { name: room.doc.name })
     return true
   }
-  return false
+  return handleShop(ask, mustBeSignedIn)
 }
 
 /** A new mini, in the account of whoever is signed in if there is room. */

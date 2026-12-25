@@ -3,7 +3,7 @@ import "@fontsource/pixelify-sans/600.css"
 import "./style.css"
 import { addressOf, placeOf } from "../shared/places.ts"
 import { isApp, watchInstall } from "./install.ts"
-import { greet, preferred, settle } from "./language.ts"
+import { fetchShopTexts, greet, preferred, settle } from "./language.ts"
 import { takeSecret } from "./site.ts"
 import { startWorker } from "./worker.ts"
 
@@ -46,5 +46,13 @@ async function open() {
   if (path === "/account") return (await import("./account.ts")).openAccount(app)
   if (path === "/privacy") return (await import("./legal.ts")).openPrivacy(app)
   if (path === "/imprint") return (await import("./legal.ts")).openImprint(app)
+  if (!["/terms", "/pricing", "/checkout", "/cancel", "/withdraw"].includes(path)) return
+  // Without its texts such a page cannot even say what is wrong. It opens again as soon as the server answers.
+  if (!(await fetchShopTexts().then(() => true, () => false))) return (await import("./net.ts")).offlinePage(app)
+  if (path === "/terms") return (await import("./legal.ts")).openTerms(app)
+  if (path === "/pricing") return (await import("./pricing.ts")).openPricing(app)
+  if (path === "/checkout") return (await import("./checkout.ts")).openCheckout(app)
+  const notices = await import("./notices.ts")
+  return path === "/cancel" ? notices.openCancel(app) : notices.openWithdraw(app)
 }
 void goHome().then((gone) => { if (!gone) return open() })

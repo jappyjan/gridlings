@@ -32,7 +32,9 @@ type Build = { html: string; pictures: Pictures; preload(...chunks: string[]): s
 /** A page, and the same compressed as soon as somebody wants it so */
 type Sheet = { body: Buffer; etag: string; small: Partial<Record<"br" | "gzip", Promise<Buffer>>> }
 /** What a page depends on besides its address */
-export type About = { origin: string; accounts: Site["accounts"]; terms: Site["terms"] }
+export type About = { origin: string; accounts: Site["accounts"]; terms: Site["terms"]; shop?: Selling }
+/** Something is or was sold here. `sells`: it can still be bought. */
+export type Selling = { sells: boolean }
 
 const pack = {
   br: (b: Buffer) => promisify(brotliCompress)(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }),
@@ -96,16 +98,16 @@ export class Pages {
   }
   /** One of the sixteen that everybody can find */
   public(req: IncomingMessage, res: ServerResponse, place: Place, about: About): Promise<boolean> {
-    return this.#send(req, res, `${about.origin} ${addressOf(place)} ${about.accounts}`, (b) => (place.guide ? guidePage(b, place.lang, place.guide, about) : startPage(b, place.lang, about)))
+    return this.#send(req, res, `${about.origin} ${addressOf(place)} ${about.accounts} ${about.shop?.sells}`, (b) => (place.guide ? guidePage(b, place.lang, place.guide, about) : startPage(b, place.lang, about)))
   }
   /** Every page that only shows something once its script runs. It is the same for all of them, whatever the address. */
-  frame(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status = 200): Promise<boolean> {
-    return this.#send(req, res, `${origin} frame ${lang}`, (b) => frame(b, lang, generic(b, lang, origin), noScript(lang)), status, PRIVATE)
+  frame(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status = 200, headers: OutgoingHttpHeaders = {}): Promise<boolean> {
+    return this.#send(req, res, `${origin} frame ${lang}`, (b) => frame(b, lang, generic(b, lang, origin), noScript(lang)), status, { ...PRIVATE, ...headers })
   }
   /** Something went wrong, or there is nothing here: a page that needs no script. */
-  async message(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status: number, title: string, why: string): Promise<void> {
+  async message(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status: number, title: string, why: string, shop?: Selling): Promise<void> {
     const write = (b: Build) => frame(b, lang, generic(b, lang, origin, title), `<header class="page-head">${wordmark(lang)}<h1>${esc(title)}</h1></header><p>${esc(why)}</p>`
-      + `<a class="primary" href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${foot(lang, choice(lang))}`, ` class="home page"`, ` data-page="message"`)
+      + `<a class="primary" href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${foot(lang, choice(lang), shop)}`, ` class="home page"`, ` data-page="message"`)
     // Not kept: the reason can name the address of whoever asks.
     if (!(await this.#send(req, res, `${origin} ${lang} ${status} ${why}`, write, status, PRIVATE, false))) res.writeHead(status, { ...COMMON, "content-type": "text/plain; charset=utf-8" }).end(why)
   }
@@ -134,7 +136,9 @@ const languageLinks = (at: Place) => `<nav class="languages" aria-label="${say(a
   `<a href="${addressOf({ ...at, lang })}" lang="${lang}" hreflang="${lang}"${lang === at.lang ? ` aria-current="page"` : ""}>${LANGUAGES[lang]}</a>`).join("")}</nav>`
 /** On a page with one address for all languages, which opens again in the one that is chosen */
 const choice = (at: Lang) => `<span class="language"><select aria-label="${say(at, "language")}">${LANGS.map((lang) => `<option value="${lang}" lang="${lang}"${lang === at ? " selected" : ""}>${LANGUAGES[lang]}</option>`).join("")}</select></span>`
-const foot = (lang: Lang, languages: string) => `<footer class="links"><a href="/privacy">${say(lang, "link.privacy")}</a><a href="/imprint">${say(lang, "link.imprint")}</a>${languages}</footer>`
+/** Like shopLinks() in web/site.ts: people must be able to cancel from every page. */
+const shopLinks = (lang: Lang, shop?: Selling) => !shop ? "" : `${shop.sells ? `<a href="/pricing">${say(lang, "link.pricing")}</a>` : ""}<a href="/terms">${say(lang, "link.terms")}</a><a href="/cancel">${say(lang, "link.cancel")}</a><a href="/withdraw">${say(lang, "link.withdraw")}</a>`
+const foot = (lang: Lang, languages: string, shop?: Selling) => `<footer class="links"><a href="/privacy">${say(lang, "link.privacy")}</a><a href="/imprint">${say(lang, "link.imprint")}</a>${shopLinks(lang, shop)}${languages}</footer>`
 /** Hidden until the browser says that it prefers that language */
 const offers = (at: Place) => LANGS.filter((lang) => lang !== at.lang).map((lang) => `<a class="offer" hidden href="${addressOf({ ...at, lang })}" lang="${lang}" hreflang="${lang}">${esc(TEXTS[lang].offer)}</a>`).join("")
 
@@ -170,7 +174,7 @@ const facts = (() => {
   return { d, layers: r.layers, filaments: r.filaments.length, grams: Math.round(r.grams), changes: r.filament_changes, height: Math.round(r.size_mm[1]) }
 })()
 
-function startPage(b: Build, lang: Lang, { origin, accounts, terms }: About): string {
+function startPage(b: Build, lang: Lang, { origin, accounts, terms, shop }: About): string {
   const x = TEXTS[lang], on = accounts !== "off", starting = (key: string, className: string, inside: string) => `<button type="button" class="${className}" data-start="${key}">${inside}</button>`
   const head = publicHead(b, { lang }, origin, x.title, x.description, "og/start.jpg", x.pictureSays, ["home.ts", `../shared/lang/${lang}/app.ts`], (url, image) =>
     ({ ...TYPE_AND_NAME, url, description: x.description, inLanguage: lang, applicationCategory: "DesignApplication", operatingSystem: "Any", browserRequirements: "Requires JavaScript", image }))
@@ -179,6 +183,8 @@ function startPage(b: Build, lang: Lang, { origin, accounts, terms }: About): st
   const number = (what: string, n: string | number) => `<div><dt>${esc(what)}</dt><dd>${n}</dd></div>`
   const answer = (q: PublicTexts["faq"][number]) => inline(lang, (on ? picked(lang, q.answer, terms.anonymousHours) : q.without ?? picked(lang, q.answer, terms.anonymousHours))
     .replace(/\{(n|free|locked)\}/g, (_, k) => (k === "n" ? String(terms.anonymousHours) : sayIn(lang, ["days", { n: k === "free" ? terms.freeDays : terms.lockedDays }]))))
+    // How long a mini stays is the question that a plan answers differently.
+    + (shop?.sells && typeof q.answer !== "string" ? ` ${say(lang, "plans.noLimit")} <a href="/pricing">${say(lang, "plans.see")}</a>` : "")
   // For whoever is not signed in. The script of the page changes it for the others.
   const keeping = accounts === "on" ? say(lang, "home.noAccount", { n: terms.anonymousHours }) : accounts === "down" ? say(lang, "home.down") : ""
   const main = `<header class="top"><p class="wordmark">Gridlings</p><div class="ways-in"><button type="button" class="link install" hidden>${esc(x.install)}</button><button type="button" class="link" id="open-file">${esc(x.file)}</button><nav class="account" aria-label="${say(lang, "home.accountNav")}">`
@@ -194,7 +200,7 @@ function startPage(b: Build, lang: Lang, { origin, accounts, terms }: About): st
     + Object.keys(STARTERS).filter((key) => key !== "empty").map((key) => starting(key, "starter", image(b, `starters/${key}.webp`, "", LAZY) + say(lang, `starter.${key}` as "starter.knight"))).join("")
     + starting("empty", "starter blank", `<span class="sheet"></span>${esc(x.empty)}`) + `</div></section><section class="past" id="past" aria-labelledby="past-title" hidden></section>`
     + `<section class="faq" aria-labelledby="faq-title"><h2 id="faq-title">${esc(x.questions)}</h2><div>${x.faq.map((q) => `<section><h3>${esc(q.ask)}</h3><p>${answer(q)}</p></section>`).join("")}</div></section>`
-    + guideCards(lang, x.guides, GUIDES) + `<div class="end"><p class="keeping">${keeping}</p>${foot(lang, languageLinks({ lang }))}</div>`
+    + guideCards(lang, x.guides, GUIDES) + `<div class="end"><p class="keeping">${keeping}</p>${foot(lang, languageLinks({ lang }), shop)}</div>`
     + `<div class="notice"><p role="status" class="status"></p><button type="button" class="link">${say(lang, "close")}</button></div>`
   return frame(b, lang, head, main, ` class="start${lang === "en" ? " undecided" : ""}"`, ` data-page="start"`)
 }
@@ -204,7 +210,7 @@ const guideCards = (lang: Lang, title: string, guides: readonly Guide[]) => `<se
 /** The file of a picture in a guide. Where the app can be seen in it, there is one per language. */
 export const guidePicture = (lang: Lang, picture: Picture) => `guides/${picture === "parts" ? picture : `${picture}-${lang}`}.webp`
 
-function guidePage(b: Build, lang: Lang, guide: Guide, { origin }: About): string {
+function guidePage(b: Build, lang: Lang, guide: Guide, { origin, shop }: About): string {
   const x = TEXTS[lang], g = x.guide[guide]
   // The first picture is often the largest thing on the first screen, so that one does not wait until somebody scrolls.
   const first = g.blocks.find((k) => "picture" in k)
@@ -218,7 +224,7 @@ function guidePage(b: Build, lang: Lang, guide: Guide, { origin }: About): strin
   const main = offers({ lang, guide }) + `<header class="page-head">${wordmark(lang)}<h1>${esc(g.heading)}</h1></header>`
     + `<article class="text"><p class="lead">${inline(lang, g.lead)}</p>${start}${g.blocks.map(block).join("")}${start}</article>`
     + guideCards(lang, x.otherGuides, GUIDES.filter((o) => o !== guide))
-    + foot(lang, `<a href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${languageLinks({ lang, guide })}`)
+    + foot(lang, `<a href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${languageLinks({ lang, guide })}`, shop)
   return frame(b, lang, head, main, ` class="home page guide"`, ` data-page="guide"`)
 }
 

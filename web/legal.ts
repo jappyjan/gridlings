@@ -1,8 +1,11 @@
-// The privacy notice and the imprint. The texts are in shared/lang/<language>/legal.ts: drafts for the owner of the site to review.
+// The privacy notice, the imprint and the terms of paid plans. The texts are in shared/lang/<language>: drafts for the owner of the site to review.
 import type { LegalTexts } from "../shared/lang/en/legal.ts"
+import { KEEP_YEARS, WITHDRAW_DAYS } from "../shared/plans.ts"
 import type { Site } from "../shared/protocol.ts"
 import { spoken, t, type Lang } from "../shared/say.ts"
+import { asText, terms, type Section } from "../shared/terms.ts"
 import { el } from "./dom.ts"
+import { download } from "./file.ts"
 import { page, site } from "./site.ts"
 
 const TEXTS: Record<Lang, () => Promise<LegalTexts>> = {
@@ -28,10 +31,28 @@ export async function openImprint(app: HTMLElement) {
   page(app, t("link.imprint"), el("div", { className: "text" }, part(x.runs, operator(s, x))))
 }
 
+const section = (s: Section) => { const e = part(s.title, ...s.body.map(p)); if (s.id) e.id = s.id; return e }
+
+export async function openTerms(app: HTMLElement) {
+  const s = await site()
+  if (!s?.shop) return page(app, "Terms", el("p", { role: "alert" }, s ? "Nothing is sold on this site." : "This page could not be loaded. Check your connection and reload it."))
+  const all = terms({ operator: s.operator, terms: s.terms }), parts = all.map(section)
+  page(app, "Terms for paid plans", el("div", { className: "text terms-text" },
+    p("These terms apply if you buy a plan. Drawing, sharing and exporting are free and need no contract."), ...parts,
+    el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(asText(all), "gridlings-terms.txt", "text/plain") }, "Save as text"))))
+  if (location.hash !== "#withdrawal") return
+  const there = () => document.getElementById("withdrawal")!.scrollIntoView()
+  there()
+  // The text moves once its fonts have arrived.
+  void document.fonts.ready.then(there)
+}
+
 export async function openPrivacy(app: HTMLElement) {
-  const [s, x] = await load(), terms = s?.terms, accounts = !!s && s.accounts !== "off"
+  const [s, x] = await load(), terms = s?.terms, accounts = !!s && s.accounts !== "off", shop = !!s?.shop
   if (!s || !terms || !x) return unread(app, t("link.privacy"), x)
-  const days = (n: number) => t("days", { n }), values = { hours: t("hours", { n: terms.anonymousHours }), free: days(terms.freeDays), locked: days(terms.lockedDays), backup: days(terms.backupDays) }
+  const days = (n: number) => t("days", { n }), values = { hours: t("hours", { n: terms.anonymousHours }), free: days(terms.freeDays), locked: days(terms.lockedDays), backup: days(terms.backupDays), withdraw: WITHDRAW_DAYS, keep: KEEP_YEARS }
+  // The last of them is about backups, and so about everything before it.
+  const stays = [...x.timeList.slice(0, -1), ...(shop ? x.timePlan : []), x.timeList.at(-1)!]
   page(app, t("link.privacy"), el("div", { className: "text" },
     p(x.first),
     part(x.responsible, operator(s, x)),
@@ -40,9 +61,10 @@ export async function openPrivacy(app: HTMLElement) {
     part(x.browser, p(x.browserKeeps), list([...x.browserList, accounts ? x.browserSecret : x.withoutSecret]), p(x.browserCopies), p(x.browserAuthor), p(x.browserDelete),
       p(accounts ? x.browserSession : x.withoutSession), p(accounts ? x.browserCookies : x.withoutCookies)),
     ...(accounts ? [
-      part(x.account, p(x.accountGitHub), p(x.accountStores), list(x.accountList), p(x.accountOthers), p(x.accountBasis)),
-      part(x.time, list(x.timeList.map((text) => fill(text, values)))),
+      part(x.account, p(x.accountGitHub + (shop ? ` ${x.accountGitHubShop}` : "")), p(x.accountStores), list(x.accountList), p(x.accountOthers), p(x.accountBasis)),
+      ...(shop ? [part(x.plan, p(x.accountStores), list(x.planList), p(x.planPays), p(x.planMails), p(x.planForms), p(fill(x.planBasis, values)))] : []),
+      part(x.time, list(stays.map((text) => fill(text, values)))),
     ] : [part(x.time, p(fill(x.withoutTime, values)))]),
-    part(x.others, p(x.othersWho)),
+    part(x.others, p(shop ? x.othersWhoShop : x.othersWho)),
     part(x.rights, p(accounts ? x.rightsList : x.withoutRights), p(x.rightsComplain))))
 }

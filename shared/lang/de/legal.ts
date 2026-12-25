@@ -43,10 +43,23 @@ export const de: LegalTexts = {
 
   account: "Wenn Sie sich anmelden",
   accountGitHub: "Sie melden sich mit GitHub an. GitHub (GitHub, Inc., USA) erfährt, dass Sie sich hier anmelden; dort gilt die Datenschutzerklärung von GitHub. GitHub teilt uns mit, wer Sie sind, und wir behalten nur die Nummer Ihres GitHub-Kontos. Ihren Namen, Benutzernamen, Ihre E-Mail-Adresse, Ihr Bild und das Zugriffstoken von GitHub speichern wir nicht.",
+  accountGitHubShop: "Nur wenn Sie einen Plan bestellen, speichern wir eine E-Mail-Adresse: diejenige, die Sie dort eingeben.",
   accountStores: "Wir speichern:",
   accountList: ["eine zufällige Konto-ID und die Nummer Ihres GitHub-Kontos", "wann das Konto angelegt wurde und welche Grenzen dafür gelten", "welche Minis Ihnen gehören und seit wann", "zu jeder Anmeldung eine unkenntlich gemachte Form des Cookies und wann es abläuft"],
   accountOthers: "Niemandem sonst wird gezeigt, welche Minis Ihnen gehören. Wer in einer Zeichnung ist, sieht nur, dass jemand sie behält.",
   accountBasis: "Rechtsgrundlage: Wir brauchen dies, um Ihr Konto bereitzustellen (Art. 6 Abs. 1 Buchst. b DSGVO).",
+
+  plan: "Wenn Sie einen Plan kaufen",
+  planList: [
+    "das Land und die E-Mail-Adresse, die Sie eingeben",
+    "Ihren Vertrag: seine Nummer, den Plan, den Preis, die Sprache, wann er begonnen hat und endet und was wir Ihnen zur Bestätigung geschickt haben",
+    "Ihre Zahlungen und Rückzahlungen: Betrag, Zeitpunkt, Ergebnis und die Nummern, die SumUp ihnen gegeben hat",
+    "bei einem Abo einen Code, mit dem SumUp Ihre gespeicherte Karte erneut belasten kann. Für alle anderen ist er nutzlos",
+  ],
+  planPays: "Die Zahlung wickelt SumUp ab, ein Zahlungsunternehmen in der EU. Das Formular von SumUp wird nur auf der Seite geladen, auf der Sie bezahlen, und Ihre Kartendaten gehen von dort direkt an SumUp, nie an unseren Server. SumUp erfährt dabei Ihre Internetadresse und Ihre Kartendaten und von uns den Betrag, die Vertragsnummer und bei einem Abo eine zufällige Kundennummer. SumUp kann in seinem Formular Cookies setzen und ist dafür selbst verantwortlich; es gilt die Datenschutzerklärung von SumUp. Wenn ein Abo endet oder gekündigt wird, lassen wir die gespeicherte Karte bei SumUp entfernen.",
+  planMails: "Wir schreiben Ihnen nur zu Ihrem Plan: Bestätigungen, Belege, Erinnerungen und Antworten. Ein E-Mail-Dienst stellt diese E-Mails für uns zu und sieht Ihre Adresse und den Inhalt. Werbung enthalten sie nicht.",
+  planForms: "Wenn Sie die Formulare zum Kündigen oder Widerrufen verwenden, nutzen wir Ihre Angaben, um Ihnen zu antworten. Wir bestätigen den Eingang an die angegebene Adresse. Lässt sich Ihr Anliegen nicht automatisch ausführen oder haben Sie einen Grund genannt, geht es außerdem per E-Mail an den Betreiber dieser Website.",
+  planBasis: "Rechtsgrundlage: der Vertrag mit Ihnen (Art. 6 Abs. 1 Buchst. b DSGVO) und unsere Pflichten, Bücher zu führen und einen Vertrag innerhalb von {withdraw} Tagen rückabzuwickeln (Art. 6 Abs. 1 Buchst. c DSGVO).",
 
   time: "Wie lange etwas bleibt",
   timeList: [
@@ -56,10 +69,15 @@ export const de: LegalTexts = {
     "Ihr Konto bleibt, bis Sie es löschen. Das können Sie auf der Kontoseite selbst tun. Dabei werden das Konto, die Nummer Ihres GitHub-Kontos, alle Anmeldungen und alle Ihre Minis auf einmal gelöscht.",
     "Zum Schutz vor Datenverlust werden Sicherungen gemacht. Was gelöscht wurde, bleibt darin bis zu {backup} lang erhalten.",
   ],
+  timePlan: [
+    "Eine Bestellung, die nie bezahlt wird, wird 30 Tage nach ihrem Abschluss gelöscht, mit dem Land und der E-Mail-Adresse.",
+    "Was wir zu einem Kauf gesetzlich aufbewahren müssen, bleibt {keep} Jahre nach dem Ende des Jahres gespeichert, in dem der Vertrag geendet hat, auch wenn Sie Ihr Konto löschen: Vertragsnummer, Plan, Land, Sprache, Preise, Zahlungen und Rückzahlungen mit ihren Daten und Nummern. Ihre E-Mail-Adresse, die Bestätigung und die Verbindung zu Ihrem Konto werden mit dem Konto gelöscht.",
+  ],
   withoutTime: "Minis bleiben, bis der Betreiber dieser Website sie entfernt. Zum Schutz vor Datenverlust werden Sicherungen gemacht und bis zu {backup} lang aufbewahrt.",
 
   others: "Wer sonst mit den Daten umgeht",
   othersWho: "Die Unternehmen, die den Server und den Speicher für die Sicherungen bereitstellen, verarbeiten die Daten für uns. Wir verkaufen sie nicht und geben sie an niemanden sonst weiter.",
+  othersWhoShop: "Die Unternehmen, die den Server und den Speicher für die Sicherungen bereitstellen und unsere E-Mails zustellen, verarbeiten die Daten für uns. SumUp erhält, was für eine Zahlung nötig ist, wie oben beschrieben. Davon abgesehen verkaufen wir die Daten nicht und geben sie an niemanden sonst weiter.",
 
   rights: "Ihre Rechte",
   rightsList: "Sie können eine Kopie Ihrer Daten verlangen, sie berichtigen oder löschen lassen, ihre Verwendung einschränken lassen, sie in einem gängigen Format erhalten und der Verwendung widersprechen, soweit sie auf unserem berechtigten Interesse beruht. Schreiben Sie an den oben genannten Kontakt und nennen Sie Ihre Konto-ID, denn über Ihren Namen können wir Sie nicht finden. Jedes Mini können Sie jederzeit selbst als Datei speichern.",

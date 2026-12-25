@@ -22,8 +22,9 @@ export async function ask<T = any>(method: string, path: string, body?: unknown)
 export const serverSays = (answer: any): string => tell(heard(answer?.say) ?? (typeof answer?.error === "string" ? answer.error : ""))
 /** The same for anything that was thrown */
 export const wordsOf = (e: unknown) => (e instanceof BadEdit ? tell(e.why) : (e as Error).message)
+let latest: Promise<Site | null> | undefined
 /** Null if the server cannot say. */
-export const site = () => ask<Site>("GET", "/api/site").catch(() => null)
+export const site = () => (latest = ask<Site>("GET", "/api/site").catch(() => null))
 
 // ---- secrets with which a mini can be kept, and where somebody was going when they left to sign in ----
 
@@ -123,7 +124,22 @@ export function ownWords(life: Life | null, lockedDays: number): { text: string;
 /** Screen readers only read what changes in a status that is already there. */
 export const sayNow = (status: HTMLElement, text: string | null) => { if (text) setTimeout(() => (status.textContent = text), 100) }
 
-export const legalLinks = () => [el("a", { href: "/privacy" }, t("link.privacy")), el("a", { href: "/imprint" }, t("link.imprint"))]
+export const legalLinks = () => [el("a", { href: "/privacy" }, t("link.privacy")), el("a", { href: "/imprint" }, t("link.imprint")), shopLinks()]
+/** Nothing, unless plans are or were sold here. People must be able to cancel from every page then, without signing in.
+ * The pages that the server writes have them already, see shopLinks() in server/pages.ts. */
+function shopLinks() {
+  const place = el("span", { hidden: true })
+  // Most pages ask about the site right after they are built. Then one question is enough.
+  setTimeout(async () => {
+    const s = await (latest ?? site())
+    if (s?.shop) place.replaceWith(...(sells(s) ? [el("a", { href: "/pricing" }, t("link.pricing"))] : []), el("a", { href: "/terms" }, t("link.terms")),
+      el("a", { href: "/cancel" }, t("link.cancel")), el("a", { href: "/withdraw" }, t("link.withdraw")))
+  })
+  return place
+}
+export const sells = (s: Site | null) => !!s?.shop && Object.keys(s.shop.prices).length > 0
+/** Said only to people who have reached a limit of their own account. */
+export const plansHint = () => [t("plans.noLimit") + " ", el("a", { href: "/pricing" }, t("plans.see"))]
 /** The start page in the language of this page */
 export const startPage = () => addressOf({ lang: spoken() })
 export const startLink = () => el("a", { href: startPage() }, t("link.start"))
@@ -139,11 +155,12 @@ export function page(app: HTMLElement, title: string, ...kids: (Node | string | 
     el("header", { className: "page-head" }, wordmark(), el("h1", { tabIndex: -1 }, title)),
     ...kids.filter((k): k is Node | string => !!k), foot())
 }
-/** Asks before something that cannot be undone. The harmless answer has the focus. */
-export function confirm(title: string, yes: string, ...body: (Node | string)[]): Promise<boolean> {
+/** Asks before something that cannot be undone. The harmless answer has the focus. `no`: what it says where “Cancel” could mean something else. */
+export function confirm(title: string, answer: string | { yes: string; no: string }, ...body: (Node | string)[]): Promise<boolean> {
+  const { yes, no } = typeof answer === "string" ? { yes: answer, no: t("cancel") } : answer
   return new Promise((done) => {
     const dialog = el("dialog", { "aria-labelledby": "confirm-title" }, el("h1", { id: "confirm-title" }, title), ...body,
-      el("form", { method: "dialog", className: "answers" }, el("button", { className: "secondary", value: "", autofocus: true }, t("cancel")), el("button", { className: "danger", value: "yes" }, yes)))
+      el("form", { method: "dialog", className: "answers" }, el("button", { className: "secondary", value: "", autofocus: true }, no), el("button", { className: "danger", value: "yes" }, yes)))
     dialog.addEventListener("close", () => { dialog.remove(); done(dialog.returnValue === "yes") })
     document.body.append(dialog)
     dialog.showModal()

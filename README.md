@@ -49,6 +49,12 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `FREE_DAYS` | `90` | a kept mini can be changed for so long, |
 | `LOCKED_DAYS` | `30` | then only be looked at and saved for so long. After that it is deleted |
 | `BACKUP_DAYS` | `14` | how long your backups are kept. The privacy page says so |
+| `PAYMENTS` | off | `1` puts paid plans on sale, once everything they need is set, see [paid plans](#paid-plans) |
+| `SUBSCRIPTIONS` | off | `1` also sells the monthly and the yearly one. Without it only lifetime is on sale |
+| `PRICE_MONTH`, `PRICE_YEAR`, `PRICE_LIFETIME` | `1`, `10`, `25` | total prices in euros, for new contracts. Set to nothing, a plan is not on sale |
+| `SUMUP_API_KEY`, `SUMUP_MERCHANT_CODE` | | who gets the money. The key can do a lot in your SumUp account: keep it only here |
+| `SMTP_URL`, `MAIL_FROM` | | the mailbox that sends confirmations and receipts, such as `smtps://user:password@mail.example.com` and `Gridlings <shop@example.com>` |
+| `OPERATOR_EMAIL` | `MAIL_FROM` | where mail for you goes: what needs a decision, and what does not work |
 
 The defaults fit into 1 GB together. The limits per mini and per visitor are in `server/limits.ts`.
 
@@ -132,7 +138,8 @@ and the log says at the start which one it is.
 - A mini made while the database does not work gets its 24 hours once it works again. If the server is restarted before that, nothing is known about the mini, and it stays.
 
 Of a person, the server stores a random account ID, the number of the GitHub account, when it was created,
-its plan and its sign-ins. No name, email address or GitHub token.
+its plan and its sign-ins. No name, email address or GitHub token, unless somebody [buys a plan](#paid-plans): then also the
+email address and country they enter for it.
 
 ### Lift the limits for an account
 
@@ -142,7 +149,8 @@ People find their account ID on `/account`. In a terminal of the container:
     node server/plan.ts u-abcdefghjk unlimited   # any number of minis, for as long as they like
     node server/plan.ts u-abcdefghjk free        # back to the limits, with 30 days to save what is over
 
-It works while the server runs.
+It works while the server runs. `free` takes away only what you granted: a plan somebody paid for goes on, and is shown here, too.
+If a bank took a payment back, `node server/plan.ts u-abcdefghjk charged-back` ends the plan that was bought.
 
 ### Files
 
@@ -159,7 +167,7 @@ In `DATA_DIR`, next to the drawings:
 
 | | |
 |---|---|
-| `gridlings.db` (and `-wal`, `-shm`) | accounts, sign-ins, who owns what |
+| `gridlings.db` (and `-wal`, `-shm`) | accounts, sign-ins, who owns what, contracts, payments, and mails that were not sent yet |
 | `gridlings.db.expected` | says that there must be a database. Delete it only to start over without any accounts |
 | `gridlings.db.before-upgrade` | a copy made before an update changed the database |
 | `<mini>.owned` | this mini belongs to somebody. It is never removed as one nobody keeps |
@@ -176,6 +184,67 @@ And for each mini. `<mini>` is the code of its first edit link, for good, also a
 
 If the database is missing, damaged or from a newer version, the server does not replace it. Drawing goes on, but nobody can
 sign in, and nothing is removed or locked. The log gives the reason. Restore a backup, or start the newer version again.
+
+## Paid plans
+
+People in the EU can buy what [`unlimited`](#lift-the-limits-for-an-account) gives: any number of minis, for as long as the plan runs.
+Everything else stays free. **Off until you set** `PAYMENTS=1`, `SUMUP_API_KEY`, `SUMUP_MERCHANT_CODE`, `SMTP_URL` and `MAIL_FROM`,
+with accounts on. If one is missing, nothing is on sale and the log says at the start which one it is.
+
+### Set up
+
+1. Make a backup and check that it is complete. The first start with this version changes the database, and keeps a copy of how it was.
+2. Read `shared/terms.ts` and the part about plans in `web/legal.ts`, and have them checked. They are drafts, not legal advice.
+3. Create a new API key in the developer settings of your SumUp account, and a mailbox for sending. With `smtp://` the mail server must offer
+   encryption, unless it runs on the same computer. For one that cannot, add `?requireTLS=false` to `SMTP_URL`.
+4. Set the variables with `PAYMENTS=1` alone. Buy lifetime yourself, look at the mails, and withdraw on `/account`: SumUp must show the refund.
+5. Then set `SUBSCRIPTIONS=1`.
+
+SumUp's **sandbox** works the same with the key and merchant code of a sandbox account: no money moves, and its documentation lists cards
+that are declined or ask the bank. Use a `DATA_DIR` of its own for it.
+
+There is **no webhook to set up**. Each payment tells SumUp to report to `<PUBLIC_URL>/api/sumup`, if that is https. A report only says where to
+look: the server then asks SumUp itself, and looks once a minute without any report, too.
+
+### What the server does by itself
+
+- **Buying:** a subscription first saves the card at SumUp and then charges it. Plans start once SumUp confirms the right amount.
+- **Renewing:** on the same day of the month as the first time, at the price that was agreed. If the card is declined: again after 3, 7 and 14 days, with
+  a mail each time, then the subscription ends. If SumUp cannot be reached or refuses the key, the plan goes on, and you get a mail after 3 days.
+  After a long outage one period is charged, not all of them.
+- **Never twice:** each charge has a fixed reference that is written down before it is sent. After a crash the server asks what became of it.
+  While two servers run, only the one that started last charges.
+- **Refunds:** withdrawing within 14 days gives everything back. Ending a renewed year at once gives back the days that are left. Refunds that
+  do not work are tried again, and you get a mail.
+  A refund that you make by hand at SumUp is seen before the server refunds anything itself.
+- **Public forms:** `/cancel` and `/withdraw` work without signing in, and are linked on every page. They act if number and email address
+  match. If not, or if it cannot be done by itself (a late withdrawal, lifetime, a good cause), you get a mail with what was typed: **look at it, and answer the person.**
+- **Mail** waits in the database until the mail server takes it. After 30 days it is given up, and the log says how many.
+- **Afterwards:** when a subscription ends, all minis start over with `FREE_DAYS`. After a withdrawal or a charge that the bank took back they do not, but nothing is
+  deleted before `LOCKED_DAYS`.
+
+Setting `PAYMENTS=0` stops sales only. Running subscriptions renew, and people can cancel, as long as the key and the mailbox stay set.
+Without the key nobody is charged and their plans just go on.
+
+What the law makes you keep about a purchase stays in the database after an account is deleted, without the email address. The server
+deletes it 8 years after the end of the year in which the contract ended.
+
+### After restoring a backup
+
+Compare the payments at SumUp since the backup with those in the database:
+
+    node -e 'const { DatabaseSync } = require("node:sqlite"); for (const p of new DatabaseSync(process.env.DATA_DIR + "/gridlings.db", { readOnly: true }).prepare("SELECT reference, state, amount, paid_at FROM payments").iterate()) console.log(p.reference, p.state, p.amount / 100, p.paid_at && new Date(p.paid_at).toISOString())'
+
+- A **renewal** since then is not charged again: the server finds the payment by its reference.
+- A **purchase** since then is missing. SumUp shows its contract number, but not whose it is. Refund it there, or wait until
+  the person writes to you, and grant `unlimited` by hand.
+- A **cancellation or withdrawal** since then is forgotten. Repeat it on `/cancel` or `/withdraw` with number and address from the mails,
+  before the next renewal. A refund that was made already is not made again.
+
+### Try it
+
+Without money, cards or real mail: `node test/try-shop.ts` starts stand-ins for GitHub, SumUp and the mail server, prints the command to start the app with,
+and shows every mail. Its payment form also has a button for a card that is declined.
 
 ## Back up
 
@@ -339,6 +408,11 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
+| `server/contracts.ts`, `server/billing.ts` | what is agreed and paid, and doing it at the provider |
+| `server/till.ts`, `server/sumup.ts` | what a payment provider has to do, and SumUp |
+| `server/shop.ts`, `server/letters.ts`, `server/post.ts` | requests about plans, the texts of the mails, and sending them |
+| `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and the draft of the terms |
+| `web/pricing.ts`, `web/checkout.ts`, `web/plan.ts`, `web/notices.ts` | choosing, ordering, the plan in the account, cancelling and withdrawing |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
 | `web/sw.ts`, `web/worker.ts`, `web/net.ts`, `web/reach.ts`, `web/copies.ts` | opening without a connection, and the copies of recent minis |
 | `web/install.ts`, `web/language.ts` | installing, and choosing the language |
@@ -350,4 +424,4 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
     pnpm test             # drawing, geometry, limits and backup; run `pnpm build` first
     pnpm test:browser     # people, agents, accounts, languages and no connection in real browsers, after `pnpm build`
 
-To try sign-in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.
+`node test/try-shop.ts` lets you click through paid plans, see [above](#try-it). To try only signing in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.
