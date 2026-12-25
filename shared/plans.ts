@@ -48,7 +48,7 @@ export const cleanNumber = (v: unknown) => { const s = typeof v === "string" ? v
 /** Null if mail cannot be sent there. */
 export function cleanEmail(v: unknown): string | null {
   const s = typeof v === "string" ? v.trim() : ""
-  return s.length <= 254 && /^[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]{1,64}@[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]+\.[^\s@<>()[\]\\,;:".\u0000-\u001f\u007f]{2,}$/.test(s) ? s : null
+  return s.length <= 254 && /^[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]{1,64}@(?:[^\s@<>()[\]\\,;:".\u0000-\u001f\u007f]+\.)+[^\s@<>()[\]\\,;:".\u0000-\u001f\u007f]{2,}$/.test(s) ? s : null
 }
 export const sameEmail = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
 

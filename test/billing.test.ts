@@ -95,7 +95,7 @@ test("outside the EU nothing is sold, and neither at another price, twice, or to
   const s = await shop(), me = s.login()
   for (const country of ["US", "CH", "GB", "de", "", null, "XX"]) await assert.rejects(s.order(me, "year", { country }), refused(403, /only available in the EU/))
   await assert.rejects(s.order(me, "year", { amount: 1 }), refused(409, /price has changed/)); await assert.rejects(s.order(me, "week" as never), refused(409))
-  for (const email of ["", "x", "a@b", "a@b.de\nBcc: c@d.de", "a@b.de,c@d.de", "<a@b.de>"]) await assert.rejects(s.order(me, "year", { email }), refused(400))
+  for (const email of ["", "x", "a@b", "a@b.de\nBcc: c@d.de", "a@b.de,c@d.de", "<a@b.de>", "a@b..de"]) await assert.rejects(s.order(me, "year", { email }), refused(400))
   assert.equal(s.sumup.asked.length, 0)
   s.rows("UPDATE accounts SET plan = 'unlimited' RETURNING id")
   await assert.rejects(s.order(me, "year"), refused(409, /unlimited already/))
