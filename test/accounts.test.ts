@@ -441,11 +441,11 @@ test("opening a file gives the same mini under a new link, or says what is wrong
     assert.equal(r.status, 201, JSON.stringify(r.body)); assert.deepEqual((await s.join(r.body.id)).of("welcome")[0]!.doc, d)
     assert.equal(!!r.body.keep, b === guest)
   }
-  const n = (await readdir(s.data)).length, good = JSON.parse(toFile(STARTERS.knight!))
+  const count = async () => (await readdir(s.data)).filter((f) => f.endsWith(".json")).length, n = await count(), good = JSON.parse(toFile(STARTERS.knight!))
   for (const [bad, why] of [["nonsense", /JSON/], ["{}", /not a Gridlings file/], ["null", /not a Gridlings file/], [JSON.stringify({ ...good, version: 2 }), /newer version/],
     [JSON.stringify({ ...good, mini: { ...good.mini, w: 99 } }), /Width/], ["x".repeat(70_000), /too large/i]] as const) {
     const r = await open(guest, bad)
     assert.ok(r.status === 400 || r.status === 413, bad.slice(0, 50)); assert.match(r.body.error, why)
   }
-  assert.equal((await readdir(s.data)).length, n)
+  assert.equal(await count(), n)
 }))

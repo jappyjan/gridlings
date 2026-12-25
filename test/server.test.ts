@@ -201,7 +201,8 @@ test("limits on new minis, downloads and sizes", async () => {
 test("create_mini leaves nothing behind when the agent's name is refused", async () => {
   const me = visitor(), minis = [await s.create(), await s.create()]
   await Promise.all(Array.from({ length: 30 }, (_, i) => s.tool("get_mini", { mini: minis[i % 2], agent_name: `N${i}` }, me)))
-  const count = async () => (await readdir(s.data)).length, had = await count()
+  // Only finished files: a mini that is being saved also has a .tmp for a moment
+  const count = async () => (await readdir(s.data)).filter((f) => f.endsWith(".json")).length, had = await count()
   assert.match((await s.tool("create_mini", { agent_name: "Fresh" }, me)).error, /new agent names/)
   assert.equal(await count(), had)
 })
