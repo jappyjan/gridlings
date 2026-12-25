@@ -68,7 +68,7 @@
   "guides/download-en.webp": {
    "w": 640,
    "h": 400,
-   "hash": "3ca24eff9d6a"
+   "hash": "4662c44de8f1"
   },
   "guides/agent-en.webp": {
    "w": 1280,
@@ -83,7 +83,7 @@
   "guides/download-de.webp": {
    "w": 640,
    "h": 400,
-   "hash": "16a9752ee90c"
+   "hash": "deb948b67794"
   },
   "guides/agent-de.webp": {
    "w": 1280,
@@ -98,7 +98,7 @@
   "guides/download-fr.webp": {
    "w": 640,
    "h": 400,
-   "hash": "2ac32c12fbae"
+   "hash": "0e8c41f06cd0"
   },
   "guides/agent-fr.webp": {
    "w": 1280,
@@ -113,7 +113,7 @@
   "guides/download-es.webp": {
    "w": 640,
    "h": 400,
-   "hash": "283b90408f1b"
+   "hash": "e7b05bc91a01"
   },
   "guides/agent-es.webp": {
    "w": 1280,
@@ -129,5 +129,11 @@
   "potion": "6b7dcae68528",
   "sword": "363d630ca0ea",
   "mushroom": "09f81bf321f8"
+ },
+ "menus": {
+  "en": "0a618b7bba8b",
+  "de": "c6102831f59f",
+  "fr": "806e7c0d6ef3",
+  "es": "3de60f8cd831"
  }
 }

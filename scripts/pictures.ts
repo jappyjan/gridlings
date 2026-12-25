@@ -12,10 +12,10 @@ import { build } from "vite"
 import type { Doc } from "../shared/doc.ts"
 import { LANGS } from "../shared/say.ts"
 import { STARTERS } from "../shared/starters.ts"
-import { hashOf, looksLike, PICTURES, type Stamp } from "./stamp.ts"
+import { hashOf, looksLike, menuSays, PICTURES, type Stamp } from "./stamp.ts"
 
 const ROOT = join(import.meta.dirname, ".."), PORT = 4797, SITE = `http://localhost:${PORT}`
-const stamp: Stamp = { pictures: {}, drawings: Object.fromEntries(Object.entries(STARTERS).filter(([k]) => k !== "empty").map(([k, d]) => [k, looksLike(d)])) }
+const stamp: Stamp = { pictures: {}, drawings: Object.fromEntries(Object.entries(STARTERS).filter(([k]) => k !== "empty").map(([k, d]) => [k, looksLike(d)])), menus: Object.fromEntries(LANGS.map((l) => [l, menuSays(l)])) }
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] })
 const data = await mkdtemp(join(tmpdir(), "gridlings-pictures-"))
 

@@ -285,7 +285,7 @@ them. Make them again after you changed a starter, how a mini looks, or the draw
 
     pnpm pictures         # about half a minute, needs the browser of Playwright
 
-A test fails if a starter no longer looks like its picture. The app icons in `web/public` come from `icon.svg`.
+A test fails if a starter no longer looks like its picture, or the download menu no longer reads as in the guides. The app icons in `web/public` come from `icon.svg`.
 `web/fonts/archivo-wide.woff2` is one cut of the variable font Archivo, width 122 and weight 830, with Latin letters only.
 
 ## Agents
