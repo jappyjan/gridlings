@@ -20,7 +20,7 @@ let visitor = 0
 export const context = (lang: Lang, width = 1440, height = 900, more: object = {}) => browser.newContext({ locale: HTML[lang], viewport: { width, height }, extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${++visitor}` }, ...more })
 export const page = async (c: BrowserContext, name = "Kim") => {
   const p = await c.newPage()
-  p.setDefaultTimeout(60_000) // for busy computers
+  p.setDefaultTimeout(180_000) // On busy computers: without a graphics card, the scene of the start page alone can take most of a minute.
   if (name) await p.addInitScript((n) => { if (!localStorage.getItem("gridlings.name")) localStorage.setItem("gridlings.name", JSON.stringify(n)) }, name)
   p.on("pageerror", (e) => wrong.push(e.message))
   return p
