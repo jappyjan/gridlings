@@ -16,7 +16,7 @@ const history = (c: Contract) => c.payments.length > 0 && el("table", { classNam
   el("thead", {}, el("tr", {}, ...["Date", "For", "Amount", "Receipt"].map((t) => el("th", { scope: "col" }, t)))),
   el("tbody", {}, ...c.payments.map((p) => el("tr", {}, el("td", {}, onDate(p.at)), el("td", {}, p.twice ? "Paid twice" : `${planName(c.plan)}${p.from && p.until ? `, ${onDate(p.from)} to ${onDate(p.until)}` : ""}`),
     el("td", { className: "amount" }, euro(p.amount), p.refunded > (p.onItsWay ?? 0) && el("div", {}, `${euro(p.refunded - (p.onItsWay ?? 0))} refunded`), !!p.onItsWay && el("div", {}, `${euro(p.onItsWay)} on its way back`)),
-    el("td", {}, file(`/api/plan/receipt/${p.id}`, "Download PDF", `Download the receipt as PDF, of ${onDate(p.at)}, ${euro(p.amount)}`))))))
+    el("td", {}, file(`/api/plan/receipt/${p.id}`, "Download PDF", `Download PDF: the receipt of ${onDate(p.at)}, ${euro(p.amount)}`))))))
 
 /** `act` runs what a button does and shows what goes wrong, `again` shows the page anew and says something. */
 export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {
@@ -62,8 +62,8 @@ export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLEl
         renews && el("a", { className: "secondary", href: "/checkout?card" }, "Use another card"),
         c.plan !== "lifetime" && info.lifetime && el("a", { className: "secondary", href: "/checkout?plan=lifetime" }, `Buy lifetime for ${euro(info.lifetime.amount)}`)),
       el("h3", {}, "Payments"), history(c) || el("p", {}, "None yet."),
-      el("p", {}, file(`/api/plan/contract/${c.id}`, "Download the contract", `Download the contract ${c.id}, with the terms and the withdrawal notice`), ", with the terms and the withdrawal notice."))
+      el("p", {}, file(`/api/plan/contract/${c.id}`, "Download the contract (PDF)", `Download the contract (PDF) ${c.id}, with the terms and the withdrawal notice`), ", with the terms and the withdrawal notice."))
   }
-  if (ended.length) kids.push(el("h3", {}, "Earlier plans"), ...ended.flatMap((e) => [el("p", {}, `${planName(e.plan)}, ${euro(e.price)}${every(e.plan)}, ${e.id}. `, file(`/api/plan/contract/${e.id}`, "Download the contract", `Download the contract ${e.id}`)), history(e) as HTMLElement]))
+  if (ended.length) kids.push(el("h3", {}, "Earlier plans"), ...ended.flatMap((e) => [el("p", {}, `${planName(e.plan)}, ${euro(e.price)}${every(e.plan)}, ${e.id}. `, file(`/api/plan/contract/${e.id}`, "Download the contract (PDF)", `Download the contract (PDF) ${e.id}`)), history(e) as HTMLElement]))
   return el("section", { className: "plan", "aria-labelledby": "plan" }, el("h2", { id: "plan" }, "Your plan"), ...kids.filter((k): k is Node => !!k))
 }

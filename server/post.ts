@@ -2,7 +2,8 @@
 import { createTransport, type Transporter } from "nodemailer"
 import type { Accounts } from "./accounts.ts"
 import { complain } from "./limits.ts"
-import { asPdf, type Receipt } from "./receipt.ts"
+import { withFiles } from "./letters.ts"
+import type { Paper } from "./papers.ts"
 
 const MINUTE = 60_000, DAY = 86_400_000
 
@@ -13,9 +14,13 @@ export class Post {
   #from: string
   #host: string
   #way: Transporter
-  #receipt: (payment: number) => Receipt | null
-  constructor(accounts: Accounts, url: string, from: string, site: string, receipt: (payment: number) => Receipt | null) {
-    this.#receipt = receipt
+  #site: string
+  #papers: (payment: number, body: string) => Paper[]
+  #pdf: (paper: Paper) => Promise<Buffer>
+  constructor(accounts: Accounts, url: string, from: string, site: string, papers: (payment: number, body: string) => Paper[], pdf: (paper: Paper) => Promise<Buffer>) {
+    this.#site = site
+    this.#papers = papers
+    this.#pdf = pdf
     this.#accounts = accounts
     this.#from = from
     this.#host = new URL(site).hostname
@@ -32,7 +37,7 @@ export class Post {
       if (!m) return
       try {
         // The same ID for every try: should a mail go out twice, mailboxes can tell.
-        await this.#way.sendMail({ from: this.#from, to: m.recipient, subject: m.subject, text: m.body, messageId: `<${m.id}.${m.created_at}@${this.#host}>`, attachments: await this.#attached(m) })
+        await this.#way.sendMail({ from: this.#from, to: m.recipient, subject: m.subject, messageId: `<${m.id}.${m.created_at}@${this.#host}>`, ...(await this.#content(m)) })
       } catch (e) {
         // Never the message itself: mail servers like to repeat the address.
         const { code, responseCode } = e as { code?: string; responseCode?: number }
@@ -45,12 +50,18 @@ export class Post {
       accounts.books((q) => q("DELETE FROM mails WHERE id = ?").run(m.id))
     }
   }
-  /** A receipt that cannot be made must not keep back the mail: it can still be downloaded. */
-  async #attached(m: Mail) {
-    try {
-      const r = m.receipt === null ? null : this.#receipt(m.receipt)
-      return r ? [{ filename: r.name, content: await asPdf(r), contentType: "application/pdf" }] : []
-    } catch (e) { complain("receipt", `A receipt could not be attached to a mail (${(e as Error).name}).`); return [] }
+  /** A PDF that cannot be made must not keep back the mail. The mail then says where it is, and does not claim to bring it. */
+  async #content(m: Mail) {
+    if (m.receipt === null) return { text: m.body }
+    const made: Paper[] = [], missing: Paper[] = [], attachments: { filename: string; content: Buffer; contentType: string }[] = []
+    let papers: Paper[] = []
+    try { papers = this.#papers(m.receipt, m.body) } catch (e) { this.#sorry(e) }
+    for (const p of papers) try {
+      attachments.push({ filename: p.file, content: await this.#pdf(p), contentType: "application/pdf" })
+      made.push(p)
+    } catch (e) { missing.push(p); this.#sorry(e) }
+    return { text: withFiles(m.body, this.#site, made, missing), attachments }
   }
+  #sorry(e: unknown) { complain("papers", `A PDF could not be made for a mail, which goes out without it (${(e as Error)?.name}).`) }
   close() { this.#way.close() }
 }

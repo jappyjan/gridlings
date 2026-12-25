@@ -53,6 +53,7 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `PRICE_MONTH`, `PRICE_YEAR`, `PRICE_LIFETIME` | `1`, `10`, `25` | total prices in euros, for new contracts. Set to nothing, a plan is not on sale |
 | `SUMUP_API_KEY`, `SUMUP_MERCHANT_CODE` | | who gets the money. The key can do a lot in your SumUp account: keep it only here |
 | `SMTP_URL`, `MAIL_FROM` | | the mailbox that sends confirmations and receipts, such as `smtps://user:password@mail.example.com` and `Gridlings <shop@example.com>` |
+| `INVOICE_NINJA_URL`, `INVOICE_NINJA_TOKEN` | off | copies payments and refunds to your [Invoice Ninja](#copies-in-invoice-ninja). The address must start with `https://`, unless it is this computer |
 | `OPERATOR_EMAIL` | `MAIL_FROM` | where mail for you goes: what needs a decision, and what does not work |
 
 The defaults fit into 1 GB together. The limits per mini and per visitor are in `server/limits.ts`.
@@ -214,10 +215,14 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
 - **Never twice:** each charge has a fixed reference that is written down before it is sent. After a crash the server asks what became of it.
   While two servers run, only the one that started last charges.
 - **Refunds:** withdrawing within 14 days gives everything back. Ending a renewed year at once gives back the days that are left. Refunds that
-  do not work are tried again, and you get a mail.
+  do not work are tried again after 1, 2, 4, 8 minutes and so on, up to once a day: SumUp refuses to refund a payment that is only seconds old.
+  You get a mail after 6 tries, about half an hour.
   A refund that you make by hand at SumUp is seen before the server refunds anything itself.
 - **Public forms:** `/cancel` and `/withdraw` work without signing in, and are linked on every page. They act if number and email address
   match. If not, or if it cannot be done by itself (a late withdrawal, lifetime, a good cause), you get a mail with what was typed: **look at it, and answer the person.**
+- **PDFs:** the first mail has the receipt and the contract attached, with the terms, the withdrawal notice and the form as they were agreed. A renewal has
+  its receipt. All of them can be downloaded on `/account`, where a receipt also shows what was refunded since. They are made when they are needed and not stored.
+  If one cannot be made, the mail goes out without it and says where to download it, and the log says so.
 - **Mail** waits in the database until the mail server takes it. After 30 days it is given up, and the log says how many.
 - **Afterwards:** when a subscription ends, all minis start over with `FREE_DAYS`. After a withdrawal or a charge that the bank took back they do not, but nothing is
   deleted before `LOCKED_DAYS`.
@@ -228,6 +233,30 @@ Without the key nobody is charged and their plans just go on.
 What the law makes you keep about a purchase stays in the database after an account is deleted, without the email address. The server
 deletes it 8 years after the end of the year in which the contract ended.
 
+### Copies in Invoice Ninja
+
+If you do your bookkeeping in [Invoice Ninja](https://invoiceninja.com) 5, the server can enter every payment and refund there. Buyers do not
+notice: their receipt comes from Gridlings, and nothing waits for Invoice Ninja.
+
+1. In Invoice Ninja, create a token under *Settings > Account Management > API Tokens*. Only an administrator
+   can do that, and the token may do whatever they may. So keep it only here, use it for nothing else, and delete it there if it ever gets out.
+2. Set `INVOICE_NINJA_URL` to its address, without `/api`, and `INVOICE_NINJA_TOKEN`. If only one is set or the address is wrong, nothing is copied
+   and the log says so. Payments from before are copied as well.
+
+| | |
+|---|---|
+| a customer | one for all, number `GRIDLINGS`, "Gridlings buyers". You can rename it, but keep the number |
+| a payment | an invoice and its payment, both with the number of the receipt, such as `GL-ABCDE-FGHJK-F1-1`. The invoice is paid at once |
+| a refund | the same with a negative amount and `-R1` at the end of the number. The first invoice stays as it is, so nothing looks unpaid |
+
+They hold the day, amount, plan, period, contract number, the buyer's country, SumUp's transaction and the note about § 19 UStG. **Not** the email address,
+the account or anything about the card. The privacy page mentions the copy while it is on. SumUp's fees and payouts are not copied.
+
+- Nothing is entered twice: the server looks for the number first. An entry that you delete there is not made again, unless you purge it, and one that you change is left alone.
+- If Invoice Ninja does not answer, it is tried again, at least every 6 hours. After 3 days you get one mail.
+- Whether Invoice Ninja mails *you* about new invoices and payments is up to your own notification settings there.
+- The server deletes nothing there, also not when it deletes its own records after 8 years.
+
 ### After restoring a backup
 
 Compare the payments at SumUp since the backup with those in the database:
@@ -237,13 +266,15 @@ Compare the payments at SumUp since the backup with those in the database:
 - A **renewal** since then is not charged again: the server finds the payment by its reference.
 - A **purchase** since then is missing. SumUp shows its contract number, but not whose it is. Refund it there, or wait until
   the person writes to you, and grant `unlimited` by hand.
+- **Invoice Ninja** keeps what it has. Entries that the backup does not know about are found by their number and not made again. For a purchase
+  that is missing here, enter its refund there by hand.
 - A **cancellation or withdrawal** since then is forgotten. Repeat it on `/cancel` or `/withdraw` with number and address from the mails,
   before the next renewal. A refund that was made already is not made again.
 
 ### Try it
 
-Without money, cards or real mail: `node test/try-shop.ts` starts stand-ins for GitHub, SumUp and the mail server, prints the command to start the app with,
-and shows every mail. Its payment form also has a button for a card that is declined.
+Without money, cards or real mail: `node test/try-shop.ts` starts stand-ins for GitHub, SumUp, Invoice Ninja and the mail server, prints the command to
+start the app with, and shows every mail and every copied payment. Its payment form also has a button for a card that is declined.
 
 **With SumUp's sandbox:** `SANDBOX_SUMUP_KEY=<key> pnpm test:sandbox`, after `pnpm build`. It buys, renews, cancels and withdraws in a real browser,
 with SumUp's own form and its simulated bank: also with a bank that says no, and with a declined renewal. It refuses the key of a real account.
@@ -371,6 +402,8 @@ Whether a slicer is installed is something a browser does not tell. If nothing h
 | `server/contracts.ts`, `server/billing.ts` | what is agreed and paid, and doing it at the provider |
 | `server/till.ts`, `server/sumup.ts` | what a payment provider has to do, and SumUp |
 | `server/shop.ts`, `server/letters.ts`, `server/post.ts` | requests about plans, the texts of the mails, and sending them |
+| `server/papers.ts`, `server/fonts/` | receipts and contracts as PDF, and Noto Sans for them ([its licence](server/fonts/OFL.txt)) |
+| `server/ninja.ts` | copies of payments in Invoice Ninja |
 | `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and the draft of the terms |
 | `web/pricing.ts`, `web/checkout.ts`, `web/plan.ts`, `web/notices.ts` | choosing, ordering, the plan in the account, cancelling and withdrawing |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |

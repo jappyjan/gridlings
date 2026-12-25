@@ -27,8 +27,8 @@ const HOST = process.env.HOST ?? "127.0.0.1"
 const DIST = join(import.meta.dirname, "../dist")
 const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
 const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
-const billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives())
-const addresses = new Addresses(process.env), heavy = new Heavy(), printLinks = new PrintLinks()
+const heavy = new Heavy(), billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives(), (who, paper) => heavy.paper(who, paper))
+const addresses = new Addresses(process.env), printLinks = new PrintLinks()
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",

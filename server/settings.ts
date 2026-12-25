@@ -1,6 +1,7 @@
 // What the owner of the site decides about accounts and how long minis are kept.
 import type { Plan, Prices } from "../shared/plans.ts"
 import { setting } from "./limits.ts"
+import type { NinjaSettings } from "./ninja.ts"
 import type { SumUpSettings } from "./sumup.ts"
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
@@ -46,7 +47,9 @@ export function signIn(env: Record<string, string | undefined>): SignIn | { miss
 }
 
 /** `prices`: what is on sale, empty if nothing is. The rest also serves those who bought something earlier, whether or not anything is on sale. */
-export type Shop = { prices: Prices; sumup?: SumUpSettings; smtp?: string; from?: string; owner?: string; missing: string[] }
+export type Shop = { prices: Prices; sumup?: SumUpSettings; smtp?: string; from?: string; owner?: string; missing: string[]
+  /** Where payments are copied to for bookkeeping, or what is missing for it if only a part is set */
+  ninja?: NinjaSettings; ninjaMissing?: string[] }
 
 /** Selling needs all of it. `accounts`: whether people can sign in. */
 export function shop(env: Record<string, string | undefined>, accounts: boolean): Shop {
@@ -67,10 +70,14 @@ export function shop(env: Record<string, string | undefined>, accounts: boolean)
   if (has("SMTP_URL") && !mail) missing.push("SMTP_URL (it must start with smtp:// or smtps://)")
   if (!Object.keys(prices).length && !missing.some((m) => m.startsWith("PRICE"))) missing.push("a price for something that is on sale (PRICE_LIFETIME, or PRICE_MONTH and PRICE_YEAR with SUBSCRIPTIONS=1)")
   // Only the tests change this: they bring their own stand-in for SumUp.
+  const ninja = site(has("INVOICE_NINJA_URL")), token = has("INVOICE_NINJA_TOKEN"), asked = has("INVOICE_NINJA_URL")
   const own = site(env.SUMUP_URL)?.origin, owner = has("OPERATOR_EMAIL") || has("MAIL_FROM")
   return {
     prices: wanted && !missing.length ? prices : {}, missing: ["", "0"].includes(has("PAYMENTS")) ? [] : missing,
     ...(has("SUMUP_API_KEY") && has("SUMUP_MERCHANT_CODE") && { sumup: { key: has("SUMUP_API_KEY"), merchant: has("SUMUP_MERCHANT_CODE"), api: own ?? "https://api.sumup.com", script: `${own ?? "https://gateway.sumup.com"}/gateway/ecom/card/v2/sdk.js` } }),
     ...(mail && has("MAIL_FROM") && { smtp: has("SMTP_URL"), from: has("MAIL_FROM") }), ...(owner && { owner }),
+    // With /api/v1 at the end it is the same place.
+    ...(ninja && token ? { ninja: { url: (ninja.origin + ninja.pathname).replace(/\/+(api\/v1\/*)?$/, ""), token } }
+      : (asked || token) && { ninjaMissing: [...(!asked ? ["INVOICE_NINJA_URL"] : !ninja ? ["INVOICE_NINJA_URL (it must start with https://)"] : []), ...(token ? [] : ["INVOICE_NINJA_TOKEN"])] }),
   }
 }

@@ -1,7 +1,7 @@
 // The mails about paid plans. Plain text, one function each. Whatever somebody typed goes only to an address that belongs to the contract.
 import { euro, every, planName, REMIND_DAYS, WITHDRAW_DAYS, type Plan } from "../shared/plans.ts"
 import { asText, LIFETIME, NO_VAT, terms } from "../shared/terms.ts"
-import type { Receipt } from "./receipt.ts"
+import type { Agreement, Paper, Receipt } from "./papers.ts"
 import { siteTerms, TERMS, type Operator } from "./settings.ts"
 import { PROVIDERS, type Provider } from "./till.ts"
 
@@ -27,10 +27,10 @@ const stop = (f: From) => `Cancel at any time: ${f.url}/cancel`
 export type Paid = { receipt: string; at: number; amount: number; tx: string | null; from: number | null; until: number | null }
 export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): Receipt {
   return {
-    number: p.receipt, name: `gridlings-receipt-${p.receipt}.pdf`,
-    seller: f.operator ? [f.operator.name, ...f.operator.address.split("\n"), ...f.operator.contact.split("\n")] : [],
+    kind: "receipt", number: p.receipt, what: `your receipt for ${euros(p.amount)}`, file: `gridlings-receipt-${p.receipt}.pdf`,
+    seller: f.operator ? `${f.operator.name}\n${f.operator.address}\n${f.operator.contact}`.split("\n") : [],
     rows: [
-      ["Paid on", date(p.at)], ["Contract number", d.id], ["For", `Gridlings, ${planName(d.plan).toLowerCase()}`],
+      ["Issued on", date(p.at)], ["Paid on", date(p.at)], ["Contract number", d.id], ["For", `Gridlings, ${planName(d.plan).toLowerCase()}`],
       ...(p.from && p.until ? [["Period", `${date(p.from)} to ${date(p.until)}`] as [string, string]] : []),
       ...(p.tx ? [["Paid with", `${PROVIDERS[d.provider]}, transaction ${p.tx}`] as [string, string]] : []),
       ...(d.credit ? [["Price", euros(d.price)], ["Unused time of your subscription", `-${euros(d.credit)}`]] as [string, string][] : []),
@@ -40,7 +40,28 @@ export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): 
     notes: [NO_VAT],
   }
 }
-const attached = (p: Paid) => `Your receipt for ${euros(p.amount)} is attached as a PDF.`
+/** Stands in a mail until it goes out. Only then is it known which PDFs could be made. */
+const FILES = "{{files}}", LINE = "----------", LEGAL = "TERMS, WITHDRAWAL NOTICE AND FORM"
+const both = (all: Paper[]) => all.map((p) => p.what).join(" and ")
+export const withFiles = (body: string, site: string, made: Paper[], missing: Paper[]) => body.replace(`${FILES}\n\n`, () =>
+  `${made.length ? `Attached as PDF: ${both(made)}.\n\n` : ""}${missing.length ? `You can download ${both(missing)} on your account page: ${site}/account\n\n` : ""}`)
+
+/** What was agreed is kept as the text of the mail that confirmed it, so later terms and prices change nothing. This takes that text apart again, also from
+ * the time when the receipt was part of it. */
+export function agreement(id: string, confirmation: string): Agreement {
+  const parts = confirmation.trim().split(`\n\n${LINE}\n\n`), order = parts[0]!.split("\n\n").filter((t) => t !== FILES), facts = order.findIndex((t) => t.startsWith("Contract number:"))
+  const legal = parts.length > 1 ? parts.at(-1)! : "", text = legal.startsWith(LEGAL) ? legal.slice(LEGAL.length).trim() : legal
+  const sections = text.split("\n\n\n").filter(Boolean).map((s) => { const [title = "", ...body] = s.split("\n\n"); return { title: `${title[0] ?? ""}${title.slice(1).toLowerCase()}`.replace("gridlings", "Gridlings"), body } })
+  // Who sells comes first. At the end the same lines only sign the mail.
+  const seller = sections[0]?.body.join("\n\n") ?? "", last = sections.at(-1)
+  if (last && last !== sections[0] && seller && last.body.join("\n\n").endsWith(`\n\n${seller}`)) last.body = last.body.join("\n\n").slice(0, -seller.length - 2).split("\n\n")
+  return {
+    kind: "contract", number: id, what: "your contract", file: `gridlings-contract-${id}.pdf`, seller: seller.split("\n"),
+    rows: (order[facts] ?? "").split("\n").filter(Boolean).map((l): [string, string] => { const i = l.indexOf(":"); return [l.slice(0, i), l.slice(i + 1).trim()] }),
+    // Before the facts are only the greetings of the mail.
+    notes: order.slice(facts + 1), heading: "Terms, withdrawal notice and form", sections,
+  }
+}
 
 export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
   const renews = d.plan === "lifetime" ? `It is paid once and does not renew. ${LIFETIME}`
@@ -48,12 +69,13 @@ export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
   return letter(f, `your order ${d.id}`,
     "Thank you! Your payment has arrived and your plan is active. All your minis now stay for as long as it runs, and you can keep as many as you like.",
     [`Contract number: ${d.id}`, `Plan:            ${planName(d.plan)}, ${euro(d.price)}${every(d.plan)}`, `Ordered on:      ${date(p.at)}`, `Email address:   ${email}`].join("\n"),
+    d.credit > 0 && `${euros(d.credit)} were taken off for the unused time of your subscription, so you paid ${euros(p.amount)}.`,
     renews, NO_VAT, manage(f), d.plan !== "lifetime" && stop(f), `Withdraw within ${WITHDRAW_DAYS} days and get everything back: ${f.url}/withdraw`,
-    attached(p), "----------", "TERMS, WITHDRAWAL NOTICE AND FORM", asText(terms({ operator: f.operator, terms: siteTerms() })))
+    FILES, LINE, LEGAL, asText(terms({ operator: f.operator, terms: siteTerms() })))
 }
 export const renewed = (f: From, d: Deal, p: Paid, ends: boolean) => letter(f, `receipt for ${d.id}`,
   `Your ${planName(d.plan).toLowerCase()} was renewed until ${date(p.until!)}.`, ends && "As you asked, it ends then and does not renew again.", !ends && `The next charge of ${euro(d.price)} is on ${date(p.until!)}.`,
-  !ends && stop(f), d.plan === "year" && `You can also end it at once, and get back the price of the days that are left: ${f.url}/account`, attached(p))
+  !ends && stop(f), d.plan === "year" && `You can also end it at once, and get back the price of the days that are left: ${f.url}/account`, FILES)
 export const reminder = (f: From, d: Deal, until: number) => letter(f, "your yearly subscription renews soon",
   `Your yearly subscription ${d.id} renews on ${date(until)}. We then charge ${euro(d.price)} to your card for another year.`, "If you want that, you do not have to do anything.", `If not, cancel before then: ${f.url}/cancel`, manage(f))
 export const declined = (f: From, d: Deal, again: number) => letter(f, "your payment did not go through",

@@ -1,12 +1,14 @@
 // Brings contracts.ts and the provider together: takes orders, and once a minute charges, refunds and looks at what is
 // still open. Whatever is done at the provider is written down before, so after a crash it is clear what to ask about.
 import { randomBytes } from "node:crypto"
-import { isPlan, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
+import { isPlan, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo } from "../shared/plans.ts"
+import type { Site } from "../shared/protocol.ts"
 import type { Account, Accounts } from "./accounts.ts"
 import { cleanEmail, cleanNumber, Contracts, sameEmail, type Pay, type Q, type Row } from "./contracts.ts"
 import * as letters from "./letters.ts"
 import type { From } from "./letters.ts"
 import { addresses, complain, noticeMail, noticeOwner, Refusal, strangers } from "./limits.ts"
+import { asPdf, type Paper } from "./papers.ts"
 import { Post } from "./post.ts"
 import type { Shop } from "./settings.ts"
 import { SumUp } from "./sumup.ts"
@@ -52,14 +54,18 @@ export class Billing {
   #steps = new Map<number, NonNullable<Order["step"]>>()
   #looked = new Map<number, number>()
 
-  constructor(accounts: Accounts, shop: Shop, changed: () => void) {
+  /** Makes a PDF for somebody */
+  readonly pdf: (who: string, paper: Paper) => Promise<Buffer>
+
+  constructor(accounts: Accounts, shop: Shop, changed: () => void, pdf: Billing["pdf"] = (_, paper) => asPdf(paper)) {
+    this.pdf = pdf
     this.#accounts = accounts
     this.shop = shop
     this.#changed = changed
     this.#from = { url: accounts.config?.url ?? "", operator: accounts.operator }
     this.contracts = new Contracts(this.#from, shop.owner)
     this.#till = shop.sumup && new SumUp(shop.sumup)
-    if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url, (id) => accounts.books((q) => { const p = this.contracts.payment(q, id); return p ? this.contracts.receipt(q, p) : null }))
+    if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url, (payment, body) => accounts.books((q) => this.contracts.papers(q, payment, body)), (paper) => pdf("mails", paper))
     if (shop.missing.length) console.error(`Paid plans are not on sale. Missing or wrong: ${shop.missing.join(", ")}.`)
   }
 
@@ -484,4 +490,4 @@ export class Billing {
 }
 
 /** For GET /api/site. Undefined if nothing was ever sold here. */
-export const shopFor = (b: Billing): { prices: Prices } | undefined => (b.here ? { prices: b.shop.prices } : undefined)
+export const shopFor = (b: Billing): Site["shop"] => (b.here ? { prices: b.shop.prices } : undefined)
