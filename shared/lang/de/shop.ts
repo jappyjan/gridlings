@@ -14,7 +14,7 @@ export const de: ShopTexts = {
   "per.lifetime": "einmalig",
   "per.commercial": "pro Jahr",
   "plan.priced": "{plan}, {price} {per}",
-  "plan.noVat": "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).",
+  "plan.noVat": "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).",
   "plan.lifetimeMeans": "„Unbefristet“ bedeutet: solange Gridlings betrieben wird, nicht auf Lebenszeit.",
   "plan.after": "Danach lassen sich alle deine Minis noch {free} ändern. Dann sind sie {locked} schreibgeschützt und werden danach gelöscht. Du kannst sie jederzeit als Dateien speichern.",
   "plan.afterLifetime": "Dein unbefristeter Plan läuft dann weiter, alle deine Minis bleiben also. Er ist für private Nutzung.",

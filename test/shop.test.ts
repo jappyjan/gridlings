@@ -83,7 +83,7 @@ test("nobody sees or changes the plan of somebody else", async () => withShop(as
   const anna = await new Browser(s).signIn(1), eve = await new Browser(s).signIn(2), id = await buy(anna), { contract } = (await anna.go("GET", "/api/plan")).body, n = contract.payments[0].id
   const receipt = await anna.go("GET", `/api/plan/receipt/${n}`); assert.equal(receipt.headers.get("content-type"), "application/pdf"); assert.equal(receipt.headers.get("content-disposition"), `attachment; filename="gridlings-receipt-${id}-F1-1.pdf"`)
   const pdf = async (path: string) => pdfText(Buffer.from(await (await fetch(`${s.url}/api/plan/${path}`, { headers: { cookie: anna.cookie } })).arrayBuffer())).join("\n")
-  assert.match(await pdf(`receipt/${n}`), new RegExp(`Receipt[\\s\\S]*${id}[\\s\\S]*€25\\.00[\\s\\S]*§ 19 UStG`)); assert.match(await pdf(`contract/${id}`), /Right of withdrawal[\s\S]*Form for withdrawal/)
+  assert.match(await pdf(`receipt/${n}`), new RegExp(`Receipt[\\s\\S]*${id}[\\s\\S]*€25\\.00[\\s\\S]*§\\s19 UStG`)); assert.match(await pdf(`contract/${id}`), /Right of withdrawal[\s\S]*Form for withdrawal/)
   for (const p of [`receipt/${n}`, `contract/${id}`, "receipt/0", "receipt/x", "contract/GL-AAAAA-BBBBB"]) assert.equal((await eve.go("GET", `/api/plan/${p}`)).status, 404, p)
   assert.equal((await eve.go("POST", `/api/orders/${id}/check`)).status, 404); assert.equal((await eve.go("POST", "/api/plan/withdraw", { contract: id })).status, 409); assert.equal((await eve.go("GET", "/api/plan")).body.contract, undefined)
   assert.equal((await new Browser(s).go("GET", "/api/plan")).status, 401)

@@ -17,7 +17,7 @@ export const en = {
   "per.lifetime": "once",
   "per.commercial": "a year",
   "plan.priced": "{plan}, {price} {per}",
-  "plan.noVat": "No VAT is charged under § 19 UStG (German small business rule).",
+  "plan.noVat": "No VAT is charged under § 19 UStG (German small business rule).",
   "plan.lifetimeMeans": "“Lifetime” means as long as Gridlings is operated, not your lifetime.",
   "plan.after": "After that, all your minis can be changed for another {free}. They are then read-only for {locked}, and are then deleted. You can save them as files at any time.",
   "plan.afterLifetime": "Your lifetime plan then goes on, so all your minis stay. It is for private use.",

@@ -23,7 +23,7 @@ const at = Date.UTC(2026, 11, 25, 12), deal = { id: "GL-ABCDE-FGHJK", provider: 
 
 test("a receipt is one page with everything on its own line, in letters from all over Europe", async () => {
   const [page, ...more] = await read(letters.receipt(seller, { ...deal, credit: 834 }, { ...paid, amount: 1666 }, [{ amount: 1000, at: at + 10 * DAY }], 666)); assert.equal(more.length, 0)
-  for (const t of ["Receipt", "GL-ABCDE-FGHJK-F1-1", "Žofia Łukasiewicz", "ул. Витоша 12", "Αθήνα", "??", "shop@example.org", "Issued on\n25 December 2026", "Paid on\n25 December 2026", "Paid with\nSumUp", "Transaction\ntx-1", "Price\n€25.00", "Unused time of your subscription\n-€8.34", "Total paid\n€16.66", "Refunded on 4 January 2027\n€10.00", "Being refunded\n€6.66", "No VAT is charged under § 19 UStG (German small business rule)."]) assert.ok(page!.includes(t), t)
+  for (const t of ["Receipt", "GL-ABCDE-FGHJK-F1-1", "Žofia Łukasiewicz", "ул. Витоша 12", "Αθήνα", "??", "shop@example.org", "Issued on\n25 December 2026", "Paid on\n25 December 2026", "Paid with\nSumUp", "Transaction\ntx-1", "Price\n€25.00", "Unused time of your subscription\n-€8.34", "Total paid\n€16.66", "Refunded on 4 January 2027\n€10.00", "Being refunded\n€6.66", "No VAT is charged under §\u00a019 UStG (German small business rule)."]) assert.ok(page!.includes(t), t)
   assert.match((await read(letters.receipt(seller, { ...deal, plan: "year" }, { ...paid, from: at, until: at + 365 * DAY })))[0]!, /Period\n25 December 2026 to 25 December 2027/)
 })
 

@@ -14,7 +14,7 @@ export const es: ShopTexts = {
   "per.lifetime": "en un solo pago",
   "per.commercial": "al año",
   "plan.priced": "{plan}, {price} {per}",
-  "plan.noVat": "No se cobra IVA conforme al § 19 UStG (régimen alemán para pequeñas empresas).",
+  "plan.noVat": "No se cobra IVA conforme al § 19 UStG (régimen alemán para pequeñas empresas).",
   "plan.lifetimeMeans": "«De por vida» significa mientras Gridlings siga funcionando, no la vida de quien compra.",
   "plan.after": "Después, todas tus minis se pueden cambiar durante otros {free}. Luego quedan como solo lectura durante {locked} y después se eliminan. Puedes guardarlas como archivos en cualquier momento.",
   "plan.afterLifetime": "Entonces continúa tu plan de por vida, así que todas tus minis se quedan. Es para uso privado.",

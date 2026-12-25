@@ -51,7 +51,7 @@ test("lifetime: the plan starts only when the server itself saw the payment, and
   assert.equal((await s.check(me, o.id)).state, "active"); assert.equal(s.login().plan, "unlimited")
   const [m, ...more] = await s.mails()
   assert.equal(more.length, 0); assert.match(m!.subject, new RegExp(o.id))
-  for (const t of [/Attached as PDF: your receipt for €25\.00 and your contract\./, /§ 19 UStG/, /Right of withdrawal/, /Form for withdrawal/, /Cancelling a subscription/, /Test Operator/, /does not renew/]) assert.match(m!.text, t)
+  for (const t of [/Attached as PDF: your receipt for €25\.00 and your contract\./, /§\s19 UStG/, /Right of withdrawal/, /Form for withdrawal/, /Cancelling a subscription/, /Test Operator/, /does not renew/]) assert.match(m!.text, t)
   const c = s.contract(o.id); assert.deepEqual([c.provider, c.country, c.price, c.paid_until], ["sumup", "DE", 2500, null]); assert.match(c.confirmation, /Right of withdrawal/); assert.doesNotMatch(c.confirmation, /\{\{|Attached/)
   const { contract } = s.billing.info(me); assert.equal(contract!.next, undefined); assert.equal(contract!.payments[0]!.amount, 2500)
   await assert.rejects(s.order(me, "lifetime"), refused(409)); await assert.rejects(s.order(me, "month"), refused(409))
