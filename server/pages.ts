@@ -1,0 +1,213 @@
+// The pages as the server writes them: the public ones in full, so that search engines and people without JavaScript can
+// read them, the others as an empty frame that says nothing about a mini. The frame itself comes from the build.
+import { createHash } from "node:crypto"
+import { readFile, stat } from "node:fs/promises"
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http"
+import { join } from "node:path"
+import { promisify } from "node:util"
+import { brotliCompress, constants, gzip } from "node:zlib"
+import { de } from "../shared/lang/de/public.ts"
+import { en } from "../shared/lang/en/public.ts"
+import { es } from "../shared/lang/es/public.ts"
+import { fr } from "../shared/lang/fr/public.ts"
+import type { Block, Picture, PublicTexts } from "../shared/lang/public.ts"
+import { addressOf, GUIDES, type Guide, type Place } from "../shared/places.ts"
+import { decimal, LANGS, LANGUAGES, sayIn, type Key, type Lang, type Plural, type Said } from "../shared/say.ts"
+import type { Site } from "../shared/protocol.ts"
+import { STARTERS } from "../shared/starters.ts"
+import { COMMON, DIST, readable, unchanged } from "./files.ts"
+
+export const TEXTS: Record<Lang, PublicTexts> = { en, de, fr, es }
+const LOCALES: Record<Lang, string> = { en: "en_GB", de: "de_DE", fr: "fr_FR", es: "es_ES" }
+export const PLACES: Place[] = [...LANGS.map((lang) => ({ lang })), ...GUIDES.flatMap((guide) => LANGS.map((lang) => ({ lang, guide })))]
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+/** Inside a script, "<" could end it. */
+const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c")
+
+type Pictures = Record<string, { w: number; h: number; hash: string }>
+type Build = { html: string; pictures: Pictures; preload(...chunks: string[]): string; fonts: string }
+/** A page, and the same compressed as soon as somebody wants it so */
+type Sheet = { body: Buffer; etag: string; small: Partial<Record<"br" | "gzip", Promise<Buffer>>> }
+/** What a page depends on besides its address */
+export type About = { origin: string; accounts: Site["accounts"]; terms: Site["terms"] }
+
+const pack = {
+  br: (b: Buffer) => promisify(brotliCompress)(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }),
+  gzip: (b: Buffer) => promisify(gzip)(b),
+}
+
+export class Pages {
+  #build?: { of: number; it: Build }
+  #sheets = new Map<string, Sheet>()
+
+  /** Read again whenever there is a new one: while developing, the build goes on beside the server. */
+  async #built(): Promise<Build | null> {
+    const file = join(DIST, "index.html"), of = (await stat(file).catch(() => null))?.mtimeMs
+    if (!of) return null
+    if (this.#build?.of !== of) {
+      const [html, manifest, pictures] = await Promise.all([readFile(file, "utf8"),
+        ...[".vite/manifest.json", "pictures/pictures.json"].map((f) => readFile(join(DIST, f), "utf8").then(JSON.parse, () => ({})))]) as [string, Record<string, { file: string; imports?: string[] }>, { pictures?: Pictures }]
+      // With them the browser fetches everything at once, instead of finding out step by step what it needs.
+      const files = (chunk: string, seen = new Set<string>()): Set<string> => {
+        const c = manifest[chunk]
+        if (c && !seen.has(c.file)) { seen.add(c.file); for (const i of c.imports ?? []) files(i, seen) }
+        return seen
+      }
+      const entry = files("index.html"), known = Object.values(manifest).map((c) => c.file)
+      this.#sheets.clear()
+      this.#build = { of, it: {
+        html, pictures: pictures.pictures ?? {},
+        preload: (...chunks) => [...new Set(chunks.flatMap((c) => [...files(c)]))].filter((f) => !entry.has(f)).map((f) => `<link rel="modulepreload" href="/${f}">`).join(""),
+        fonts: ["archivo-latin-wght-normal", "pixelify-sans-latin-600-normal"].flatMap((f) => known.find((k) => k.includes(`/${f}`) && k.endsWith(".woff2")) ?? [])
+          .map((f) => `<link rel="preload" href="/${f}" as="font" type="font/woff2" crossorigin>`).join(""),
+      } }
+    }
+    return this.#build!.it
+  }
+
+  async #send(req: IncomingMessage, res: ServerResponse, key: string, write: (b: Build) => string, status = 200, headers: OutgoingHttpHeaders = {}): Promise<boolean> {
+    const build = await this.#built()
+    if (!build) return false
+    let sheet = this.#sheets.get(key)
+    if (sheet) this.#sheets.delete(key)
+    else {
+      const body = Buffer.from(write(build))
+      sheet = { body, etag: createHash("sha256").update(body).digest("base64url").slice(0, 16), small: {} }
+    }
+    // The one used longest ago goes first: without PUBLIC_URL anybody can ask for any origin.
+    this.#sheets.set(key, sheet)
+    if (this.#sheets.size > 100) this.#sheets.delete(this.#sheets.keys().next().value!)
+    const as = readable(req)[0], etag = `"${sheet.etag}${as ? `-${as}` : ""}"`
+    const all: OutgoingHttpHeaders = { ...COMMON, "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", vary: "accept-encoding", etag, ...(as && { "content-encoding": as }), ...headers }
+    if (status === 200 && unchanged(req, etag)) { res.writeHead(304, all).end(); return true }
+    const data = as ? await (sheet.small[as] ??= pack[as](sheet.body)) : sheet.body
+    if (!res.destroyed) res.writeHead(status, { ...all, "content-length": data.length }).end(req.method === "HEAD" ? undefined : data)
+    return true
+  }
+
+  /** One of the sixteen that everybody can find */
+  public(req: IncomingMessage, res: ServerResponse, place: Place, about: About): Promise<boolean> {
+    return this.#send(req, res, `${about.origin} ${addressOf(place)} ${about.accounts}`, (b) => (place.guide ? guidePage(b, place.lang, place.guide, about) : startPage(b, place.lang, about)))
+  }
+  /** Every page that only shows something once its script runs. It is the same for all of them, whatever the address. */
+  frame(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status = 200): Promise<boolean> {
+    return this.#send(req, res, `${origin} frame ${lang}`, (b) => frame(b, lang, generic(b, lang, origin)), status, PRIVATE)
+  }
+  /** Something went wrong, or there is nothing here: a page that needs no script. */
+  async message(req: IncomingMessage, res: ServerResponse, lang: Lang, origin: string, status: number, title: string, why: string): Promise<void> {
+    const write = (b: Build) => frame(b, lang, generic(b, lang, origin, title), `<header class="page-head">${wordmark(lang)}<h1>${esc(title)}</h1></header><p>${esc(why)}</p>`
+      + `<a class="primary" href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${foot(lang, choice(lang))}`, ` class="home page"`, ` data-written="${lang}"`)
+    // Not kept: the reason can name the address of whoever asks.
+    if (!(await this.#send(req, res, `${origin} ${lang} ${status} ${why}`, write, status, PRIVATE))) res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(why)
+  }
+}
+const PRIVATE = { "x-robots-tag": "noindex", vary: "accept-encoding, cookie, accept-language" }
+
+// ---- parts of a page ----
+
+const say = (lang: Lang, ...said: Said) => esc(sayIn(lang, said))
+const picked = (lang: Lang, text: string | Plural, n: number) => (typeof text === "string" ? text : text[new Intl.PluralRules(lang).select(n) === "one" ? "one" : "other"])
+/** See shared/lang/public.ts for what can stand in a text. */
+function inline(lang: Lang, text: string, origin = ""): string {
+  const label = (s: string) => s.replace(/\{=([\w.]+)\}/g, (_, key: Key) => sayIn(lang, [key] as unknown as Said)).replaceAll("{origin}", origin)
+  return esc(label(text))
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "<code>$1</code>")
+    .replace(/\[([^\]]+)\]\(([\w-]+)\)/g, (_, words, to) => `<a href="${addressOf(to === "start" ? { lang } : { lang, guide: to })}">${words}</a>`)
+}
+/** The text of a page without its marks, for places that show plain text */
+const wordmark = (lang: Lang) => `<a class="wordmark" href="${addressOf({ lang })}">Gridlings</a>`
+/** The address of a picture changes with the picture, so browsers may keep it for good. */
+const pictureAt = (b: Build, name: string) => `/pictures/${name}${b.pictures[name] ? `?v=${b.pictures[name].hash}` : ""}`
+const image = (b: Build, name: string, alt: string, more = "") => `<img src="${pictureAt(b, name)}" width="${b.pictures[name]?.w ?? 440}" height="${b.pictures[name]?.h ?? 440}" alt="${esc(alt)}" decoding="async"${more}>`
+const LAZY = ` loading="lazy"`
+
+const languageLinks = (at: Place) => `<nav class="languages" aria-label="${say(at.lang, "language")}">${LANGS.map((lang) =>
+  `<a href="${addressOf({ ...at, lang })}" lang="${lang}" hreflang="${lang}"${lang === at.lang ? ` aria-current="page"` : ""}>${LANGUAGES[lang]}</a>`).join("")}</nav>`
+/** On a page with one address for all languages, which opens again in the one that is chosen */
+const choice = (at: Lang) => `<span class="language"><select aria-label="${say(at, "language")}">${LANGS.map((lang) => `<option value="${lang}" lang="${lang}"${lang === at ? " selected" : ""}>${LANGUAGES[lang]}</option>`).join("")}</select></span>`
+const foot = (lang: Lang, languages: string) => `<footer class="links"><a href="/privacy">${say(lang, "link.privacy")}</a><a href="/imprint">${say(lang, "link.imprint")}</a>${languages}</footer>`
+/** Hidden until the browser says that it prefers that language */
+const offers = (at: Place) => LANGS.filter((lang) => lang !== at.lang).map((lang) => `<a class="offer" hidden href="${addressOf({ ...at, lang })}" lang="${lang}" hreflang="${lang}">${esc(TEXTS[lang].offer)}</a>`).join("")
+
+function frame(b: Build, lang: Lang, head: string, main = "", body = "", attributes = ""): string {
+  // As functions: "$" in a text would mean something otherwise.
+  return b.html.replace(/<html[^>]*>/, () => `<html lang="${lang}">`).replace(/<!--head-->[^]*<!--\/head-->/, () => head)
+    .replace(/<body[^>]*>/, () => `<body${body}>`).replace(/<main id="app">/, () => `<main id="app"${attributes}>${main}`)
+}
+const meta = (name: string, content: string) => `<meta ${name.startsWith("og:") ? "property" : "name"}="${name}" content="${esc(content)}">`
+const manifest = (lang: Lang) => `<link rel="manifest" href="${lang === "en" ? "" : `/${lang}`}/manifest.webmanifest">`
+/** The same for every page that is nobody else's business: nothing about the mini, not even its address */
+const generic = (b: Build, lang: Lang, origin: string, title = "Gridlings") => `<title>${esc(title === "Gridlings" ? title : `${title} · Gridlings`)}</title>`
+  + meta("description", TEXTS[lang].description) + meta("og:title", "Gridlings") + meta("og:site_name", "Gridlings") + meta("og:description", TEXTS[lang].description)
+  + meta("og:image", origin + pictureAt(b, "og/start.jpg")) + meta("twitter:card", "summary_large_image") + manifest(lang)
+
+function publicHead(b: Build, at: Place, origin: string, title: string, description: string, picture: string, pictureSays: string, chunks: string[], data: (url: string, image: string) => object) {
+  const url = origin + addressOf(at), image = origin + pictureAt(b, picture)
+  return `<title>${esc(title)}</title>` + meta("description", description) + `<link rel="canonical" href="${esc(url)}">`
+    + LANGS.map((lang) => `<link rel="alternate" hreflang="${lang}" href="${esc(origin + addressOf({ ...at, lang }))}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${esc(origin + addressOf({ ...at, lang: "en" }))}">`
+    + meta("og:type", at.guide ? "article" : "website") + meta("og:site_name", "Gridlings") + meta("og:title", title) + meta("og:description", description) + meta("og:url", url)
+    + meta("og:locale", LOCALES[at.lang]) + LANGS.filter((l) => l !== at.lang).map((l) => meta("og:locale:alternate", LOCALES[l])).join("")
+    + meta("og:image", image) + meta("og:image:width", "1200") + meta("og:image:height", "630") + meta("og:image:alt", pictureSays)
+    + meta("twitter:card", "summary_large_image") + meta("twitter:title", title) + meta("twitter:description", description) + meta("twitter:image", image) + meta("twitter:image:alt", pictureSays)
+    + manifest(at.lang) + b.fonts + b.preload(...chunks) + `<script type="application/ld+json">${json({ "@context": "https://schema.org", ...data(url, image) })}</script>`
+}
+const TYPE_AND_NAME = { "@type": "WebApplication", name: "Gridlings" }
+
+// ---- the pages ----
+
+function startPage(b: Build, lang: Lang, { origin, accounts, terms }: About): string {
+  const x = TEXTS[lang], on = accounts !== "off"
+  const head = publicHead(b, { lang }, origin, x.title, x.description, "og/start.jpg", x.pictureSays, ["home.ts", `../shared/lang/${lang}/app.ts`], (url, image) =>
+    ({ ...TYPE_AND_NAME, url, description: x.description, inLanguage: lang, applicationCategory: "DesignApplication", operatingSystem: "Any", browserRequirements: "Requires JavaScript", image }))
+  const starters = Object.entries(STARTERS).filter(([key]) => key !== "empty").map(([key, d], i) =>
+    `<button type="button" class="starter" data-start="${key}">${image(b, `starters/${key}.webp`, "", i ? LAZY : "")}<span class="starter-name">${say(lang, `starter.${key}` as "starter.knight")}</span>`
+    + `<span class="starter-size">${esc(x.size.replace(/\{(\w)\}/g, (_, k) => String({ w: d.w, h: d.h, n: new Set(d.palette.map((s) => s.hex)).size }[k as "w"])))}</span></button>`).join("")
+  const answer = (q: PublicTexts["faq"][number]) => inline(lang, (on ? picked(lang, q.answer, terms.anonymousHours) : q.without ?? picked(lang, q.answer, terms.anonymousHours))
+    .replace(/\{(n|free|locked)\}/g, (_, k) => String({ n: terms.anonymousHours, free: terms.freeDays, locked: terms.lockedDays }[k as "n"])))
+  // For whoever is not signed in. The script of the page changes it for the others.
+  const keeping = accounts === "on" ? say(lang, "home.noAccount", { n: terms.anonymousHours }) : accounts === "down" ? say(lang, "home.down") : ""
+  const main = offers({ lang }) + `<header class="home-head"><div class="top"><p class="wordmark">Gridlings</p><nav class="account" aria-label="${say(lang, "home.accountNav")}">`
+    + (accounts === "on" ? `<a href="/auth/github?back=${encodeURIComponent(addressOf({ lang }))}">${say(lang, "sign.in")}</a>` : "") + `</nav></div>`
+    + `<h1>${esc(x.heading)}</h1><p class="lead">${esc(x.lead)}</p>`
+    + `<div class="tools-row"><button type="button" class="primary" data-start="empty">${esc(x.empty)}</button><button type="button" class="secondary" id="open-file">${esc(x.file)}</button>`
+    + `<button type="button" class="secondary" id="install" hidden>${esc(x.install)}</button></div><p role="status" class="status"></p><p class="keeping">${keeping}</p></header>`
+    + `<section class="shelf" aria-labelledby="shelf-title"><h2 id="shelf-title">${esc(x.shelf)}</h2><div class="starters">${starters}</div></section>`
+    + `<section class="how" aria-labelledby="how-title"><h2 id="how-title">${esc(x.how)}</h2><ol>${x.steps.map((s) => `<li><h3>${esc(s.title)}</h3><p>${esc(s.says)}</p></li>`).join("")}</ol></section>`
+    + `<section class="faq" aria-labelledby="faq-title"><h2 id="faq-title">${esc(x.questions)}</h2><div>${x.faq.map((q) => `<section><h3>${esc(q.ask)}</h3><p>${answer(q)}</p></section>`).join("")}</div></section>`
+    + guideCards(lang, x.guides, GUIDES) + foot(lang, languageLinks({ lang }))
+  return frame(b, lang, head, main, ` class="home"`)
+}
+const guideCards = (lang: Lang, title: string, guides: readonly Guide[]) => `<section class="guides" aria-labelledby="guides-title"><h2 id="guides-title">${esc(title)}</h2><ul>${guides.map((g) =>
+  `<li><a href="${addressOf({ lang, guide: g })}">${esc(TEXTS[lang].guide[g].heading)}</a><p>${esc(TEXTS[lang].guide[g].about)}</p></li>`).join("")}</ul></section>`
+
+/** The file of a picture in a guide. Where the app can be seen in it, there is one per language. */
+export const guidePicture = (lang: Lang, picture: Picture) => `guides/${picture === "parts" ? picture : `${picture}-${lang}`}.webp`
+
+function guidePage(b: Build, lang: Lang, guide: Guide, { origin }: About): string {
+  const x = TEXTS[lang], g = x.guide[guide]
+  const block = (k: Block): string =>
+    "h" in k ? `<h2>${inline(lang, k.h)}</h2>` : "p" in k ? `<p>${inline(lang, k.p, origin)}</p>` : "code" in k ? `<pre><code>${esc(k.code.replaceAll("{origin}", origin))}</code></pre>`
+    : "list" in k ? `<ul class="points">${k.list.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ul>` : "steps" in k ? `<ol class="points">${k.steps.map((i) => `<li>${inline(lang, i)}</li>`).join("")}</ol>`
+    : `<figure>${image(b, guidePicture(lang, k.picture), k.alt, LAZY)}<figcaption>${esc(k.says)}</figcaption></figure>`
+  const head = publicHead(b, { lang, guide }, origin, g.title, g.description, `og/${guide}.jpg`, x.pictureSays, [], (url, image) =>
+    ({ "@type": "TechArticle", headline: g.heading, description: g.description, inLanguage: lang, url, mainEntityOfPage: url, image, isPartOf: { ...TYPE_AND_NAME, url: origin + addressOf({ lang }) }, publisher: { "@type": "Organization", name: "Gridlings", url: origin + "/" } }))
+  const start = `<p><a class="primary" href="${addressOf({ lang })}">${esc(x.startDrawing)}</a></p>`
+  const main = offers({ lang, guide }) + `<header class="page-head">${wordmark(lang)}<h1>${esc(g.heading)}</h1></header>`
+    + `<article class="text"><p class="lead">${inline(lang, g.lead)}</p>${start}${g.blocks.map(block).join("")}${start}</article>`
+    + guideCards(lang, x.otherGuides, GUIDES.filter((o) => o !== guide))
+    + foot(lang, `<a href="${addressOf({ lang })}">${say(lang, "link.start")}</a>${languageLinks({ lang, guide })}`)
+  return frame(b, lang, head, main, ` class="home page guide"`)
+}
+
+// ---- for search engines and browsers ----
+
+export const robots = (origin: string) => `User-agent: *\nDisallow: /api/\nDisallow: /auth/\nDisallow: /mcp\n\nSitemap: ${origin}/sitemap.xml\n`
+export const sitemap = (origin: string) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${PLACES.map((at) =>
+  `<url><loc>${esc(origin + addressOf(at))}</loc>${[...LANGS, "x-default" as const].map((l) => `<xhtml:link rel="alternate" hreflang="${l}" href="${esc(origin + addressOf({ ...at, lang: l === "x-default" ? "en" : l }))}"/>`).join("")}</url>`).join("\n")}\n</urlset>\n`
+/** One per language, so that the description is readable. They are all the same app. */
+export const appManifest = (lang: Lang) => JSON.stringify({
+  id: "/", start_url: "/", scope: "/", name: "Gridlings", short_name: "Gridlings", description: TEXTS[lang].description, lang, dir: "ltr", display: "standalone",
+  theme_color: "#184a3e", background_color: "#1f5c4d", categories: ["graphics", "design"],
+  icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }, { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
+})

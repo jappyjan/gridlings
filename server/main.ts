@@ -2,8 +2,9 @@ import { open } from "node:fs/promises"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { extname, join, normalize } from "node:path"
 import { pipeline } from "node:stream"
-import { BadEdit, blank } from "../shared/doc.ts"
-import { STARTERS } from "../shared/starters.ts"
+import { BadEdit } from "../shared/doc.ts"
+import { isLang } from "../shared/say.ts"
+import { starterIn, STARTERS } from "../shared/starters.ts"
 import { fileName, ORCA_PRINTERS } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
@@ -18,6 +19,7 @@ import { Rooms } from "./rooms.ts"
 import { signIn } from "./settings.ts"
 import { CALLBACK, finishSignIn, startSignIn } from "./signin.ts"
 import { Storage } from "./storage.ts"
+import { refusal } from "./words.ts"
 
 const PORT = Number(process.env.PORT ?? 4747)
 const HOST = process.env.HOST ?? "127.0.0.1"
@@ -35,14 +37,14 @@ const TYPES: Record<string, string> = {
 const PAGES = new Set(["/", "/gallery", "/account", "/privacy", "/imprint"])
 
 async function readJson(req: IncomingMessage, most: number): Promise<any> {
-  if (Number(req.headers["content-length"]) > most) throw new Refusal(413, "Request too large.")
+  if (Number(req.headers["content-length"]) > most) throw new Refusal(413, ["bad.large"])
   const parts: Buffer[] = []
   let size = 0
   for await (const c of req) {
-    if ((size += c.length) > most) throw new Refusal(413, "Request too large.")
+    if ((size += c.length) > most) throw new Refusal(413, ["bad.large"])
     parts.push(c)
   }
-  try { return JSON.parse(Buffer.concat(parts).toString() || "{}") } catch { throw new BadEdit("That is not valid JSON.") }
+  try { return JSON.parse(Buffer.concat(parts).toString() || "{}") } catch { throw new BadEdit("bad.json") }
 }
 const send = (res: ServerResponse, code: number, v: unknown) => {
   res.writeHead(code, { "content-type": "application/json", "x-content-type-options": "nosniff" }).end(JSON.stringify(v))
@@ -71,9 +73,9 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
 }
 
 async function route(req: IncomingMessage, res: ServerResponse) {
-  if (!addresses.allowed(req)) throw new Refusal(403, "Open this site under its own address.")
+  if (!addresses.allowed(req)) throw new Refusal(403, ["no.ownAddress"])
   let url: URL, path: string
-  try { url = new URL(req.url ?? "/", "http://x"); path = decodeURIComponent(url.pathname) } catch { throw new Refusal(400, "That address is not valid.") }
+  try { url = new URL(req.url ?? "/", "http://x"); path = decodeURIComponent(url.pathname) } catch { throw new Refusal(400, ["bad.address"]) }
   if (path === "/healthz") return send(res, 200, { ok: true })
   const who = addresses.visitor(req), done = requests.take(who)
   if (typeof done === "string") throw new Refusal(429, tooMany(who))
@@ -91,26 +93,26 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (path === CALLBACK) return finishSignIn(accounts, who, url, req, res)
   const ask = { rooms, accounts, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
   if (path === "/api/minis" && req.method === "POST") {
-    if (addresses.foreign(req)) throw new Refusal(403, "Do this on the page itself.")
+    if (addresses.foreign(req)) throw new Refusal(403, ["no.onPage"])
     await rooms.mayCreate()
     if (creations.left(who) < 1) throw tooManyMinis(who)
-    const from = (await readJson(req, 4096))?.start
-    return start(ask, typeof from === "string" && Object.hasOwn(STARTERS, from) ? STARTERS[from]! : blank())
+    const { start: from, lang } = (await readJson(req, 4096)) ?? {}
+    return start(ask, starterIn(isLang(lang) ? lang : "en", typeof from === "string" && Object.hasOwn(STARTERS, from) ? from : "empty"))
   }
   const file = /^\/api\/minis\/([\w-]+)\/mini\.3mf$/.exec(path)
   if (file) {
     if (!work.take(who, 6)) throw new Refusal(429, tooMany(who))
     const found = await lookups.find(who, () => rooms.enter(file[1]!))
-    if (!found) return send(res, 404, { error: "No such mini." })
+    if (!found) return send(res, 404, refusal(new BadEdit("no.mini")))
     const orca = url.searchParams.get("orca") ?? "", { doc } = found.room
     const data = await heavy.file(who, doc, Object.hasOwn(ORCA_PRINTERS, orca) ? orca : undefined)
-    if (!data) return send(res, 404, { error: "Nothing is drawn yet." })
+    if (!data) return send(res, 404, refusal(new BadEdit("no.drawing")))
     return void res.writeHead(200, {
       "content-type": "model/3mf", "content-length": data.length, "cache-control": "no-store",
       "content-disposition": `attachment; filename="${fileName(doc)}"`,
     }).end(data)
   }
-  if (path.startsWith("/api/")) return (await handleApi(ask)) ? undefined : send(res, 404, { error: "Not found." })
+  if (path.startsWith("/api/")) return (await handleApi(ask)) ? undefined : send(res, 404, refusal(new BadEdit("no.found")))
   const page = /^\/([mv])\/(.*)$/s.exec(path), link = page?.[2] ?? ""
   if (page) {
     if (page[1] === "m" && isView(link)) return void res.writeHead(302, { location: `/v/${link}` }).end()

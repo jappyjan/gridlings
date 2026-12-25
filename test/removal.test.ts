@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite"
 import { after, afterEach, beforeEach, test } from "node:test"
 import { promisify } from "node:util"
 import { blank } from "../shared/doc.ts"
+import { english } from "../shared/say.ts"
 import { Accounts, type Account } from "../server/accounts.ts"
 import { EXPECTED, FILE, openDatabase, SAFE_COPY, STEPS } from "../server/database.ts"
 import { LIMITS, Refusal } from "../server/limits.ts"
@@ -145,7 +146,7 @@ test("without a usable database nothing is removed or replaced, and drawing goes
       await room.saveIfChanged()
     }
     const fresh = await broken.rooms.createFor(blank(), me)
-    assert.match(fresh.why!, /temporarily unavailable/)
+    assert.match(english(fresh.why!), /temporarily unavailable/)
     await assert.rejects(broken.rooms.claim(loose, me, "x"), status(503))
     if (what !== "in use by something else") { await broken.tidy(); assert.deepEqual(await readFile(file).catch(() => null), before, `${what}: left as it was`) }
     assert.equal((await list(s.dir, mine)).length, 2, what); assert.equal((await list(s.dir, loose)).length, 1, what)

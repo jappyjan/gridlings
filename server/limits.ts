@@ -1,5 +1,6 @@
 // Every limit in one place. An account is optional, so visitors are told apart by address.
 import { BadEdit, LARGEST_FILE } from "../shared/doc.ts"
+import type { Reason, Said } from "../shared/say.ts"
 
 const MB = 1024 * 1024
 export const setting = (name: string, or: number) => {
@@ -71,8 +72,9 @@ export class Refusal extends BadEdit {
   status: number
   /** Seconds, for answers that ask to come back later */
   retryAfter: number
-  constructor(status: number, message: string, retryAfter = 60) {
-    super(message)
+  constructor(status: number, why: Reason, retryAfter = 60) {
+    super("no.notApplied")
+    this.why = why
     this.status = status
     this.retryAfter = retryAfter
   }
@@ -157,8 +159,8 @@ export const waiting = new Slots(LIMITS.visitorWaiting, LIMITS.waiting)
 export const watching = new Slots(LIMITS.visitorWaiting, Math.ceil(LIMITS.waiting * 0.8))
 export const requests = new Slots(LIMITS.visitorRequests, Infinity)
 
-export const tooMany = (who: string) => `Too many requests from your address (${who}). Wait a minute and try again.`
-export const tooManyMinis = (who: string) => new Refusal(429, `Too many new minis from your address (${who}). Try again in a few minutes.`, 120)
+export const tooMany = (who: string): Said => ["no.tooMany", { who }]
+export const tooManyMinis = (who: string) => new Refusal(429, ["no.tooManyMinis", { who }], 120)
 
 const familiar = new Map<string, number>()
 /** An agent coming back under a name it used within the hour is free. */
@@ -176,7 +178,7 @@ export class Lookups {
   #wrong = new Budget(30, 1 / 10)
   #busy = new Map<string, { running: number; queue: { go: () => void; fail: (e: Error) => void }[] }>()
 
-  tooMany = (who: string) => `Too many wrong links from your address (${who}). Wait a minute and try again.`
+  tooMany = (who: string): Said => ["no.wrongLinks", { who }]
   blocked(who: string) { return this.#wrong.left(who) < 1 && !this.#busy.has(who) }
 
   /** `look` returns null if there is no such mini. Throws without looking once there were too many. */

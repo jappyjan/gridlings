@@ -1,12 +1,13 @@
 // What the drawing page and the page for looking only have in common.
 import { swatchOf, type Doc, type Print, type Pt } from "../shared/doc.ts"
+import { t, tell, type Key } from "../shared/say.ts"
 import { build, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
-import { el, icon, prefs } from "./dom.ts"
+import { el, icon, prefs, rich } from "./dom.ts"
 import { Live } from "./live.ts"
 import { askName, nameDialog } from "./name.ts"
 import { Preview, type Pose } from "./preview.ts"
-import { legalLinks, saveAsFile, site } from "./site.ts"
+import { foot, saveAsFile, serverSays, site, startLink, startPage, wordmark } from "./site.ts"
 import type { Stage } from "./stage.ts"
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
@@ -15,7 +16,7 @@ export const tellOnce = (node: HTMLElement, text: string) => { if (node.textCont
 /** Connects, and says meanwhile what is going on. Null if there is no such mini any more; the page then says so. */
 export async function connect(app: HTMLElement, id: string, looks = false): Promise<Live | null> {
   document.body.className = "studio"
-  const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
+  const opening = el("p", { className: "opening", role: "status" }, t("open.opening"))
   app.replaceChildren(opening)
   const live = new Live(id, looks)
   // The first time there is nothing to see yet, so the question has the page to itself.
@@ -25,7 +26,7 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
       await askName(app, id, looks)
       document.body.className = "studio"
       app.replaceChildren(opening)
-      tellOnce(opening, "Opening the mini…")
+      tellOnce(opening, t("open.opening"))
     }
     live.introduce()
   })
@@ -33,9 +34,9 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
     if (live.online || live.nameless) return
     if (!opening.previousSibling) {
       document.body.className = "home page"
-      app.replaceChildren(el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", {}, "This mini cannot be opened")), opening, el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))
+      app.replaceChildren(el("header", { className: "page-head" }, wordmark(), el("h1", {}, t("open.cannot"))), opening, foot(startLink()))
     }
-    tellOnce(opening, live.refusal || "The server could not be reached. This page keeps trying.")
+    tellOnce(opening, tell(live.refusal) || t("open.trying"))
   })
   await live.connect()
   stop()
@@ -49,33 +50,33 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
 function showRemoved(app: HTMLElement, live: Live) {
   document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close())
   document.body.className = "home page"
-  document.title = `${live.replaced ? "Link no longer works" : "Removed"} · Gridlings`
-  const title = el("h1", { tabIndex: -1 }, live.replaced ? "This link no longer works" : "This mini is gone"), maySave = !!live.doc && !live.looks
-  const why = el("p", {}, live.replaced ? `${live.removed} Ask the owner for the new one.` : live.removed)
+  document.title = `${t(live.replaced ? "open.linkGoneTab" : "open.goneTab")} · Gridlings`
+  const title = el("h1", { tabIndex: -1 }, t(live.replaced ? "open.linkGone" : "open.gone")), maySave = !!live.doc && !live.looks
+  const why = el("p", {}, live.replaced ? `${tell(live.removed)} ${t("open.askOwner")}` : tell(live.removed))
   // It may be the owner's own other tab.
-  if (live.replaced) void site().then((s) => { if (s?.account) why.append(" If the mini is yours, open it from ", el("a", { href: "/gallery" }, "your gallery"), ".") })
+  if (live.replaced) void site().then((s) => { if (s?.account) why.append(" ", ...rich(t("open.yours"), (text) => el("a", { href: "/gallery" }, text))) })
   app.replaceChildren(
-    el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title),
+    el("header", { className: "page-head" }, wordmark(), title),
     why,
-    maySave ? el("p", {}, "This page still has the drawing as you last saw it. Save it as a file, then open the file on the start page to go on with it under a new link.") : "",
+    maySave ? el("p", {}, t("open.still")) : "",
     el("div", { className: "tools-row" },
-      maySave ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, "Save as file") : "",
-      el("a", { className: maySave ? "secondary" : "primary", href: "/" }, "Start a new mini")),
-    el("footer", { className: "links" }, ...legalLinks()))
+      maySave ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, t("save.file")) : "",
+      el("a", { className: maySave ? "secondary" : "primary", href: startPage() }, t("open.new"))),
+    foot())
   title.focus()
 }
 
-export const BACKS: [Print["back"], string][] = [["double", "Relief, two halves"], ["picture", "Flat drawing"], ["plain", "One colour"]]
+export const BACKS: [Print["back"], string][] = [["double", t("back.double")], ["picture", t("back.picture")], ["plain", t("back.plain")]]
 /** By diameter in mm */
-export const BASES: [string, string][] = [["25.6", "1 inch grid"], ["51.2", "2 inch grid"], ["32", "32 mm round"], ["40", "40 mm round"]]
-export const whereText = (d: Doc, at: Pt | null) => (at ? `Column ${at[0] + 1}, row ${at[1] + 1}: ${swatchOf(d, d.cells[at[1] * d.w + at[0]]!)?.name ?? "empty"}` : "")
+export const BASES: [string, string][] = [["25.6", t("base.inch1")], ["51.2", t("base.inch2")], ["32", t("base.mm32")], ["40", t("base.mm40")]]
+export const whereText = (d: Doc, at: Pt | null) => (at ? t("where.pixel", { x: at[0] + 1, y: at[1] + 1, colour: swatchOf(d, d.cells[at[1] * d.w + at[0]]!)?.name ?? t("empty") }) : "")
 
 /** Shows while the drawing is zoomed in, and leads back to all of it. */
 export function showAll(stage: Stage) {
   const all = el("button", { type: "button", className: "show-all", hidden: true, onclick: () => {
     if (document.activeElement === all) stage.canvas.focus() // the button goes away
     stage.showAll()
-  } }, "Show all")
+  } }, t("show.all"))
   stage.onZoom = (zoomed) => { all.hidden = !zoomed }
   return all
 }
@@ -88,66 +89,66 @@ export function toaster() {
 
 /** The mini in 3D, and what is known about the print */
 export function printBox() {
-  const poses = el("div", { role: "group", "aria-label": "Preview", className: "switch" })
+  const poses = el("div", { role: "group", "aria-label": t("preview.label"), className: "switch" })
   let preview: Preview | null = null
   try { preview = new Preview() } catch { /* no WebGL: everything else still works */ }
-  for (const [p, label] of [["standing", "Standing"], ["apart", "Taken apart"], ["plate", "Print bed"]] as [Pose, string][])
+  for (const [p, label] of [["standing", t("preview.standing")], ["apart", t("preview.apart")], ["plate", t("preview.plate")]] as [Pose, string][])
     poses.append(el("button", { type: "button", "aria-pressed": String(p === "standing"), onclick: (e: Event) => {
       for (const b of poses.children) b.ariaPressed = String(b === e.currentTarget)
       if (preview) preview.pose = p
     } }, label))
-  if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = "3D preview of the printed mini. Drag to turn it." }
+  if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = t("preview.canvas") }
   const facts = el("dl", { className: "stats" }), problems = el("ul", { className: "checks" }), notes = el("ul", { className: "checks" })
-  const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Everything else still works."), poses)
+  const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, t("preview.none")), poses)
   // There is one 3D scene: it moves into the dialog and back, and keeps its angle.
-  const large = el("dialog", { closedby: "any", className: "large", "aria-label": "3D preview", onclose: () => view.prepend(scene) },
-    el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": "Close", title: "Close (Esc)" }, icon("close"))))
+  const large = el("dialog", { closedby: "any", className: "large", "aria-label": t("preview.title"), onclose: () => view.prepend(scene) },
+    el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": t("close"), title: t("preview.close") }, icon("close"))))
   const view = el("section", { className: "view" }, scene,
-    preview && el("button", { type: "button", className: "corner", "aria-label": "Enlarge the 3D preview", title: "Enlarge", onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
+    preview && el("button", { type: "button", className: "corner", "aria-label": t("preview.enlargeLabel"), title: t("preview.enlarge"), onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
   return {
     view, large, facts, problems, notes,
     show(doc: Doc) {
-      const r = report(doc, build(doc)), [w, h, t] = r.size_mm
+      const r = report(doc, build(doc)), [w, h, thick] = r.size_mm
       preview?.show(doc)
       facts.replaceChildren(...([
-        ["Size", w ? `${w} × ${h} × ${t} mm` : "–"], ["Weight", w ? `${r.grams} g` : "–"],
-        ["Needs", `${r.filaments.length} ${r.filaments.length === 1 ? "filament" : "filaments"}`],
+        [t("facts.size"), w ? t("facts.sizeValue", { w, h: h!, t: thick! }) : "–"], [t("facts.weight"), w ? t("facts.weightValue", { n: r.grams }) : "–"],
+        [t("facts.needs"), t("facts.filaments", { n: r.filaments.length })],
       ] as const).map(([k, v]) => el("div", {}, el("dt", { className: "sr" }, k), el("dd", {}, v))))
-      problems.replaceChildren(...r.problems.map((p) => el("li", { className: "problem" }, p)))
-      notes.replaceChildren(...r.notes.map((p) => el("li", {}, p)))
+      problems.replaceChildren(...r.problems.map((p) => el("li", { className: "problem" }, tell(p))))
+      notes.replaceChildren(...r.notes.map((p) => el("li", {}, tell(p))))
       return r
     },
   }
 }
 
-/** The menu under "Download 3MF". `id` is the link this page was opened with. */
-export function downloadMenu(id: string, live: Live, toast: (t: string) => void, save?: () => void) {
+/** The menu under the button for downloading. `id` is the link this page was opened with. */
+export function downloadMenu(id: string, live: Live, toast: (text: string) => void, save?: () => void) {
   const get = async (orca?: string) => {
-    if (!live.online) return toast("You are offline. Download again once you are reconnected.")
-    if (!live.settled) return toast("Your last changes are still being saved. Try again in a moment.")
-    if (!/[^.]/.test(live.doc.cells)) return toast("Nothing is drawn yet, so there is nothing to print.")
+    if (!live.online) return toast(t("get.offline"))
+    if (!live.settled) return toast(t("get.unsent"))
+    if (!/[^.]/.test(live.doc.cells)) return toast(t("get.empty"))
     menu.hidePopover?.()
-    toast("Making the file.")
+    toast(t("get.making"))
     const r = await fetch(`/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`).catch(() => null), file = r?.ok ? await r.blob().catch(() => null) : null
     if (!file) {
       const answer = r && !r.ok ? await r.json().catch(() => null) : null
-      return toast(typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : "The download failed. Check your connection and try again.")
+      return toast(serverSays(answer) || t(r && !r.ok ? "no.trouble" : "get.failed"))
     }
     const href = URL.createObjectURL(file)
     el("a", { href, download: /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "mini.3mf" }).click()
     setTimeout(() => URL.revokeObjectURL(href), 60_000)
-    toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : "Downloaded. In Bambu Studio, click Next, Complete All, Confirm to match the filaments.")
+    toast(t(orca ? "get.orcaDone" : "get.bambuDone"))
   }
   const printer = el("select", { id: "orca-printer", onchange: () => prefs.set("orca", printer.value) }, ...Object.entries(ORCA_PRINTERS).map(([k, p]) => el("option", { value: k }, p.name)))
   printer.value = prefs.get("orca", "a1mini")
   const menu = el("div", { id: "more-files", popover: "auto", className: "menu" },
-    el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
-    el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
-    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
-    save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, "Save as file"), el("span", {}, "The drawing itself, not for printing. Open it again on the start page to go on.")))
+    el("button", { type: "button", onclick: () => get() }, el("strong", {}, t("get.bambu")), el("span", {}, t("get.bambuWhy"))),
+    el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, t("get.orcaWhy"))),
+    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, t("get.printer")), printer),
+    save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, t("save.file")), el("span", {}, t("get.fileWhy"))))
   return menu
 }
-export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download", el("span", { className: "wide" }, " 3MF"))
+export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, ...rich(t("get.button"), (text) => el("span", { className: "wide" }, text)))
 
 /** Popovers sit next to the button that opens them; done by hand where anchor positioning is missing. */
 export function placeMenus(list: [string, HTMLElement][]) {

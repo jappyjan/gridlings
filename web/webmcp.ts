@@ -3,7 +3,9 @@
 // The API is still moving. Chrome's origin trial has document.modelContext (earlier builds:
 // navigator.modelContext); the W3C draft of December 2026 has window.toolManager.
 import { BadEdit } from "../shared/doc.ts"
+import { english } from "../shared/say.ts"
 import { inputSchema, runTool, TOOLS, type Tool, type Workspace } from "../shared/tools.ts"
+import { fetchTexts } from "./language.ts"
 import type { Live } from "./live.ts"
 
 export const BROWSER_AGENT = "Browser agent"
@@ -52,12 +54,14 @@ function workspace(live: Live, id: string): Workspace {
 export async function offerTools(live: Live, id: string): Promise<number> {
   const w = workspace(live, id), any = globalThis as any
   const run = (t: Tool) => async (input: unknown, options?: { signal?: AbortSignal }) => {
+    // Agents are answered in English in every language, and most pages never need these texts.
+    await fetchTexts("en")
     if (!live.looks) live.agentHere(BROWSER_AGENT)
     // Some builds still hand the arguments over as a JSON string.
     const args = typeof input === "string" ? JSON.parse(input || "{}") : (input ?? {})
     try {
       const result = live.removed ? null : await runTool(t, w, args, options?.signal)
-      return live.removed ? { error: live.removed } : result
+      return live.removed ? { error: english(live.removed) } : result
     } catch (e) {
       if (e instanceof BadEdit) return { error: e.message }
       throw e

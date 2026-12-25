@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { applyAll, BadEdit, blank, cleanDoc, fromFile, toFile, type Doc } from "../shared/doc.ts"
 import { STARTERS } from "../shared/starters.ts"
+import "../server/words.ts"
 
 const through = (d: Doc) => fromFile(JSON.parse(toFile(d)))
 

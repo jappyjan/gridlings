@@ -1,11 +1,14 @@
 import type { Doc, Op } from "./doc.ts"
+import type { Said } from "./say.ts"
 
 export type Person = { id: string; name: string; kind: "human" | "agent"; colour: string }
 /**
  * One line of the history. Undoing keeps the line and flips `undone`. `turnedBy`: the name of somebody else who undid or
- * redid it last. `restored`: it went back to the version from that time.
+ * redid it last. `restored`: it went back to the version from that time. `label` is English, for agents and for pages from
+ * before there were languages. `say` is the same for everybody else, who read it in their own language; labels nobody
+ * knows, such as those of agents, have none.
  */
-export type Entry = { id: number; by: Person; label: string; at: number; undone: boolean; stroke?: string; turnedBy?: string; restored?: number }
+export type Entry = { id: number; by: Person; label: string; say?: Said; at: number; undone: boolean; stroke?: string; turnedBy?: string; restored?: number }
 /** An earlier version. `before`: how it was right before somebody restored another one. */
 export type Version = { id: number; at: number; before?: true }
 /** How many people and agents may draw, and how many pages only look */
@@ -37,7 +40,8 @@ export type ToServer =
    * that this browser started the mini. Everybody but its author needs a `name`.
    */
   | { t: "hello"; secret?: string; name?: string; started?: string[] }
-  | { t: "edit"; mid: string; ops: Op[]; label: string; stroke?: string; agent?: string }
+  /** What it is called in the history: `say`, or for agents a `label` */
+  | { t: "edit"; mid: string; ops: Op[]; label?: string; say?: Said; stroke?: string; agent?: string }
   | { t: "undo"; entry: number; undone: boolean; mid?: string; agent?: string }
   | { t: "cursor"; at: [number, number] | null }
   | { t: "agent"; name: string }
@@ -49,18 +53,22 @@ export type ToServer =
 
 export const VERSIONS_AT_ONCE = 12
 
+/** A reason to tell a person: a code to say in their language, and the same in English for pages that do not know it. */
+export type Told = { reason: string; say?: Said }
+
 /** To those who may draw. `agent` is the id of the agent in this page; `view` the link for looking only. */
 export type ToClient =
   | { t: "welcome"; doc: Doc; rev: number; entries: Entry[]; people: Person[]; you: Person; agent: string; view?: string; counts: Counts; unsaved?: boolean; life?: Life | null; watchers?: string[] }
   | { t: "edit"; rev: number; ops: Op[]; entry: Entry; by: Person; mid?: string }
   /** `gone`: this line of the history and all older ones can no longer be undone. */
-  | { t: "refused"; mid?: string; reason: string; gone?: number }
+  | ({ t: "refused"; mid?: string; gone?: number } & Told)
   /** Whether the server can store the drawing at the moment. */
   | { t: "saving"; ok: boolean }
   /** How long the mini stays has changed. */
   | { t: "life"; life: Life | null }
   /** The mini is gone. The connection closes right after. */
-  | { t: "removed"; reason: string }
+  | ({ t: "removed" } & Told)
+  | Closing
   | { t: "people"; people: Person[] }
   | { t: "cursor"; id: string; at: [number, number] | null }
   | ({ t: "here" } & Counts)
@@ -77,14 +85,15 @@ export type ToViewer =
   | ({ t: "show"; doc: Doc; rev: number } & Counts)
   | { t: "change"; rev: number; ops: Op[] }
   | ({ t: "here" } & Counts)
-  | { t: "refused"; reason: string }
-  | { t: "removed"; reason: string }
+  | ({ t: "refused" } & Told)
+  | ({ t: "removed" } & Told)
+  | Closing
 
-/** Why the server closes a connection right after accepting it. The reason sent along is meant for people. */
+/** Sent right before the server closes the connection, because the reason that goes with closing has room for 123 bytes only. */
+export type Closing = { t: "closing"; say: Said }
+
+/** Why the server closes a connection right after accepting it. The reason sent along is English, see Closing. */
 export const CLOSED = { roomFull: 4001, visitorFull: 4002, serverFull: 4003, damaged: 4004, removed: 4005, replaced: 4006, nameless: 4007 } as const
 
-// A page uses the time of its reader, like for every other date there. The server does not know it and says which one it uses.
-const PAGE = "document" in globalThis, DATE = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric", ...(!PAGE && { timeZone: "UTC" }) })
 /** The same text for people and agents. The server decides; the page only says it earlier. */
-export const lockedText = (life: Life & { state: "locked" }) =>
-  `This mini is read-only because its free period has ended. It can still be viewed and exported until ${DATE.format(life.until)}${PAGE ? "" : " (UTC)"}, then it is deleted.`
+export const lockedText = (life: Life & { state: "locked" }): Said => ["life.locked", { date: { date: life.until } }]

@@ -2,6 +2,7 @@
 import { CAVITY, centre, clip, findSpots, LIP, lipHeights, minHalf, MOUTH, WALL, type Size, type Spot } from "./clip.ts"
 import { grip, inBump, ROOM } from "./grip.ts"
 import { EMPTY, at, type Doc } from "./doc.ts"
+import type { Said } from "./say.ts"
 
 export type Mesh = { positions: number[]; triangles: number[] }
 export type Part = Mesh & { name: string; hex: string; z0: number; z1: number; area: number }
@@ -371,8 +372,8 @@ export type Report = {
   filament_changes: number
   grams: number
   /** Must fix / should know */
-  problems: string[]
-  notes: string[]
+  problems: Said[]
+  notes: Said[]
   /** Pixels that would fall off, as [x, y] */
   loose: [number, number][]
 }
@@ -389,7 +390,7 @@ export function filamentChanges(d: Doc, m: Model): number {
 }
 
 export function report(d: Doc, m: Model | null = build(d)): Report {
-  if (!m) return { size_mm: [0, 0, 0], filaments: [], layers: 0, filament_changes: 0, grams: 0, problems: ["Nothing is drawn yet."], notes: [], loose: [] }
+  if (!m) return { size_mm: [0, 0, 0], filaments: [], layers: 0, filament_changes: 0, grams: 0, problems: [["check.empty"]], notes: [], loose: [] }
   const p = d.print, all = bodies(m).flatMap((b) => b.parts)
   const filaments = [...new Set(all.map((q) => q.hex))]
   const layers = Math.round(Math.max(...bodies(m).map((b) => b.size[2])) / p.layer)
@@ -416,23 +417,21 @@ export function report(d: Doc, m: Model | null = build(d)): Report {
   }
   pieces.sort((a, b) => b.length - a.length)
   const loose = pieces.slice(1).flat()
-  const problems: string[] = [], notes: string[] = []
-  if (loose.length) problems.push(`${pieces.length - 1} loose ${pieces.length === 2 ? "piece is" : "pieces are"} not attached to the mini (${loose.length} px).`)
-  if (p.pixel < 0.8) problems.push(`Pixels of ${p.pixel} mm are too fine for a 0.4 mm nozzle. Use 0.8 mm or more.`)
+  const problems: Said[] = [], notes: Said[] = []
+  if (loose.length) problems.push(["check.loose", { n: pieces.length - 1, px: loose.length }])
+  if (p.pixel < 0.8) problems.push(["check.fine", { n: p.pixel }])
   if (p.stand === "base") {
     let sum = 0, n = 0
     for (let y = 0; y < d.h; y++) for (let x = 0; x < d.w; x++) if (at(d, x, y) !== EMPTY) { sum += (x + 0.5) * p.pixel; n++ }
-    if (Math.abs(sum / n - m.foot.x) > p.baseDiameter * 0.35) problems.push("The mini leans past the edge of its base. Move the feet under the body or use a larger base.")
-    if ((tab.to - tab.from + 1) * p.pixel < 3) notes.push("The tab for the base is narrow. A larger base allows a wider tab.")
+    if (Math.abs(sum / n - m.foot.x) > p.baseDiameter * 0.35) problems.push(["check.leans"])
+    if ((tab.to - tab.from + 1) * p.pixel < 3) notes.push(["check.tab"])
   }
-  if (cornerOnly) notes.push(`${cornerOnly} ${cornerOnly === 1 ? "corner joint gets" : "corner joints get"} a small bridge so pixels that touch only diagonally hold together.`)
-  if (filaments.length > 4) notes.push(`${filaments.length} filaments: more than one 4-slot AMS holds.`)
+  if (cornerOnly) notes.push(["check.corners", { n: cornerOnly }])
+  if (filaments.length > 4) notes.push(["check.filaments", { n: filaments.length }])
   const own = goesThrough(d) ? outlineColours(d) : [m.core]
-  if (usedColours(d).some((s) => s.height < 2 * p.layer - 1e-6 && !own.includes(s.hex))) notes.push("A colour only one layer high may let the colour behind it show through.")
-  if (p.back === "double") notes.push(m.clips
-    ? `Two halves: press ${m.clips.at.length === 1 ? "the clip" : `each of the ${m.clips.at.length} clips`} into one half until it snaps in, then push the other half on.`
-    : "The figure is too slim for clips. Glue the two halves together, or choose a one-piece back.")
-  if (Math.max(...layout(m).size) > 175) notes.push("This needs a print bed larger than 180 mm.")
+  if (usedColours(d).some((s) => s.height < 2 * p.layer - 1e-6 && !own.includes(s.hex))) notes.push(["check.thin"])
+  if (p.back === "double") notes.push(m.clips ? ["check.clips", { n: m.clips.at.length }] : ["check.slim"])
+  if (Math.max(...layout(m).size) > 175) notes.push(["check.bed"])
   const relief = m.front.size[2] - (p.back === "double" ? m.thick / 2 : m.thick)
   const tabDepth = m.base ? BASE_THICKNESS - p.layer : 0
   return {

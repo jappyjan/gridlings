@@ -28,7 +28,7 @@ export const sessionOf = (accounts: Accounts, req: IncomingMessage) => accounts.
 export const endSession = (accounts: Accounts, res: ServerResponse) => setCookie(res, accounts.config!, SESSION, "", 0)
 
 /** Only pages people can sign in from. Anything else could lead them to another site. */
-const isBack = (path: string) => /^\/(m\/[\w-]{1,100}|gallery|account)?$/.test(path)
+const isBack = (path: string) => /^\/(m\/[\w-]{1,100}|gallery|account|de|fr|es)?$/.test(path)
 function goBack(res: ServerResponse, path: string, outcome: Outcome) {
   res.writeHead(302, { location: `${path}?signin=${outcome}`, "cache-control": "no-store" }).end()
 }
@@ -41,10 +41,10 @@ const how = (c: SignIn) => ({ signal: AbortSignal.timeout(10_000), [oauth.allowI
 
 export async function startSignIn(accounts: Accounts, who: string, url: URL, req: IncomingMessage, res: ServerResponse) {
   const c = accounts.config, back = url.searchParams.get("back") ?? "/"
-  if (!c) throw new Refusal(404, "This site has no accounts.")
-  if (!isBack(back)) throw new Refusal(400, "That is not a page of this site.")
+  if (!c) throw new Refusal(404, ["no.accounts"])
+  if (!isBack(back)) throw new Refusal(400, ["no.notAPage"])
   // Another site must not sign people in without them noticing.
-  if (req.headers["sec-fetch-site"] === "cross-site") throw new Refusal(403, "Sign in from the page itself.")
+  if (req.headers["sec-fetch-site"] === "cross-site") throw new Refusal(403, ["no.signInOnPage"])
   if (!signIns.take(who)) return goBack(res, back, "busy")
   const verifier = oauth.generateRandomCodeVerifier(), challenge = await oauth.calculatePKCECodeChallenge(verifier)
   let state: string
@@ -57,7 +57,7 @@ export async function startSignIn(accounts: Accounts, who: string, url: URL, req
 
 export async function finishSignIn(accounts: Accounts, who: string, url: URL, req: IncomingMessage, res: ServerResponse) {
   const c = accounts.config
-  if (!c) throw new Refusal(404, "This site has no accounts.")
+  if (!c) throw new Refusal(404, ["no.accounts"])
   if (!signIns.take(who)) return goBack(res, "/", "busy")
   // Only the browser that left may come back, and only once.
   const state = cookie(req, cookieName(c, STATE)), q = new URLSearchParams(url.searchParams)

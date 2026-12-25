@@ -4,8 +4,10 @@ import { unzipSync, strFromU8 } from "fflate"
 import { CAVITY, clip, findSpots, LIP, lipHeights, type Size } from "../shared/clip.ts"
 import { apply, applyAll, BadEdit, blank, changedPixels, cleanDoc, cleanOps, shorten, type Doc, type Op } from "../shared/doc.ts"
 import { bodies, build, extrude, goesThrough, layout, outlineColours, report, type Mesh, type Model, type Part } from "../shared/solid.ts"
+import { english } from "../shared/say.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { to3mf } from "../shared/threemf.ts"
+import "../server/words.ts"
 
 /** Closed, consistently oriented, no edge shared by more than two faces, no loose points. Returns the volume. */
 function solid(m: Mesh, what: string): number {
@@ -249,7 +251,7 @@ test("the check finds loose pieces, and corner contact counts as attached", () =
   const d: Doc = { ...blank(6, 4), cells: "k.....k.....kk...w.k...." }
   const r = report(d)
   assert.deepEqual(r.loose, [[5, 2]])
-  assert.match(r.problems[0]!, /1 loose piece/)
+  assert.match(english(r.problems[0]!), /1 loose piece/)
 })
 
 test("undo restores the exact drawing, and leaves later work by others alone", () => {

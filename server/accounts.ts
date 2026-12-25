@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite"
 import { lockedText, type Life } from "../shared/protocol.ts"
+import type { Said } from "../shared/say.ts"
 import { BUSY_MS, EXPECTED, FILE, identity, inOneGo, openDatabase, SAFE_COPY } from "./database.ts"
 import { complain, Refusal } from "./limits.ts"
 import { TERMS, type Operator, type SignIn } from "./settings.ts"
@@ -30,17 +31,13 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
 export const proves = (secret: unknown, hashed: string | null | undefined) => !!hashed && typeof secret === "string" && same(hash(secret.slice(0, 200)), hashed)
 export const random = () => randomBytes(32).toString("base64url")
 const CODE = "abcdefghjkmnpqrstuvwxyz23456789"
-export const down = () => new Refusal(503, "Accounts are temporarily unavailable. Drawing still works. Try again in a few minutes.")
+export const down = () => new Refusal(503, ["keep.down"])
 
-export const NOT_NOW = "This mini is not in your gallery, because accounts are temporarily unavailable. You can keep it once they are back."
+export const NOT_NOW: Said = ["keep.notNow"]
 
-export const goneText = (reason: Reason) => ({
-  expired: `This mini was removed after ${TERMS.anonymous / 3_600_000} hours without changes.`,
-  ended: "This mini was deleted because its free period had ended.",
-  deleted: "This mini was deleted by its owner.",
-})[reason]
+export const goneText = (reason: Reason): Said => reason === "expired" ? ["gone.expired", { n: TERMS.anonymous / 3_600_000 }] : [`gone.${reason}`]
 export const gone = (reason: Reason) => new Refusal(410, goneText(reason))
-const full = () => new Refusal(409, `You already have ${TERMS.most} of ${TERMS.most} minis. Delete one in your gallery to make room, or save this one as a file.`)
+const full = () => new Refusal(409, ["keep.full", { n: TERMS.most }])
 
 export class Accounts {
   /** Null while anything is missing in the settings. */
@@ -140,7 +137,7 @@ export class Accounts {
     })
   }
   /** Nobody owns it, and its 24 hours start once it can be stored. After a restart nothing is known about it, so it stays. */
-  #postpone(id: string, owner?: Account): { owned: false; keep?: string; why?: string } {
+  #postpone(id: string, owner?: Account): { owned: false; keep?: string; why?: Said } {
     if (!this.config) return { owned: false }
     const keep = random()
     if (this.#later.size < 10_000) this.#later.set(id, hash(keep))
@@ -171,7 +168,7 @@ export class Accounts {
   }
   /** For what makes no sense without accounts. All or nothing; a Refusal undoes it too. */
   #must<T>(f: () => T): T {
-    if (!this.config) throw new Refusal(404, "This site has no accounts.")
+    if (!this.config) throw new Refusal(404, ["no.accounts"])
     if (!this.#db) throw down()
     try { return inOneGo(this.#db, f) } catch (e) {
       if (e instanceof Refusal) throw e
@@ -210,7 +207,7 @@ export class Accounts {
     return life?.state === "kept" && !forOwner ? { state: "kept" } : life
   }
   /** The one place that decides whether a mini may be changed: why not, or null. */
-  refuses(id: string): string | null {
+  refuses(id: string): Said | null {
     const life = this.life(id, { changed: 0, marked: false })
     return life?.state === "locked" ? lockedText(life) : null
   }
@@ -218,7 +215,7 @@ export class Accounts {
   // ---- minis ----
 
   /** Before its file is written. `owner` counts only if there is room; `why` says so if not. */
-  record(id: string, owner?: Account): { owned: boolean; keep?: string; why?: string } {
+  record(id: string, owner?: Account): { owned: boolean; keep?: string; why?: Said } {
     if (!this.#db) return this.#postpone(id, owner)
     try {
       return inOneGo(this.#db, () => {
@@ -230,7 +227,7 @@ export class Accounts {
         // While accounts are off nobody can be given a secret, so it is like a mini from before.
         const keep = this.config ? random() : undefined
         this.#q("INSERT INTO minis (id, changed_at, secret, open) VALUES (?, ?, ?, ?)").run(id, now, keep ? hash(keep) : null, keep ? 0 : 1)
-        return { owned: false, keep, ...(owner && { why: `It is not in your gallery: you already have ${TERMS.most} of ${TERMS.most} minis. Delete one there, then you can keep this one.` }) }
+        return { owned: false, keep, ...(owner && { why: ["keep.fullStarted", { n: TERMS.most }] as const }) }
       })
     } catch (e) {
       this.#excuse(e)
@@ -253,10 +250,10 @@ export class Accounts {
     const reason = r?.removing ?? this.gone(id)
     if (reason) throw gone(reason)
     if (!r && this.#later.has(id)) throw down()
-    if (!r) throw new Refusal(409, "This mini cannot be put into a gallery, because nothing is known about who started it. Save it as a file instead.")
+    if (!r) throw new Refusal(409, ["keep.unknown"])
     if (r.owner === who.id) return "already"
-    if (r.owner !== null) throw new Refusal(409, "Somebody already keeps this mini.")
-    if (!proves(secret, r.secret) && !(r.open && !marked)) throw new Refusal(403, "Only the person who started this mini can keep it. You can save it as a file.")
+    if (r.owner !== null) throw new Refusal(409, ["keep.taken"])
+    if (!proves(secret, r.secret) && !(r.open && !marked)) throw new Refusal(403, ["keep.notYours"])
     if (!this.#hasRoom(who.id)) throw full()
     return "yes"
   }
@@ -392,7 +389,7 @@ export class Accounts {
   deleteAccount(who: Account, expected: unknown): string[] {
     return this.#must(() => {
       const n = this.#count(who.id)
-      if (n !== expected) throw new Refusal(409, `The number of your minis has changed: there are ${n} now. Check again, then confirm once more.`)
+      if (n !== expected) throw new Refusal(409, ["keep.counted", { n }])
       const ids = (this.#q("SELECT id FROM minis WHERE owner = ?").all(who.id) as { id: string }[]).map((r) => r.id)
       this.#q("UPDATE minis SET removing = coalesce(removing, 'deleted'), owner = NULL WHERE owner = ?").run(who.id)
       this.#q("DELETE FROM accounts WHERE id = ?").run(who.id) // and with it the sessions

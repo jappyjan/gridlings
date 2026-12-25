@@ -32,7 +32,7 @@ test("without a name nobody gets in, through either link", async () => {
     // Neither a second try on the same connection nor anything else helps, and claiming to be the author does not either.
     c.send({ t: "hello", secret: secretOf("Eve"), name, started: ["x".repeat(43), secretOf("Anna"), null, id], author: true }, { t: "hello", name: "Eve" }, { t: "edit", mid: "m", ops: [{ t: "px", cells: [[0, 0, "r"]] }], label: "Dot" })
     await until("turned away", () => c.closed)
-    assert.equal(c.closed!.code, CLOSED.nameless, JSON.stringify(name)); assert.deepEqual(c.heard, [], "and told nothing")
+    assert.equal(c.closed!.code, CLOSED.nameless, JSON.stringify(name)); assert.deepEqual(c.heard, [{ t: "closing", say: ["live.nameless"] }], "and told nothing but why")
   }
   // A page from before, which cannot ask
   assert.equal((await hello(off, id, { id: "old", name: "Guest" })).closed?.code, CLOSED.nameless)

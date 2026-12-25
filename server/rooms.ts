@@ -3,12 +3,14 @@ import { EventEmitter } from "node:events"
 import { applyAll, at, BadEdit, changedPixels, cleanOps, MAX_SIDE, MIN_SIDE, setTo, shorten, swatchOf, type Doc, type Op, type Print, type Px } from "../shared/doc.ts"
 import { agentName, AUTHOR, chosenName, looksLike, plain } from "../shared/names.ts"
 import type { Entry, Life, Person, ToClient, ToViewer } from "../shared/protocol.ts"
+import type { Said } from "../shared/say.ts"
 import { Accounts, gone, goneText, hash, proves, random, type Account, type Reason, type Seen } from "./accounts.ts"
 import { History, tidy } from "./history.ts"
 import { complain, computing, LIMITS, mayUseName, Refusal, Slots } from "./limits.ts"
 import { isId, isView, LinkBook, newEditLink, newViewLink, replaced, type Access, type Links, type Role } from "./links.ts"
 import { sameDoc, Snapshots } from "./snapshots.ts"
 import { Gate, type Storage } from "./storage.ts"
+import { labelled, recognise, told } from "./words.ts"
 
 const AGENT_AWAY_MS = 90_000
 const UNLOAD_MS = 5 * 60_000
@@ -51,9 +53,9 @@ export const humanPerson = (key: string, name: unknown) => person("human:" + key
 /** The agent in somebody's browser. It belongs to that person, whatever it is called. */
 export const pageAgent = (key: string, name: unknown) => person("page:" + key, agentName(name), "agent")
 /** Marks sent by a page: which stroke, which message. */
-const mark = (v: unknown, what: string): string | undefined => {
+const mark = (v: unknown, what: "what.editMark" | "what.strokeMark"): string | undefined => {
   if (v == null) return undefined
-  if (typeof v !== "string" || v.length > 64) throw new BadEdit(`${what} is not valid.`)
+  if (typeof v !== "string" || v.length > 64) throw new BadEdit("bad.mark", { what: { say: [what] } })
   return v
 }
 
@@ -140,6 +142,9 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
       const name = named.get(e.by.id)?.name ?? this.#apart(e.by, [...named.values()])
       if (name !== e.by.name) e.by = { ...e.by, name }
       named.set(e.by.id, e.by)
+      // From before the labels had codes. What nobody recognises is shown as it is.
+      const say = e.say || e.restored ? undefined : recognise(String(e.label))
+      if (say) e.say = say
     }
   }
 
@@ -214,10 +219,10 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     return before ? { ...p, name: before.name } : { ...p, name: this.#apart(p, all) }
   }
 
-  /** Null if it changes nothing. */
+  /** `label`: a code for the history, or plain English from an agent. Null if it changes nothing. */
   edit(by: Person, input: unknown, label: unknown, extra: { stroke?: unknown; mid?: unknown } = {}): Entry | null {
     this.#mayChange()
-    const mid = mark(extra.mid, "The edit's mark"), stroke = mark(extra.stroke, "The stroke's mark"), ops = cleanOps(input)
+    const mid = mark(extra.mid, "what.editMark"), stroke = mark(extra.stroke, "what.strokeMark"), ops = cleanOps(input)
     if (mid && this.#seen.get(by.id)?.has(mid)) return null
     const { doc, inverse } = applyAll(this.doc, ops), back = tidy(inverse)
     if (!back.length) return null
@@ -226,8 +231,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     if (last && stroke && last.stroke === stroke && last.by.id === by.id && !last.undone && this.#history.extend(back)) {
       entry = last
       entry.at = Date.now()
-    } else entry = this.#history.add({ by, label: cleanLabel(label), at: Date.now(), undone: false, stroke }, back)
-    if (!entry) throw new BadEdit("That is too much for one change. Do it in smaller steps.")
+    } else entry = this.#history.add({ by, ...labelled(label), at: Date.now(), undone: false, stroke }, back)
+    if (!entry) throw new BadEdit("no.tooMuch")
     this.#commit(doc, ops, entry, by, mid)
     return entry
   }
@@ -235,8 +240,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   /** Undo, or redo, one line of the history. Later work on the same pixels is left alone. Null if it is already like that. */
   setUndone(by: Person, id: unknown, undone: boolean, extra: { mid?: unknown } = {}): Entry | null {
     this.#mayChange()
-    const mid = mark(extra.mid, "The edit's mark"), entry = this.#history.find(id as number)
-    if (!entry) throw new BadEdit("That change is too old to undo.")
+    const mid = mark(extra.mid, "what.editMark"), entry = this.#history.find(id as number)
+    if (!entry) throw new BadEdit("no.tooOld")
     if (entry.undone === undone) return null
     const ops = this.#history.inverse(entry), { doc, inverse } = applyAll(this.doc, ops)
     entry.undone = undone
@@ -256,14 +261,15 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     this.#mayChange()
     this.#mayRestore() // before anything is read
     const shot = this.snapshots.list.find((s) => s.id === id), doc = shot && (await this.snapshots.read([shot.id])).get(shot.id)
-    if (!shot || !doc) throw new BadEdit(shot ? "This version is damaged and cannot be restored." : "This version is not kept any more. Open the list again.")
+    if (!shot || !doc) throw new BadEdit(shot ? "no.versionDamaged" : "no.versionGone")
     if (!still()) return null
     this.#mayChange()
-    if (sameDoc(this.doc, doc)) throw new BadEdit("The drawing already looks like this version.")
+    if (sameDoc(this.doc, doc)) throw new BadEdit("no.versionSame")
     this.#mayRestore()
     const now = Date.now(), { ops, back } = change(this.doc, doc)
+    // No code for it: a page says it with the time of its reader, from `restored`.
     const entry = this.#history.add({ by, label: `Restored the version from ${UTC.format(shot.at)} (UTC)`, at: now, undone: false, restored: shot.at }, back)
-    if (!entry) throw new BadEdit("That is too much for one change.") // cannot happen: a whole drawing is far smaller
+    if (!entry) throw new BadEdit("no.tooMuch") // cannot happen: a whole drawing is far smaller
     this.#restores.push(now)
     this.snapshots.beforeChange(this.doc)
     this.snapshots.beforeRestore(this.doc)
@@ -276,7 +282,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     this.#restores = this.#restores.filter((t) => now - t < RESTORES_MS && t <= now)
     if (this.#restores.length < LIMITS.restores) return
     const minutes = Math.ceil((this.#restores[0]! + RESTORES_MS - now) / 60_000)
-    throw new BadEdit(`This mini was restored ${LIMITS.restores} times in the last 10 minutes. Try again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`)
+    throw new BadEdit("no.restores", { times: LIMITS.restores, n: minutes })
   }
 
   #remember(id: string, mid: string) {
@@ -317,7 +323,7 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   letIn(who: string, p: Person): Person {
     if (this.gone) throw gone(this.gone)
     if (!this.#agents.has(p.id)) {
-      if (this.#agents.size >= LIMITS.roomAgents) throw new BadEdit(`There are already ${LIMITS.roomAgents} agents in this mini. Try again when one has left, which takes ${AGENT_AWAY_MS / 1000} seconds after its last call.`)
+      if (this.#agents.size >= LIMITS.roomAgents) throw new BadEdit("no.manyAgents", { n: LIMITS.roomAgents, seconds: AGENT_AWAY_MS / 1000 })
       if (!mayUseName(who, p.id)) throw tooManyNames(who)
     }
     const known = this.#agents.get(p.id), me = this.named(p)
@@ -410,7 +416,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
   /** From here on nothing changes or saves it. Resolves when a save that was already running is through. */
   async end(reason: Reason) {
     this.gone = reason
-    this.say({ t: "removed", reason: goneText(reason) }, { t: "removed", reason: goneText(reason) })
+    const why = told(goneText(reason))
+    this.say({ t: "removed", ...why }, { t: "removed", ...why })
     await this.#saving
     await this.#keeping
   }
@@ -432,10 +439,8 @@ export class Room extends EventEmitter<{ message: [ToClient, data: Buffer]; view
     this.#house.grown(-this.#history.bytes)
   }
 }
-export const tooManyNames = (who: string) => new BadEdit(`Too many new agent names from your address (${who}). Use a name you had before, or wait a minute.`)
-const restarting = () => new Refusal(503, "The server is restarting. Try again in a minute.")
-const cleanLabel = (v: unknown) =>
-  (typeof v === "string" ? v.slice(0, 1000).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) : "") || "Edited"
+export const tooManyNames = (who: string) => new BadEdit("no.manyNames", { who })
+const restarting = () => new Refusal(503, ["no.restarting"])
 
 const UTC = new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short", hourCycle: "h23", timeZone: "UTC" })
 
@@ -568,11 +573,11 @@ export class Rooms {
       this.mustBeThere(id)
       const now = await this.#links.of(id)
       if (now.edit !== used) throw replaced()
-      if (!mayStill()) throw new Refusal(403, "Only the owner of this mini can replace its links.")
+      if (!mayStill()) throw new Refusal(403, ["no.ownerLinks"])
       let links: Links
       try { links = await this.#links.set(id, { ...now, [role]: role === "edit" ? newEditLink() : newViewLink() }) } catch (e) {
         complain("replace", "Could not replace a link:", e)
-        throw new Refusal(503, "The new link could not be stored, so the old one still works. Try again in a few minutes.")
+        throw new Refusal(503, ["no.linkNotStored"])
       }
       this.#open.get(id)?.room?.relink(links)
       return links
@@ -583,7 +588,7 @@ export class Rooms {
   async mayCreate() {
     await this.#storage.ready
     if (this.#house.closing) throw restarting()
-    if (this.#storage.full) throw new Refusal(507, "There is no space for new minis at the moment. Existing minis still work. Try again another day.")
+    if (this.#storage.full) throw new Refusal(507, ["no.space"])
   }
   /** One that nobody owns yet */
   async create(doc: Doc): Promise<Room> { return (await this.createFor(doc)).room }
@@ -591,7 +596,7 @@ export class Rooms {
    * `keep`: the secret with which it can be kept later. It also shows who started it; `starter` does only that, where nobody can keep
    * anything. `why`: it should have gone to `owner`, but did not.
    */
-  async createFor(doc: Doc, owner?: Account): Promise<{ room: Room; keep?: string; starter?: string; why?: string }> {
+  async createFor(doc: Doc, owner?: Account): Promise<{ room: Room; keep?: string; starter?: string; why?: Said }> {
     await this.mayCreate()
     this.#makeSpace()
     let id: string
@@ -611,7 +616,7 @@ export class Rooms {
       complain("create", "Could not save a new mini:", e)
       await this.#storage.remove(...files(id, await this.#links.of(id).catch(() => ({ edit: id })))).catch(() => {})
       this.#accounts.forget(id)
-      throw new Refusal(503, "The server could not save a new mini. Try again in a few minutes.")
+      throw new Refusal(503, ["no.notSaved"])
     }
   }
   #mark(id: string) { return this.#storage.write(id + ".owned", () => "") }
@@ -756,7 +761,7 @@ export class Rooms {
   async #load(id: string, who?: string): Promise<Room | null> {
     const name = id + ".json", info = await this.#storage.info(name)
     if (!info) return null
-    const damaged = () => new Refusal(500, "This mini is damaged and cannot be opened. Ask the owner of this site for a backup.")
+    const damaged = () => new Refusal(500, ["no.damaged"])
     if (this.#damaged.get(id) === info.mtimeMs) throw damaged()
     this.#makeSpace(1)
     let stored: ReturnType<typeof salvage> = null
@@ -786,7 +791,7 @@ export class Rooms {
     this.#shortenHistories()
     const full = () => this.#open.size - loading >= LIMITS.rooms
     this.#leave(full)
-    if (full() || this.#history >= LIMITS.history) throw new Refusal(503, "The server is very busy. Try again in a few minutes.")
+    if (full() || this.#history >= LIMITS.history) throw new Refusal(503, ["no.busyLonger"])
   }
   /** Lets minis nobody uses leave the memory while `full`. Those an agent has just left go last. */
   #leave(full: () => boolean) {

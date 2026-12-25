@@ -60,6 +60,11 @@ export function icon(name: keyof typeof ICONS | string): SVGSVGElement {
   return svg
 }
 
+/** A text with links or buttons in it: `make` gets what stands in [brackets]. */
+export function rich(text: string, make: (inside: string) => Node): (Node | string)[] {
+  return text.split(/\[([^\]]*)\]/).map((part, i) => (i % 2 ? make(part) : part)).filter((part) => part !== "")
+}
+
 export async function copy(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true } catch { return false }
 }

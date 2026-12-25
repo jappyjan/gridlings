@@ -4,13 +4,15 @@ import type { Duplex } from "node:stream"
 import { WebSocketServer, type RawData, type WebSocket } from "ws"
 import { BadEdit, type Op } from "../shared/doc.ts"
 import { AUTHOR, chosenName } from "../shared/names.ts"
-import { CLOSED, VERSIONS_AT_ONCE, type Person, type ToClient, type ToServer, type ToViewer } from "../shared/protocol.ts"
+import { CLOSED, VERSIONS_AT_ONCE, type Closing, type Person, type ToClient, type ToServer, type ToViewer } from "../shared/protocol.ts"
+import { english, type Reason, type Said } from "../shared/say.ts"
 import { goneText, type Accounts } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
 import { complain, computing, connections, LIMITS, lookups, Refusal, traffic, viewing } from "./limits.ts"
 import { REPLACED, VIEW_ONLY, type Role } from "./links.ts"
 import { sessionOf } from "./signin.ts"
 import { humanPerson, pageAgent, whoIs, type Room, type Rooms } from "./rooms.ts"
+import { told } from "./words.ts"
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.message })
 
@@ -19,9 +21,15 @@ const answer = (socket: Duplex, status: string) => {
   socket.end(`HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`)
 }
 
+/** Closes the connection and says why: first as a code, for the page to say in its reader's language, then in English for older pages. */
+function hangUp(ws: WebSocket, code: number, why: Reason) {
+  if (typeof why !== "string" && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: "closing", say: why } satisfies Closing))
+  ws.close(code, english(why)) // at most 123 bytes
+}
+
 let farewells = 0
 /** Browsers do not tell a page why a connection was refused. So accept it, say why, and hang up. */
-function explain(req: IncomingMessage, socket: Duplex, head: Buffer, code: number, reason: string) {
+function explain(req: IncomingMessage, socket: Duplex, head: Buffer, code: number, why: Reason) {
   if (socket.destroyed) return // its "close" is over, so nothing would be given back
   if (farewells >= 100) return answer(socket, "503 Service Unavailable")
   farewells++
@@ -29,14 +37,14 @@ function explain(req: IncomingMessage, socket: Duplex, head: Buffer, code: numbe
   socket.once("close", () => { farewells--; clearTimeout(timer) })
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.on("error", () => ws.terminate())
-    ws.close(code, reason) // at most 123 bytes
+    hangUp(ws, code, why)
   })
 }
 
-const FULL = "The server is full at the moment. Keep this page open, it tries again."
-const MANY = "Many people are looking at this mini. Keep this page open, it opens when someone leaves."
+const FULL: Said = ["live.full"]
+const MANY: Said = ["live.many"]
 /** Pages from before names were needed cannot ask for one. They show this. */
-const NAMELESS = "Reload this page and enter your name."
+const NAMELESS: Said = ["live.nameless"]
 /** Reading earlier versions goes on after handle() has returned, so it has a price in ms: several times what it takes. */
 const READING_MS = 3
 
@@ -47,23 +55,23 @@ export function serveLive(http: Server, rooms: Rooms, accounts: Accounts, addres
     // Browsers let any page open a connection here. Only our own may.
     if (addresses.foreign(req)) return answer(socket, "403 Forbidden")
     const who = addresses.visitor(req), slot = connections.take(who)
-    if (slot === "visitor") return explain(req, socket, head, CLOSED.visitorFull, "Too many minis are open from your address. Close some of the tabs.")
+    if (slot === "visitor") return explain(req, socket, head, CLOSED.visitorFull, ["live.manyMinis"])
     if (slot === "total") return explain(req, socket, head, CLOSED.serverFull, FULL)
     // From here on the slot is given back when the socket closes, whatever happens in between.
     const hold = { release: slot, inUse: false }
     socket.once("close", () => { if (!hold.inUse) slot() })
     if (socket.destroyed) return slot()
     try {
-      if (computing.left(who) <= 0) throw new Refusal(503, "")
+      if (computing.left(who) <= 0) throw new Refusal(503, FULL)
       const id = /^\/live\/([\w-]{1,100})$/.exec(req.url ?? "")?.[1]
       const found = await lookups.find(who, async () => (id ? rooms.enter(id, who) : null))
       if (socket.destroyed) return // from here on more is taken, which only "close" gives back
       if (!found) return answer(socket, "404 Not Found")
       const { room, role } = found, looks = role === "view"
       if (room.connections >= LIMITS.roomConnections)
-        return explain(req, socket, head, CLOSED.roomFull, looks ? MANY : "This mini is full. Keep this page open, it joins when someone leaves.")
+        return explain(req, socket, head, CLOSED.roomFull, looks ? MANY : ["live.miniFull"])
       const place = looks ? room.seats.take(who) : () => {}
-      if (typeof place === "string") return explain(req, socket, head, CLOSED.roomFull, place === "visitor" ? "This mini is open too often from your address. Close some of the tabs." : MANY)
+      if (typeof place === "string") return explain(req, socket, head, CLOSED.roomFull, place === "visitor" ? ["live.tooOften"] : MANY)
       socket.once("close", () => { if (!hold.inUse) place() })
       const seat = looks ? viewing.take(who) : () => {}
       if (typeof seat === "string") return explain(req, socket, head, CLOSED.serverFull, FULL)
@@ -76,8 +84,8 @@ export function serveLive(http: Server, rooms: Rooms, accounts: Accounts, addres
       if (!(e instanceof Refusal)) answer(socket, "500 Internal Server Error")
       else if (e.status === 429) answer(socket, "429 Too Many Requests\r\nretry-after: 60")
       else if (e.status === 503) explain(req, socket, head, CLOSED.serverFull, FULL)
-      else if (e.status === 410) explain(req, socket, head, CLOSED.removed, e.message)
-      else explain(req, socket, head, CLOSED.damaged, e.message)
+      else if (e.status === 410) explain(req, socket, head, CLOSED.removed, e.why)
+      else explain(req, socket, head, CLOSED.damaged, e.why)
     }
   })
 }
@@ -144,15 +152,15 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
   let started: unknown, turnedAway = false
   const isAuthor = () => owns() || room.startedWith(started)
   /** Everybody else says a name first. Without one nobody gets to see or do anything here. */
-  const turnAway = () => { turnedAway = true; ws.close(CLOSED.nameless, NAMELESS) }
+  const turnAway = () => { turnedAway = true; hangUp(ws, CLOSED.nameless, NAMELESS) }
   const hear = (m: ToClient | ToViewer, data: Buffer) => {
     // It would not understand this one. Connected again, it gets the whole drawing.
     if (old && m.t === "edit" && m.ops.some((o: Op) => o.t === "look")) return drop(ws)
     sendTo(ws, data)
     if (m.t === "life") tellWatchers() // somebody may own it now
-    if (m.t === "removed") ws.close(CLOSED.removed, m.reason)
+    if (m.t === "removed") ws.close(CLOSED.removed, m.reason) // `m` itself said it in every language
   }
-  const onReplaced = () => { if (!link.current()) ws.close(CLOSED.replaced, REPLACED) }
+  const onReplaced = () => { if (!link.current()) hangUp(ws, CLOSED.replaced, REPLACED) }
   room.on("replaced", onReplaced)
   onReplaced()
   /** Only to this client */
@@ -213,21 +221,21 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
   }
 
   const watchers = () => [...room.watchers.values()]
-  let told = ""
+  let known = ""
   /** Only the author is told who looks. Asked again each time: they may have signed out. */
   const tellWatchers = () => {
     if (!me || gone || !isAuthor()) return
     const names = watchers(), text = JSON.stringify(names)
-    if (text !== told) { told = text; tell({ t: "watchers", names }) }
+    if (text !== known) { known = text; tell({ t: "watchers", names }) }
   }
 
   const hello = (m: ToServer & { t: "hello"; id?: unknown }) => {
-    if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
+    if (room.gone) return hangUp(ws, CLOSED.removed, goneText(room.gone))
     if (me) {
       // Only a new name: who somebody is was settled the first time. The page has everything else already.
       if (Array.isArray(m.started)) started = m.started
       tellWatchers()
-      if (!chosenName(m.name) && !isAuthor()) return tell({ t: "refused", reason: "Enter a name that others can see." })
+      if (!chosenName(m.name) && !isAuthor()) return tell({ t: "refused", ...told(["live.nameSeen"]) })
       const now = room.named(humanPerson(key, m.name))
       if (now.name === me.name) return
       me = now
@@ -244,7 +252,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     room.on("message", hear)
     room.on("watchers", tellWatchers)
     room.humans.set(ws, me)
-    if (author) told = JSON.stringify(watchers())
+    if (author) known = JSON.stringify(watchers())
     tell({
       t: "welcome", doc: room.doc, rev: room.rev, entries: room.entries, people: room.people, you: me, agent: pageAgent(key, "").id,
       view: room.links.view, counts: room.countsNow(), life: room.life, ...(room.unsaved && { unsaved: true }), ...(author && { watchers: watchers() }),
@@ -255,12 +263,12 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
   /** Everything a page can say that may only look. There is nothing else, whatever it sends. */
   let shows = false
   const look = (m: ToServer) => {
-    if (m.t !== "hello") return show({ t: "refused", reason: VIEW_ONLY })
-    if (room.gone) return ws.close(CLOSED.removed, goneText(room.gone))
+    if (m.t !== "hello") return show({ t: "refused", ...told(VIEW_ONLY) })
+    if (room.gone) return hangUp(ws, CLOSED.removed, goneText(room.gone))
     if (gone) return
     if (Array.isArray(m.started)) started = m.started
     const name = chosenName(m.name)
-    if (!name && !isAuthor()) return shows ? show({ t: "refused", reason: "Enter a name that can be seen." }) : turnAway()
+    if (!name && !isAuthor()) return shows ? show({ t: "refused", ...told(["live.nameShown"]) }) : turnAway()
     room.watchers.set(ws, name || AUTHOR)
     room.count()
     if (shows) return
@@ -282,7 +290,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
   }
   const refuse = (e: unknown, more: { mid?: string; gone?: number } = {}) => {
     if (!(e instanceof BadEdit)) complain("message", "Could not handle a message:", e)
-    tell({ t: "refused", reason: e instanceof BadEdit ? e.message : "That change could not be applied.", ...more })
+    tell({ t: "refused", ...told(e instanceof BadEdit ? e.why : ["no.notApplied"]), ...more })
   }
 
   const handle = (raw: RawData): Promise<void> | void => {
@@ -298,7 +306,7 @@ function join(ws: WebSocket, room: Room, link: { role: Role; current(): boolean 
     try {
       const by = (m.t === "edit" || m.t === "undo") && m.agent ? room.letIn(who, pageAgent(key, m.agent)) : me
       if (m.t === "edit") {
-        if (!room.edit(by, m.ops, m.label, { stroke: m.stroke, mid: m.mid })) nothing(by, mid)
+        if (!room.edit(by, m.ops, m.say ?? m.label, { stroke: m.stroke, mid: m.mid })) nothing(by, mid)
       } else if (m.t === "undo") {
         if (!room.setUndone(by, m.entry, !!m.undone, { mid: m.mid })) nothing(by, mid)
       } else if (m.t === "agent") void room.letIn(who, pageAgent(key, m.name))

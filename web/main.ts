@@ -1,6 +1,7 @@
 import "@fontsource-variable/archivo"
 import "@fontsource/pixelify-sans/600.css"
 import "./style.css"
+import { settle } from "./language.ts"
 import { takeSecret } from "./site.ts"
 
 // The page never zooms by gesture, like an app. iOS ignores the viewport and touch-action here, so take the gestures:
@@ -14,6 +15,7 @@ document.addEventListener("wheel", (e) => { if (e.ctrlKey) take(e) }, { passive:
 const app = document.getElementById("app")!
 const [, way, id] = /^\/([mv])\/([\w-]+)$/.exec(location.pathname) ?? []
 if (id && way === "m") takeSecret(id)
+await settle()
 if (id && way === "v") void import("./view.ts").then((m) => m.openView(app, id))
 else if (id) void import("./studio.ts").then((m) => m.openStudio(app, id))
 else if (location.pathname === "/gallery") void import("./gallery.ts").then((m) => m.openGallery(app))

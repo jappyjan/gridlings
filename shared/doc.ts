@@ -1,5 +1,6 @@
 // The drawing, and the only ways to change it. Browser, server and agents all
 // go through apply(), so every copy of a drawing ends up identical.
+import { decimal, english, sayIn, spoken, type Key, type Reason, type Said } from "./say.ts"
 
 export const EMPTY = "."
 export const MAX_SIDE = 64
@@ -73,50 +74,64 @@ export const at = (d: Doc, x: number, y: number) =>
 export const rows = (d: Doc) => Array.from({ length: d.h }, (_, y) => d.cells.slice(y * d.w, (y + 1) * d.w))
 export const swatchOf = (d: Doc, key: string) => d.palette.find((s) => s.key === key)
 
-export class BadEdit extends Error {}
-const bad = (m: string): never => { throw new BadEdit(m) }
+/** Something was refused. `why` says it in the language of whoever reads it; as an error of the program it is English. */
+export class BadEdit extends Error {
+  why: Reason
+  constructor(...said: Said) { super(); this.why = said }
+  get message() { return english(this.why) }
+}
+/** For a reason that is there already, or one that only agents get to see: those are plain English. */
+export const because = (why: Reason): BadEdit => {
+  const e = new BadEdit("no.notApplied")
+  e.why = why
+  return e
+}
+const bad = (...said: Said): never => { throw new BadEdit(...said) }
+/** What a text about a wrong value calls it */
+type What = Extract<Key, `what.${string}`>
+const named = (what: What) => ({ say: [what] as const })
 
-const num = (v: unknown, lo: number, hi: number, what: string) =>
-  typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : bad(`${what} must be a number from ${lo} to ${hi}.`)
-const int = (v: unknown, lo: number, hi: number, what: string) =>
-  Number.isInteger(num(v, lo, hi, what)) ? (v as number) : bad(`${what} must be a whole number.`)
+const num = (v: unknown, lo: number, hi: number, what: What) =>
+  typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : bad("bad.range", { what: named(what), lo, hi })
+const int = (v: unknown, lo: number, hi: number, what: What) =>
+  Number.isInteger(num(v, lo, hi, what)) ? (v as number) : bad("bad.whole", { what: named(what) })
 /** At most `most` characters, none cut in half, and none that turn the text around them. */
 export const shorten = (v: string, most: number) =>
   v.slice(0, 1000).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, most).replace(/[\ud800-\udbff]$/, "")
-const text = (v: unknown, what: string) =>
-  typeof v === "string" ? shorten(v, 60) : bad(`${what} must be text.`)
-const oneOf = <T extends string>(v: unknown, all: readonly T[], what: string): T =>
-  all.includes(v as T) ? (v as T) : bad(`${what} must be one of: ${all.join(", ")}.`)
+const text = (v: unknown, what: What) =>
+  typeof v === "string" ? shorten(v, 60) : bad("bad.text", { what: named(what) })
+const oneOf = <T extends string>(v: unknown, all: readonly T[], what: What): T =>
+  all.includes(v as T) ? (v as T) : bad("bad.oneOf", { what: named(what), all: all.join(", ") })
 
-export const hexColour = (v: unknown, what = "Colour"): string => {
+export const hexColour = (v: unknown, what: What = "what.colour"): string => {
   const m = typeof v === "string" && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim())
-  if (!m) return bad(`${what} must be a hex colour such as #c8372d.`)
+  if (!m) return bad("bad.hex", { what: named(what) })
   const s = m[1]!.toLowerCase()
   return "#" + (s.length === 3 ? [...s].map((c) => c + c).join("") : s)
 }
 export const colourKey = (v: unknown): string =>
-  typeof v === "string" && /^[A-Za-z0-9]$/.test(v) ? v : bad("A colour key must be a single letter or digit.")
+  typeof v === "string" && /^[A-Za-z0-9]$/.test(v) ? v : bad("bad.key")
 
 /** A height as people read it: with a second decimal only if the layers need one. */
-export const heightText = (mm: number, layer: number) => `${mm.toFixed(layer % 0.1 > 0.001 && layer % 0.1 < 0.099 ? 2 : 1)} mm`
+export const heightText = (mm: number, layer: number) => sayIn(spoken(), ["mm", { n: decimal(mm.toFixed(layer % 0.1 > 0.001 && layer % 0.1 < 0.099 ? 2 : 1)) }])
 export const snap = (mm: number, layer: number) => +(Math.max(1, Math.round(mm / layer)) * layer).toFixed(3)
 
 const cleanSwatch = (s: Swatch, layer: number): Swatch => ({
-  key: colourKey(s?.key), name: text(s.name, "Colour name") || "Colour",
-  hex: hexColour(s.hex), height: snap(num(s.height, 0, 6, "Colour height (mm)"), layer),
+  key: colourKey(s?.key), name: text(s.name, "what.colourName") || "Colour",
+  hex: hexColour(s.hex), height: snap(num(s.height, 0, 6, "what.colourHeight"), layer),
 })
 const cleanPrint = (p: Print): Print => {
-  const layer = num(p.layer, 0.08, 0.32, "Layer height (mm)")
+  const layer = num(p.layer, 0.08, 0.32, "what.layer")
   return {
     layer,
-    pixel: num(p.pixel, 0.4, 5, "Pixel size (mm)"),
-    core: snap(num(p.core, 0.4, 6, "Plate thickness (mm)"), layer),
-    back: oneOf(p.back, ["double", "picture", "plain"], "Back"),
-    gap: num(p.gap, 0, 0.5, "Fit gap (mm)"),
-    stand: oneOf(p.stand, ["base", "none"], "Stand"),
-    baseDiameter: num(p.baseDiameter, 15, 110, "Base diameter (mm)"),
-    baseHex: p.baseHex === "auto" ? "auto" : hexColour(p.baseHex, "Base colour"),
-    coreHex: p.coreHex === "auto" || p.coreHex === "darkest" ? p.coreHex : hexColour(p.coreHex, "Plate colour"),
+    pixel: num(p.pixel, 0.4, 5, "what.pixel"),
+    core: snap(num(p.core, 0.4, 6, "what.plate"), layer),
+    back: oneOf(p.back, ["double", "picture", "plain"], "what.back"),
+    gap: num(p.gap, 0, 0.5, "what.gap"),
+    stand: oneOf(p.stand, ["base", "none"], "what.stand"),
+    baseDiameter: num(p.baseDiameter, 15, 110, "what.baseDiameter"),
+    baseHex: p.baseHex === "auto" ? "auto" : hexColour(p.baseHex, "what.baseColour"),
+    coreHex: p.coreHex === "auto" || p.coreHex === "darkest" ? p.coreHex : hexColour(p.coreHex, "what.plateColour"),
   }
 }
 const MOST_PIXELS = MAX_SIDE * MAX_SIDE * 2
@@ -125,15 +140,15 @@ const onCanvas = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v
 
 /** Edits from outside, rebuilt from the fields we know, so nothing else is stored or passed on. */
 export function cleanOps(ops: unknown): Op[] {
-  if (!Array.isArray(ops)) return bad("Edits must be a list.")
-  if (ops.length > 200) bad("Too many edits at once.")
+  if (!Array.isArray(ops)) return bad("bad.edits")
+  if (ops.length > 200) bad("bad.manyEdits")
   return ops.map((op): Op => {
     switch (op?.t) {
       case "px": {
-        if (!Array.isArray(op.cells) || op.cells.length > MOST_PIXELS) bad("Too many pixels in one edit.")
+        if (!Array.isArray(op.cells) || op.cells.length > MOST_PIXELS) bad("bad.manyPixels")
         const cells: Px[] = []
         for (const c of op.cells) {
-          if (!Array.isArray(c)) bad("A pixel must be [x, y, key].")
+          if (!Array.isArray(c)) bad("bad.pixel")
           const [x, y, key, onlyIf] = c
           // apply() would skip these: skip, don't fail.
           if (!onCanvas(x) || !onCanvas(y) || !isKey(key) || (onlyIf != null && !isKey(onlyIf))) continue
@@ -143,12 +158,12 @@ export function cleanOps(ops: unknown): Op[] {
       }
       case "swatch": {
         const s = op.swatch
-        return { t: "swatch", swatch: { key: colourKey(s?.key), name: text(s.name, "Colour name"), hex: hexColour(s.hex), height: num(s.height, 0, 6, "Colour height (mm)") } }
+        return { t: "swatch", swatch: { key: colourKey(s?.key), name: text(s.name, "what.colourName"), hex: hexColour(s.hex), height: num(s.height, 0, 6, "what.colourHeight") } }
       }
       case "unswatch": return { t: "unswatch", key: colourKey(op.key) }
       case "size": return {
-        t: "size", w: int(op.w, MIN_SIDE, MAX_SIDE, "Width"), h: int(op.h, MIN_SIDE, MAX_SIDE, "Height"),
-        ox: int(op.ox, -MAX_SIDE, MAX_SIDE, "Offset"), oy: int(op.oy, -MAX_SIDE, MAX_SIDE, "Offset"),
+        t: "size", w: int(op.w, MIN_SIDE, MAX_SIDE, "what.width"), h: int(op.h, MIN_SIDE, MAX_SIDE, "what.height"),
+        ox: int(op.ox, -MAX_SIDE, MAX_SIDE, "what.offset"), oy: int(op.oy, -MAX_SIDE, MAX_SIDE, "what.offset"),
       }
       case "print": {
         const patch: Record<string, unknown> = {}
@@ -156,12 +171,12 @@ export function cleanOps(ops: unknown): Op[] {
           const v = op.patch != null && Object.hasOwn(op.patch, k) ? op.patch[k] : undefined
           if (v === undefined) continue
           // apply() checks the ranges and choices. Colours are the only values it would tidy up first.
-          patch[k] = (k === "baseHex" || k === "coreHex") && v !== "auto" && !(k === "coreHex" && v === "darkest") ? hexColour(v) : typeof v === "string" ? v.slice(0, 20) : num(v, -1e3, 1e3, "A print setting")
+          patch[k] = (k === "baseHex" || k === "coreHex") && v !== "auto" && !(k === "coreHex" && v === "darkest") ? hexColour(v) : typeof v === "string" ? v.slice(0, 20) : num(v, -1e3, 1e3, "what.print")
         }
         return { t: "print", patch: patch as Partial<Print> }
       }
-      case "name": return { t: "name", name: text(op.name, "Name") }
-      default: return bad("Unknown edit.")
+      case "name": return { t: "name", name: text(op.name, "what.name") }
+      default: return bad("bad.unknownEdit")
     }
   })
 }
@@ -177,10 +192,10 @@ export const toFile = (d: Doc) => JSON.stringify({ format: FORMAT, version: VERS
 
 /** The drawing from a file, checked from top to bottom. */
 export function fromFile(f: any): Doc {
-  if (f?.format !== FORMAT || typeof f.version !== "number") return bad("This is not a Gridlings file. Choose one that was saved with “Save as file”.")
-  if (f.version > VERSION) bad("This file was made by a newer version of Gridlings, which this site does not know yet.")
-  if (f.version !== VERSION) bad("This file has a version that never existed. It may be damaged.")
-  try { return cleanDoc(f.mini) } catch (e) { throw e instanceof BadEdit ? new BadEdit(`This file is damaged. ${e.message}`) : e }
+  if (f?.format !== FORMAT || typeof f.version !== "number") return bad("file.none")
+  if (f.version > VERSION) bad("file.newer")
+  if (f.version !== VERSION) bad("file.version")
+  try { return cleanDoc(f.mini) } catch (e) { throw e instanceof BadEdit ? new BadEdit("file.damaged", { why: typeof e.why === "string" ? e.why : { say: e.why } }) : e }
 }
 
 /**
@@ -188,30 +203,30 @@ export function fromFile(f: any): Doc {
  * edits would round heights to whole layers, but opening a file must not change it.
  */
 export function cleanDoc(d: any): Doc {
-  if (!d || typeof d !== "object") return bad("There is no drawing in it.")
-  const w = int(d.w, MIN_SIDE, MAX_SIDE, "Width"), h = int(d.h, MIN_SIDE, MAX_SIDE, "Height")
-  if (!d.print || typeof d.print !== "object") bad("The print settings are missing.")
+  if (!d || typeof d !== "object") return bad("file.noDrawing")
+  const w = int(d.w, MIN_SIDE, MAX_SIDE, "what.width"), h = int(d.h, MIN_SIDE, MAX_SIDE, "what.height")
+  if (!d.print || typeof d.print !== "object") bad("file.noPrint")
   const print = cleanPrint({ ...d.print, core: Math.max(0.4, Math.min(d.print.core, 6)) }), { layer } = print
   /** Rounding to layers, also several times, may have gone a little past what can be entered. */
-  const exact = (v: unknown, lo: number, what: string) => num(v, lo, 6.5, what)
-  print.core = exact(d.print.core, Math.min(0.4, snap(0.4, layer)), "Plate thickness (mm)")
-  if (!Array.isArray(d.palette) || d.palette.length > MAX_COLOURS) bad(`The colours must be a list of at most ${MAX_COLOURS}.`)
-  const palette = (d.palette as any[]).map((s): Swatch => ({ ...cleanSwatch({ ...s, height: 1 }, layer), height: exact(s?.height, layer / 2, "Colour height (mm)") }))
+  const exact = (v: unknown, lo: number, what: What) => num(v, lo, 6.5, what)
+  print.core = exact(d.print.core, Math.min(0.4, snap(0.4, layer)), "what.plate")
+  if (!Array.isArray(d.palette) || d.palette.length > MAX_COLOURS) bad("file.colours", { n: MAX_COLOURS })
+  const palette = (d.palette as any[]).map((s): Swatch => ({ ...cleanSwatch({ ...s, height: 1 }, layer), height: exact(s?.height, layer / 2, "what.colourHeight") }))
   const keys = new Set(palette.map((s) => s.key))
-  if (keys.size < palette.length) bad("Two colours have the same key.")
-  if (typeof d.cells !== "string" || d.cells.length !== w * h) return bad("The number of pixels does not match the size.")
-  for (const c of d.cells) if (c !== EMPTY && !keys.has(c)) bad("A pixel has a colour that is not in the list.")
-  return { name: text(d.name, "Name") || "Untitled mini", w, h, cells: d.cells, palette, print }
+  if (keys.size < palette.length) bad("file.sameKey")
+  if (typeof d.cells !== "string" || d.cells.length !== w * h) return bad("file.pixels")
+  for (const c of d.cells) if (c !== EMPTY && !keys.has(c)) bad("file.strange")
+  return { name: text(d.name, "what.name") || "Untitled mini", w, h, cells: d.cells, palette, print }
 }
 
 /** Applies one edit. Returns the new drawing and the edits that undo it. */
 export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
   switch (op?.t) {
     case "px": {
-      if (!Array.isArray(op.cells) || op.cells.length > MOST_PIXELS) bad("Too many pixels in one edit.")
+      if (!Array.isArray(op.cells) || op.cells.length > MOST_PIXELS) bad("bad.manyPixels")
       const cells = [...d.cells], back: Px[] = []
       for (const c of op.cells) {
-        if (!Array.isArray(c)) bad("A pixel must be [x, y, key].")
+        if (!Array.isArray(c)) bad("bad.pixel")
         const [x, y, key, onlyIf] = c
         // Someone may have cropped the canvas or removed the colour meanwhile: skip, don't fail.
         if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= d.w || y >= d.h) continue
@@ -227,7 +242,7 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
     case "swatch": {
       const s = cleanSwatch(op.swatch, d.print.layer), old = swatchOf(d, s.key)
       if (old && JSON.stringify(old) === JSON.stringify(s)) return { doc: d, inverse: [] }
-      if (!old && d.palette.length >= MAX_COLOURS) bad(`A mini can have at most ${MAX_COLOURS} colours.`)
+      if (!old && d.palette.length >= MAX_COLOURS) bad("bad.colours", { n: MAX_COLOURS })
       return {
         doc: { ...d, palette: old ? d.palette.map((p) => (p.key === s.key ? s : p)) : [...d.palette, s] },
         inverse: [old ? { t: "swatch", swatch: old } : { t: "unswatch", key: s.key }],
@@ -244,8 +259,8 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       }
     }
     case "size": {
-      const w = int(op.w, MIN_SIDE, MAX_SIDE, "Width"), h = int(op.h, MIN_SIDE, MAX_SIDE, "Height")
-      const ox = int(op.ox, -MAX_SIDE, MAX_SIDE, "Offset"), oy = int(op.oy, -MAX_SIDE, MAX_SIDE, "Offset")
+      const w = int(op.w, MIN_SIDE, MAX_SIDE, "what.width"), h = int(op.h, MIN_SIDE, MAX_SIDE, "what.height")
+      const ox = int(op.ox, -MAX_SIDE, MAX_SIDE, "what.offset"), oy = int(op.oy, -MAX_SIDE, MAX_SIDE, "what.offset")
       if (w === d.w && h === d.h && !ox && !oy) return { doc: d, inverse: [] }
       let cells = ""
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells += at(d, x - ox, y - oy)
@@ -268,7 +283,7 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       return { doc: { ...d, print, palette }, inverse: [{ t: "print", patch: undo }, ...heights] }
     }
     case "name": {
-      const name = text(op.name, "Name") || "Untitled mini"
+      const name = text(op.name, "what.name") || "Untitled mini"
       return name === d.name ? { doc: d, inverse: [] } : { doc: { ...d, name }, inverse: [{ t: "name", name: d.name }] }
     }
     case "look": {
@@ -276,7 +291,7 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       const drop = op.swatches.filter((s) => !all.has(s.key)).map((s) => s.key), was = Object.fromEntries(Object.keys(op.print).map((k) => [k, d.print[k as keyof Print] ?? null]))
       for (const s of op.swatches) all.set(s.key, s)
       for (const k of op.drop) all.delete(k)
-      if (all.size > MAX_COLOURS) bad(`A mini can have at most ${MAX_COLOURS} colours.`)
+      if (all.size > MAX_COLOURS) bad("bad.colours", { n: MAX_COLOURS })
       const palette = [...new Set([...op.order, ...all.keys()])].flatMap((k) => all.get(k) ?? []), back: Px[] = []
       const cells = [...d.cells].map((c, i) => { if (c === EMPTY || all.has(c)) return c; back.push([i % d.w, (i / d.w) | 0, c, EMPTY]); return EMPTY }).join("")
       const print = Object.fromEntries(Object.entries({ ...d.print, ...op.print }).filter(([, v]) => v != null)) as Print
@@ -285,7 +300,7 @@ export function apply(d: Doc, op: Op): { doc: Doc; inverse: Op[] } {
       return { doc: { ...d, name: op.name ?? d.name, palette, print, cells }, inverse }
     }
     default:
-      return bad("Unknown edit.")
+      return bad("bad.unknownEdit")
   }
 }
 
