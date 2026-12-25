@@ -1,10 +1,11 @@
-// Reports, pictures and files take up to seconds of computing. One worker thread makes them,
+// Reports, pictures, files and PDFs take up to seconds of computing. One worker thread makes them,
 // one visitor after the other, and what it made is kept while the drawing stays the same.
 import { Worker } from "node:worker_threads"
 import type { Doc } from "../shared/doc.ts"
 import type { Report } from "../shared/solid.ts"
 import { LIMITS, Refusal } from "./limits.ts"
-import type { Job } from "./worker.ts"
+import type { Paper } from "./papers.ts"
+import type { Drawing, Job } from "./worker.ts"
 
 const TIMEOUT_MS = 60_000
 
@@ -36,7 +37,10 @@ export class Heavy {
   /** Null if nothing is drawn. */
   file(who: string, doc: Doc, orca?: string) { return this.#make(who, { kind: "file", doc, orca }) }
 
-  #make(who: string, job: Job): Promise<Uint8Array<ArrayBuffer> | null> {
+  /** Not kept: hardly anybody gets the same one twice. */
+  async paper(who: string, paper: Paper) { return Buffer.from(await this.#run<Uint8Array>(who, { kind: "paper", paper })) }
+
+  #make(who: string, job: Drawing): Promise<Uint8Array<ArrayBuffer> | null> {
     let id = this.#ids.get(job.doc)
     if (!id) this.#ids.set(job.doc, (id = ++this.#count))
     const key = `${id} ${job.kind} ${job.orca ?? ""}`, known = this.#shelf.get(key)

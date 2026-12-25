@@ -44,7 +44,8 @@ test("everything about a contract is written in the language it was ordered in",
     // A year: confirmed, reminded, renewed, declined, paid with another card, ended at once
     const id = await s.buy(me, "year", { lang }); assert.equal(s.contract(id).lang, lang)
     let m = await next(); assert.equal(m.length, 1); has(m, lang, "order.thanks"); assert.ok(m[0]!.text.includes(TERMS_TEXTS[lang].withdrawal[0]!.title.toUpperCase()), "the terms are part of it")
-    assert.equal(s.contract(id).confirmation, `${m[0]!.text}\n`)
+    const attached = LETTERS[lang]["papers.attached"].split("{")[0]!
+    assert.equal(s.contract(id).confirmation.trim(), m[0]!.text.split("\n\n").filter((p) => !p.startsWith(attached)).join("\n\n").trim()); assert.ok(m[0]!.text.includes(attached)); assert.equal(m[0]!.files.length, 2)
     if (lang !== "en") assert.match(m[0]!.text, /10,00\s€/)
     await s.pass(358.5 * DAY); has(await next(), lang, "remind.fine")
     await s.pass(7 * DAY); has(await next(), lang, "renewed.next")
@@ -87,15 +88,15 @@ test("strangers read the language of the page on which the form was sent", async
 })
 
 test("a shop from before the languages keeps its contracts, and the program before can take the database back", async () => {
-  const dir = await tempDir(), old = openDatabase(dir, STEPS.slice(0, 2))
+  const dir = await tempDir(), old = openDatabase(dir, STEPS.slice(0, 3))
   old.exec("INSERT INTO accounts (id, github_id, created_at) VALUES ('u-a', 1, 5)")
   const cols = old.prepare("PRAGMA table_info(contracts)").all().map((c) => c.name as string); assert.ok(!cols.includes("lang"))
   old.exec("INSERT INTO contracts (id, account, provider, country, email, plan, price, credit, unused, created_at, state) VALUES ('GL-A', 'u-a', 'sumup', 'DE', 'a@example.org', 'lifetime', 2500, 0, 0, 5, 'active')"); old.close()
   const db = openDatabase(dir); assert.deepEqual({ ...db.prepare("SELECT id, price, state, lang FROM contracts").get() }, { id: "GL-A", price: 2500, state: "active", lang: null }); db.close()
   // As the README says for going back
-  assert.throws(() => openDatabase(dir, STEPS.slice(0, 2)), /newer program/)
-  const set = new DatabaseSync(join(dir, FILE)); set.exec("PRAGMA user_version = 2"); set.close()
-  const back = openDatabase(dir, STEPS.slice(0, 2)); assert.equal(back.prepare("SELECT count(*) n FROM contracts").get()!.n, 1); back.exec("UPDATE contracts SET lang = 'fr'"); back.close()
+  assert.throws(() => openDatabase(dir, STEPS.slice(0, 3)), /newer program/)
+  const set = new DatabaseSync(join(dir, FILE)); set.exec("PRAGMA user_version = 3"); set.close()
+  const back = openDatabase(dir, STEPS.slice(0, 3)); assert.equal(back.prepare("SELECT count(*) n FROM contracts").get()!.n, 1); back.exec("UPDATE contracts SET lang = 'fr'"); back.close()
   // And forward again: the column is there already, with the languages in it
   const again = openDatabase(dir); assert.equal(again.prepare("SELECT lang FROM contracts").get()!.lang, "fr"); assert.equal(again.prepare("PRAGMA user_version").get()!.user_version, STEPS.length); again.close(); await rm(dir, { recursive: true })
 })

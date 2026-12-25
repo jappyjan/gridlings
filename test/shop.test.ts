@@ -6,7 +6,10 @@ import { DatabaseSync } from "node:sqlite"
 import { after, before, test } from "node:test"
 import { SHOP } from "../shared/lang/shop.ts"
 import { LANGS, sayIn, type Lang, type Said } from "../shared/say.ts"
+import { FILE } from "../server/database.ts"
 import { until } from "./harness.ts"
+import { startNinja, TOKEN } from "./ninja.ts"
+import { pdfText } from "./pdf.ts"
 import { selling } from "./shop.ts"
 import { startSmtp, type FakeSmtp } from "./smtp.ts"
 import { startSumUp, type FakeSumUp } from "./sumup.ts"
@@ -77,8 +80,9 @@ test("the webhook is only a hint, whatever it says", async () => withShop(async 
 
 test("nobody sees or changes the plan of somebody else", async () => withShop(async (s) => {
   const anna = await new Browser(s).signIn(1), eve = await new Browser(s).signIn(2), id = await buy(anna), { contract } = (await anna.go("GET", "/api/plan")).body, n = contract.payments[0].id
-  const receipt = await anna.go("GET", `/api/plan/receipt/${n}`); assert.match(receipt.body, new RegExp(`RECEIPT[\\s\\S]*${id}[\\s\\S]*25\\.00[\\s\\S]*§ 19 UStG`)); assert.match(receipt.headers.get("content-disposition")!, /^attachment/)
-  assert.match((await anna.go("GET", `/api/plan/contract/${id}`)).body, /RIGHT OF WITHDRAWAL[\s\S]*FORM FOR WITHDRAWAL/)
+  const receipt = await anna.go("GET", `/api/plan/receipt/${n}`); assert.equal(receipt.headers.get("content-type"), "application/pdf"); assert.equal(receipt.headers.get("content-disposition"), `attachment; filename="gridlings-receipt-${id}-F1-1.pdf"`)
+  const pdf = async (path: string) => pdfText(Buffer.from(await (await fetch(`${s.url}/api/plan/${path}`, { headers: { cookie: anna.cookie } })).arrayBuffer())).join("\n")
+  assert.match(await pdf(`receipt/${n}`), new RegExp(`Receipt[\\s\\S]*${id}[\\s\\S]*€25\\.00[\\s\\S]*§ 19 UStG`)); assert.match(await pdf(`contract/${id}`), /Right of withdrawal[\s\S]*Form for withdrawal/)
   for (const p of [`receipt/${n}`, `contract/${id}`, "receipt/0", "receipt/x", "contract/GL-AAAAA-BBBBB"]) assert.equal((await eve.go("GET", `/api/plan/${p}`)).status, 404, p)
   assert.equal((await eve.go("POST", `/api/orders/${id}/check`)).status, 404); assert.equal((await eve.go("POST", "/api/plan/withdraw", { contract: id })).status, 409); assert.equal((await eve.go("GET", "/api/plan")).body.contract, undefined)
   assert.equal((await new Browser(s).go("GET", "/api/plan")).status, 401)
@@ -149,3 +153,31 @@ test("what the server refuses can be read in every language, and no answer about
   }
   await buy(b); for (const p of ["/api/plan", "/api/site"]) assert.match((await b.go("GET", p)).headers.get("cache-control") ?? "", /no-store/, p)
 }))
+test("downloads: what was agreed and not today's terms, refunds, paid twice, and nothing for what was not paid", async () => {
+  const sumup = await startSumUp(), smtp = await startSmtp(), env = selling(sumup.url, smtp.url)
+  try {
+    await withServer(async (s) => {
+      const b = await new Browser(s).signIn(1), order = async (plan: string, amount: number) => (await b.go("POST", "/api/orders", { plan, amount, country: "DE", email: MAIL })).body
+      const text = async (b: Browser, path: string) => { const r = await fetch(`${b.s.url}/api/plan/${path}`, { headers: { cookie: b.cookie } }); return { status: r.status, text: r.ok ? pdfText(Buffer.from(await r.arrayBuffer())).join("\n") : "" } }
+      const late = await order("lifetime", 2500), o = await order("lifetime", 2500); sumup.pay(o.form.checkout); await until("active", async () => (await b.go("POST", `/api/orders/${o.id}/check`)).body.state === "active")
+      const before = (await text(b, `contract/${o.id}`)).text; assert.match(before, /Test Operator/)
+      const db = () => new DatabaseSync(join(s.data, FILE), { timeout: 5000 }), d = db(), id = d.prepare("SELECT id FROM payments WHERE contract = ?").get(o.id)!.id
+      assert.equal((await text(b, `receipt/${d.prepare("SELECT id FROM payments WHERE contract = ?").get(late.id)!.id}`)).status, 404, "never paid"); assert.equal((await text(b, `contract/${late.id}`)).status, 404, "never agreed")
+      d.exec(`UPDATE payments SET state = 'extra', paid_at = 5, tx = 't' WHERE contract = '${late.id}'`); assert.equal((await text(b, `receipt/${d.prepare("SELECT id FROM payments WHERE contract = ?").get(late.id)!.id}`)).status, 200, "paid twice"); d.close()
+      assert.equal((await b.go("POST", "/api/plan/withdraw", { contract: o.id })).status, 200); await until("the refund", async () => /\nRefunded on .*\n€25\.00/.test((await text(b, `receipt/${id}`)).text))
+      await withServer(async (now) => { const c = new Browser(now); c.jar = b.jar; assert.equal((await text(c, `contract/${o.id}`)).text, before) }, { ...env, OPERATOR_NAME: "Somebody Else", FREE_DAYS: "7", PRICE_LIFETIME: "99" }, s.data)
+    }, env)
+  } finally { await sumup.close(); await smtp.close() }
+})
+
+test("the pages know of copies in the bookkeeping, also after that was switched off", async () => {
+  const n = await startNinja()
+  try {
+    await withShop(async (s) => {
+      const b = await new Browser(s).signIn(1), says = async (at: typeof s) => (await new Browser(at).go("GET", "/api/site")).body.shop.copied
+      await buy(b); assert.equal(await says(s), undefined)
+      await withServer(async (on) => { assert.equal(await says(on), true); await until("the copy", () => n.payments.length === 1) }, { ...selling(sumup.url, smtp.url), INVOICE_NINJA_URL: n.url, INVOICE_NINJA_TOKEN: TOKEN }, s.data)
+      await withServer(async (off) => assert.equal(await says(off), true), selling(sumup.url, smtp.url), s.data)
+    })
+  } finally { await n.close() }
+})

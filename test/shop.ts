@@ -8,6 +8,7 @@ import { Accounts, type Account } from "../server/accounts.ts"
 import { Billing } from "../server/billing.ts"
 import { FILE } from "../server/database.ts"
 import { isId } from "../server/links.ts"
+import { asPdf } from "../server/papers.ts"
 import { tidyUp } from "../server/removal.ts"
 import { Rooms } from "../server/rooms.ts"
 import { shop, signIn, type SignIn } from "../server/settings.ts"
@@ -25,11 +26,14 @@ export const clock = { ahead: 0, now: () => real() + clock.ahead, start() { cloc
 export async function openShop(more: Record<string, string> = {}) {
   const sumup = await startSumUp(), smtp = await startSmtp(), dir = await tempDir()
   const env = { ...settings({ url: "http://127.0.0.1:1" }, "http://localhost"), ...selling(sumup.url, smtp.url), ...more } as Record<string, string>
+  const papers = { make: asPdf }
   const serve = () => {
     const accounts = new Accounts(dir, signIn(env) as SignIn, isId), rooms = new Rooms(new Storage(dir, 1e9), accounts)
-    return { accounts, rooms, billing: new Billing(accounts, shop(env, !!accounts.config), () => rooms.tellLives()) }
+    return { accounts, rooms, billing: new Billing(accounts, shop(env, !!accounts.config), () => rooms.tellLives(), (_, paper) => papers.make(paper)) }
   }
   const s = {
+    /** A test may make them fail */
+    papers,
     ...serve(), sumup, smtp, dir, env, serve,
     login: (n = 1): Account => s.accounts.who(s.accounts.signIn(n))!,
     /** Whatever is due happens, however many steps it takes. */

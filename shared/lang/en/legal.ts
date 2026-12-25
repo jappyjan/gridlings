@@ -60,6 +60,7 @@ export const en = {
   ],
   planPays: "The payment is handled by SumUp, a payment company in the EU. Its form is loaded only on the page where you pay, and your card details go from there straight to SumUp, never to our server. SumUp then learns your internet address and card details, and from us the amount, the contract number and, for a subscription, a random customer number. It may set cookies in its form, and is responsible for this itself: its own privacy statement applies. When a subscription ends or is cancelled, we have SumUp remove the saved card.",
   planMails: "We write to you only about your plan: confirmations, receipts, reminders and answers. A mail service delivers these mails for us and sees your address and their content. There is no advertising in them.",
+  planCopies: "For our bookkeeping, a copy of each payment and refund is also kept in a bookkeeping program that we run ourselves: the date, amount, plan and period, the country, the contract number and the number SumUp gave the payment. Your email address and your account are not part of it.",
   planForms: "If you use the forms to cancel or withdraw, we use what you enter to answer you. We confirm it to the address you give. If it cannot be carried out by itself, or you gave a reason, it is also sent to the owner of this site by mail.",
   planBasis: "Legal basis: the contract with you (Art. 6(1)(b) GDPR), and our duties to keep accounts and to take back a contract within {withdraw} days (Art. 6(1)(c) GDPR).",
 
@@ -75,6 +76,7 @@ export const en = {
     "An order that is never paid is deleted 30 days after it was closed, with the country and the email address.",
     "What the law makes us keep about a purchase stays for {keep} years after the end of the year in which the contract ended, also if you delete your account: the contract number, plan, country, language, prices, payments and refunds with their dates and numbers. Your email address, the confirmation and the link to your account are deleted with the account.",
   ],
+  timeCopies: "The copies of payments and refunds in our bookkeeping stay for as long as what we have to keep about the purchase.",
   withoutTime: "Minis stay until the owner of this site removes them. Backups are made against loss of data and are kept for up to {backup}.",
 
   others: "Who else handles the data",

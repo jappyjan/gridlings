@@ -7,6 +7,7 @@ import { blank } from "../shared/doc.ts"
 import { addMonths, unused } from "../shared/plans.ts"
 import { Refusal } from "../server/limits.ts"
 import { shop as shopSettings } from "../server/settings.ts"
+import { pdfText } from "./pdf.ts"
 
 const log = console.error, open: Shop[] = []
 let said: string[] = []
@@ -50,8 +51,8 @@ test("lifetime: the plan starts only when the server itself saw the payment, and
   assert.equal((await s.check(me, o.id)).state, "active"); assert.equal(s.login().plan, "unlimited")
   const [m, ...more] = await s.mails()
   assert.equal(more.length, 0); assert.match(m!.subject, new RegExp(o.id))
-  for (const t of [/Total paid: +€25\.00/, /§ 19 UStG/, /RIGHT OF WITHDRAWAL/, /FORM FOR WITHDRAWAL/, /CANCELLING A SUBSCRIPTION/, /Test Operator/, /does not renew/, /transaction/]) assert.match(m!.text, t)
-  const c = s.contract(o.id); assert.deepEqual([c.provider, c.country, c.price, c.paid_until, c.confirmation], ["sumup", "DE", 2500, null, `${m!.text}\n`])
+  for (const t of [/Attached as PDF: your receipt for €25\.00 and your contract\./, /§ 19 UStG/, /RIGHT OF WITHDRAWAL/, /FORM FOR WITHDRAWAL/, /CANCELLING A SUBSCRIPTION/, /Test Operator/, /does not renew/]) assert.match(m!.text, t)
+  const c = s.contract(o.id); assert.deepEqual([c.provider, c.country, c.price, c.paid_until], ["sumup", "DE", 2500, null]); assert.match(c.confirmation, /RIGHT OF WITHDRAWAL/); assert.doesNotMatch(c.confirmation, /\{\{|Attached/)
   const { contract } = s.billing.info(me); assert.equal(contract!.next, undefined); assert.equal(contract!.payments[0]!.amount, 2500)
   await assert.rejects(s.order(me, "lifetime"), refused(409)); await assert.rejects(s.order(me, "month"), refused(409))
   // Nothing private in the log
@@ -153,7 +154,8 @@ test("renewals: on time, over month ends, with receipts, and the price stays as 
   assert.equal(new Date(s.contract(id).paid_until).toISOString().slice(0, 16), "2027-04-30T10:00")
   assert.equal(s.sumup.charges[1]!.type, "RECURRING")
   const mails = await s.mails(); assert.equal(mails.length, 2)
-  assert.match(mails[0]!.text, /Total paid: +€1\.00/); assert.match(mails[0]!.text, /28 February 2027 to 31 March 2027/); assert.match(mails[0]!.text, /localhost\/cancel/)
+  assert.deepEqual(mails.map((m) => m.files.map((f) => f.name)), [2, 3].map((n) => [`gridlings-receipt-${id}-R${n}-1.pdf`])); assert.match(mails[0]!.text, /Attached as PDF: your receipt for €1\.00\./)
+  assert.match(pdfText(mails[0]!.files[0]!.data)[0]!, /28 February 2027 to 31 March 2027[\s\S]*Total paid\n€1\.00/); assert.match(mails[0]!.text, /localhost\/cancel/)
 })
 
 test("a yearly subscriber is reminded once, 7 days ahead", async () => {

@@ -29,8 +29,8 @@ const PORT = Number(process.env.PORT ?? 4747)
 const HOST = process.env.HOST ?? "127.0.0.1"
 const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
 const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
-const billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives())
-const addresses = new Addresses(process.env), heavy = new Heavy(), pages = new Pages(), printLinks = new PrintLinks()
+const heavy = new Heavy(), billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives(), (who, paper) => heavy.paper(who, paper))
+const addresses = new Addresses(process.env), pages = new Pages(), printLinks = new PrintLinks()
 
 /** The same empty page, which looks at the address: they are for one person or need no search engine. */
 const FRAMES = new Set(["/gallery", "/account", "/privacy", "/imprint"])

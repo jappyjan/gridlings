@@ -6,6 +6,7 @@ import type { en } from "../shared/lang/en/letters.ts"
 import { euro, REMIND_DAYS, WITHDRAW_DAYS, type Plan } from "../shared/plans.ts"
 import { fill, first, isLang, sayIn, type Lang, type Names, type Value } from "../shared/say.ts"
 import { asText, terms } from "../shared/terms.ts"
+import type { Agreement, Paper, Receipt } from "./papers.ts"
 import { siteTerms, TERMS, type Operator } from "./settings.ts"
 import { PROVIDERS, type Provider } from "./till.ts"
 import "./words.ts" // so that every language is known
@@ -47,35 +48,72 @@ const columns = (names: string[]) => { const wide = Math.max(...names.map((n) =>
 export const contractTerms = (operator: Operator | undefined, d: Of) => asText(terms({ operator, terms: siteTerms() }, TERMS_TEXTS[langOf(d)], langOf(d)), langOf(d))
 
 export type Paid = { receipt: string; at: number; amount: number; tx: string | null; from: number | null; until: number | null }
-export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): string {
+export function receipt(f: From, d: Deal, p: Paid, back: { amount: number; at: number }[] = [], onItsWay = 0): Receipt {
   const lang = langOf(d), money = (cents: number) => euro(cents, lang, true)
-  const name = (k: "paidOn" | "contract" | "for" | "price" | "total" | "refunded" | "onItsWay") => say(d, `receipt.${k}`), row = columns([name("paidOn"), name("contract"), name("for"), name("total"), name("refunded"), name("onItsWay")])
-  return [
-    say(d, "receipt.title", { number: p.receipt }), "",
-    ...(f.operator ? [`${f.operator.name}\n${f.operator.address}\n${f.operator.contact}`, ""] : []),
-    row(name("paidOn"), date(p.at, lang)), row(name("contract"), d.id),
-    row(name("for"), p.from && p.until ? say(d, "receipt.whatWhen", { plan: named(d), from: date(p.from, lang), until: date(p.until, lang) }) : say(d, "receipt.what", { plan: named(d) })),
-    ...(d.credit ? [row(name("price"), money(d.price)), say(d, "receipt.credit", { price: money(d.credit) })] : []),
-    row(name("total"), money(p.amount)), ...(refunded > onItsWay ? [row(name("refunded"), money(refunded - onItsWay))] : []), ...(onItsWay ? [row(name("onItsWay"), money(onItsWay))] : []),
-    ...(p.tx ? [say(d, "receipt.with", { provider: PROVIDERS[d.provider], number: p.tx })] : []), "", sayIn(lang, ["plan.noVat"]),
-  ].join("\n")
+  return {
+    kind: "receipt", lang, title: say(d, "receipt.title"), page: LETTERS[lang]["papers.page"], number: p.receipt, what: say(d, "papers.receipt", { price: money(p.amount) }), file: `gridlings-receipt-${p.receipt}.pdf`,
+    seller: f.operator ? `${f.operator.name}\n${f.operator.address}\n${f.operator.contact}`.split("\n") : [],
+    rows: [
+      [say(d, "receipt.issued"), date(p.at, lang)], [say(d, "receipt.paidOn"), date(p.at, lang)], [say(d, "receipt.contract"), d.id], [say(d, "receipt.for"), say(d, "receipt.what", { plan: named(d) })],
+      ...(p.from && p.until ? [[say(d, "receipt.period"), say(d, "receipt.fromTo", { from: date(p.from, lang), until: date(p.until, lang) })] as [string, string]] : []),
+      ...(p.tx ? [[say(d, "receipt.with"), PROVIDERS[d.provider]], [say(d, "receipt.number"), p.tx]] as [string, string][] : []),
+      ...(d.credit ? [[say(d, "receipt.price"), money(d.price)], [say(d, "receipt.credit"), `-${money(d.credit)}`]] as [string, string][] : []),
+    ],
+    total: [say(d, "receipt.total"), money(p.amount)],
+    back: [...back.map((r) => [say(d, "receipt.refunded", { date: date(r.at, lang) }), money(r.amount)]), ...(onItsWay ? [[say(d, "receipt.onItsWay"), money(onItsWay)]] : [])] as [string, string][],
+    notes: [sayIn(lang, ["plan.noVat"])],
+  }
+}
+/** Stands in a mail until it goes out. Only then is it known which PDFs could be made. It names the language of the mail; one from before there was a choice does not. */
+const FILES = /\{\{files(?::(\w\w))?\}\}/, LINE = "----------"
+type Named = Pick<Paper, "what">
+/** `made` are attached, `missing` can only be downloaded. `lost`: it is not even known what there is. */
+export const withFiles = (body: string, site: string, made: Named[], missing: Named[], lost = false) => body.replace(new RegExp(`${FILES.source}\n\n`), (_, of?: string) => {
+  const lang = langOf(of as Lang), all = (papers: Named[]) => new Intl.ListFormat(local(lang)).format(papers.map((p) => p.what)), away = lost ? [...missing, { what: say(lang, "papers.some") }] : missing
+  return `${made.length ? `${say(lang, "papers.attached", { papers: all(made) })}\n\n` : ""}${away.length ? `${say(lang, "papers.missing", { papers: all(away), url: `${site}/account` })}\n\n` : ""}`
+})
+
+/** The mail has the titles of the terms in capitals. Not every language can be written small again without knowing the words. */
+const asWritten = (title: string, lang: Lang) => [...TERMS_TEXTS[lang].sections, ...TERMS_TEXTS[lang].withdrawal].find((s) => s.title.toLocaleUpperCase(lang) === title)?.title
+  ?? (lang === "en" ? `${title[0] ?? ""}${title.slice(1).toLowerCase()}`.replace("gridlings", "Gridlings") : title)
+
+/** What was agreed is kept as the text of the mail that confirmed it, so later terms and prices change nothing. This takes that text apart again, also from
+ * the time when the receipt was part of it. It goes by where things stand and not by their words, which differ between languages and may change. */
+export function agreement(id: string, confirmation: string, lang: Lang = "en"): Agreement {
+  const parts = confirmation.trim().split(`\n\n${LINE}\n\n`), order = parts[0]!.split("\n\n").filter((t) => !FILES.test(t)), facts = order.findIndex((t) => t.split("\n")[0]!.endsWith(` ${id}`) && t.includes("\n"))
+  // Before the terms is a heading for all of them.
+  const legal = parts.length > 1 ? parts.at(-1)! : "", text = legal.slice(legal.indexOf("\n\n") + 2)
+  const sections = text.split("\n\n\n").filter(Boolean).map((s) => { const [title = "", ...body] = s.split("\n\n"); return { title: asWritten(title, lang), body } })
+  // Who sells comes first. At the end the same lines only sign the mail.
+  const seller = sections[0]?.body.join("\n\n") ?? "", last = sections.at(-1)
+  if (last && last !== sections[0] && seller && last.body.join("\n\n").endsWith(`\n\n${seller}`)) last.body = last.body.join("\n\n").slice(0, -seller.length - 2).split("\n\n")
+  return {
+    kind: "contract", lang, title: say(lang, "contract.title"), page: LETTERS[lang]["papers.page"], number: id, what: say(lang, "papers.contract"), file: `gridlings-contract-${id}.pdf`, seller: seller.split("\n"),
+    rows: (order[facts] ?? "").split("\n").filter(Boolean).map((l): [string, string] => { const i = l.indexOf(":"); return [l.slice(0, i).trim(), l.slice(i + 1).trim()] }),
+    // Before the facts are only the greetings of the mail.
+    notes: order.slice(facts + 1), heading: say(lang, "contract.heading"), sections,
+  }
 }
 
+const files = (d: Deal) => `{{files:${langOf(d)}}}`
+/** agreement() reads this again for the contract as PDF: the blank lines, the facts, which begin with the contract number, and after the last line a heading
+ * and the terms. Whoever changes that changes both. What is kept from before must stay readable. */
 export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
-  const lang = langOf(d), names = [say(d, "receipt.contract"), say(d, "order.plan"), say(d, "order.on"), say(d, "order.email")] as const, row = columns([...names])
+  const lang = langOf(d), names = [say(d, "order.number"), say(d, "order.plan"), say(d, "order.on"), say(d, "order.email")] as const, row = columns([...names])
   const renews = d.plan === "lifetime" ? say(d, "order.once", { lifetime: { say: ["plan.lifetimeMeans"] } })
     : `${say(d, "order.renews", { price: each(d), date: date(p.until!, lang) })}${d.plan === "year" ? ` ${say(d, "order.year", { days: days(REMIND_DAYS) })}` : ""}`
   return letter(f, d, say(d, "order.subject", { id: d.id }),
     say(d, "order.thanks"),
     [row(names[0], d.id), row(names[1], `${sayIn(lang, [`plan.${d.plan}`])}, ${each(d)}`), row(names[2], date(p.at, lang)), row(names[3], email)].join("\n"),
+    d.credit > 0 && say(d, "order.credit", { credit: euro(d.credit, lang, true), price: euro(p.amount, lang, true) }),
     renews, sayIn(lang, ["plan.noVat"]), manage(f, d), d.plan !== "lifetime" && stop(f, d), say(d, "order.withdraw", { days: days(WITHDRAW_DAYS), url: `${f.url}/withdraw` }),
-    "----------", receipt(f, d, p), "----------", say(d, "order.terms"), contractTerms(f.operator, d))
+    files(d), LINE, say(d, "order.terms"), contractTerms(f.operator, d))
 }
 export function renewed(f: From, d: Deal, p: Paid, ends: boolean) {
   const until = date(p.until!, langOf(d))
   return letter(f, d, say(d, "renewed.subject", { id: d.id }),
     say(d, "renewed.until", { plan: named(d), date: until }), ends ? say(d, "renewed.ends") : say(d, "renewed.next", { price: euro(d.price, langOf(d)), date: until }),
-    !ends && stop(f, d), d.plan === "year" && say(d, "renewed.endNow", { url: `${f.url}/account` }), "----------", receipt(f, d, p))
+    !ends && stop(f, d), d.plan === "year" && say(d, "renewed.endNow", { url: `${f.url}/account` }), files(d))
 }
 export const reminder = (f: From, d: Deal, until: number) => letter(f, d, say(d, "remind.subject"),
   say(d, "remind.when", { id: d.id, date: date(until, langOf(d)), price: euro(d.price, langOf(d)) }), say(d, "remind.fine"), say(d, "remind.stop", { url: `${f.url}/cancel` }), manage(f, d))

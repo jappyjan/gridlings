@@ -1,13 +1,16 @@
 // Brings contracts.ts and the provider together: takes orders, and once a minute charges, refunds and looks at what is
 // still open. Whatever is done at the provider is written down before, so after a crash it is clear what to ask about.
 import { randomBytes } from "node:crypto"
-import { cleanEmail, cleanNumber, euro, isPlan, sameEmail, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
+import { cleanEmail, cleanNumber, euro, isPlan, sameEmail, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo } from "../shared/plans.ts"
+import type { Site } from "../shared/protocol.ts"
 import { isLang, type Lang } from "../shared/say.ts"
 import type { Account, Accounts } from "./accounts.ts"
 import { Contracts, type Pay, type Q, type Row } from "./contracts.ts"
 import * as letters from "./letters.ts"
 import type { From } from "./letters.ts"
 import { addresses, complain, noticeMail, noticeOwner, Refusal, strangers } from "./limits.ts"
+import { Copies, InvoiceNinja } from "./ninja.ts"
+import { asPdf, type Paper } from "./papers.ts"
 import { Post } from "./post.ts"
 import type { Shop } from "./settings.ts"
 import { SumUp } from "./sumup.ts"
@@ -24,6 +27,8 @@ type Refund = { id: number; payment: number; amount: number; state: "due" | "sen
 /** Pages say which language they are in. One from before there was a choice was English. */
 const heardFrom = (lang: unknown): Lang => (isLang(lang) ? lang : "en")
 const later = (tries: number, least = 10 * MINUTE) => Date.now() + Math.min(DAY, least * 2 ** tries)
+/** After so many tries the owner hears of a refund that does not work: after half an hour, some days and some weeks. */
+const TELL_AFTER = [6, 13, 30]
 
 /** A job that never runs twice at the same time. Whoever asks meanwhile gets another round. */
 class Rounds {
@@ -43,13 +48,16 @@ export class Billing {
   #accounts: Accounts
   #till?: Till
   #post?: Post
+  #copies?: Copies
   #from: From
   /** A plan began or ended: open minis may have become editable, or read-only. */
   #changed: () => void
   #seen = false
-  // Mail has nothing to do with the provider: neither waits for the other.
+  #copied?: boolean
+  // Mail and the copies for bookkeeping have nothing to do with the provider: nobody waits for anybody else.
   #money = new Rounds(() => this.#round())
   #mail = new Rounds(() => this.#deliver())
+  #copying = new Rounds(() => this.#copy())
   #turns = new Map<string, Promise<unknown>>()
   /** Where banks want to ask their customers. Not stored: it is of use for a few minutes only. */
   #steps = new Map<number, NonNullable<Order["step"]>>()
@@ -57,15 +65,21 @@ export class Billing {
   /** Payments about which the provider could not be asked the last time */
   #doubts = new Set<number>()
 
-  constructor(accounts: Accounts, shop: Shop, changed: () => void) {
+  /** Makes a PDF for somebody */
+  readonly pdf: (who: string, paper: Paper) => Promise<Buffer>
+
+  constructor(accounts: Accounts, shop: Shop, changed: () => void, pdf: Billing["pdf"] = (_, paper) => asPdf(paper)) {
+    this.pdf = pdf
     this.#accounts = accounts
     this.shop = shop
     this.#changed = changed
     this.#from = { url: accounts.config?.url ?? "", operator: accounts.operator }
     this.contracts = new Contracts(this.#from, shop.owner)
     this.#till = shop.sumup && new SumUp(shop.sumup)
-    if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url)
+    if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url, (payment, body) => accounts.books((q) => this.contracts.papers(q, payment, body)), (paper) => pdf("mails", paper))
+    this.#copies = shop.ninja && new Copies(accounts, this.contracts, new InvoiceNinja(shop.ninja))
     if (shop.missing.length) console.error(`Paid plans are not on sale. Missing or wrong: ${shop.missing.join(", ")}.`)
+    if (shop.ninjaMissing) console.error(`Payments are not copied to Invoice Ninja. Missing or wrong: ${shop.ninjaMissing.join(", ")}.`)
   }
 
   get selling() { return Object.keys(this.shop.prices).length > 0 }
@@ -74,6 +88,11 @@ export class Billing {
     if (this.selling || this.#seen) return true
     if (this.#accounts.status === "down") return false
     try { return (this.#seen = this.#accounts.books((q) => !!q("SELECT 1 FROM contracts LIMIT 1").get())) } catch { return false }
+  }
+  /** Payments are copied to the owner's bookkeeping, or were: what is there stays there when it is switched off. */
+  get copied(): boolean {
+    if (this.shop.ninja) return true
+    try { return (this.#copied ??= this.#books((q) => !!q("SELECT 1 FROM payments WHERE copied_at IS NOT NULL LIMIT 1").get())) } catch { return false }
   }
   #books<T>(f: (q: Q) => T): T { return this.#accounts.books(f) }
 
@@ -407,10 +426,10 @@ export class Billing {
 
   kick() { setImmediate(() => void this.work()).unref() }
   async work(): Promise<void> {
-    const mail = this.#mail.run()
+    const others = [this.#mail.run(), this.#copying.run()]
     await this.#money.run()
     // And what was written meanwhile
-    await Promise.all([mail, this.#mail.run()])
+    await Promise.all([...others, this.#mail.run(), this.#copying.run()])
   }
   async #round() {
     try {
@@ -423,6 +442,9 @@ export class Billing {
   }
   async #deliver() {
     try { if (this.here && this.#accounts.latest) await this.#post?.deliver() } catch (e) { this.#say(e) }
+  }
+  async #copy() {
+    try { if (this.#copies && this.here && this.#accounts.latest) await this.#copies.run() } catch (e) { this.#say(e) }
   }
   async #atProvider() {
     const till = this.#till
@@ -466,19 +488,24 @@ export class Billing {
       // Did it arrive after all, or did the owner do it by hand? Everything given back so far, without this one, is known here.
       const others = this.#books((q) => q("SELECT coalesce(sum(amount), 0) n FROM refunds WHERE payment = ? AND state = 'done'").get(p.id)!.n as number)
       // Before the first try there is nothing to wait for if the provider cannot say.
-      if (await till.refunded(p.tx).catch((e) => { if (r.state === "sent") throw e; return 0 }) >= others + r.amount) return void done()
+      if (await till.refunded(p.tx).catch((e) => { if (r.state === "sent" || r.tries) throw e; return 0 }) >= others + r.amount) return void done()
       if (r.state === "sent") {
         const wait = r.sent_at! + REFUND_MS - Date.now()
         if (wait > 0) return void this.#books((q) => q("UPDATE refunds SET next_at = ? WHERE id = ?").run(Date.now() + wait, r.id))
       }
       // Another server may have started and done this while we asked.
       if (!this.#accounts.latest || !this.#books((q) => q("UPDATE refunds SET state = 'sent', sent_at = ? WHERE id = ? AND state = ? AND sent_at IS ?").run(Date.now(), r.id, r.state, r.sent_at)).changes) return
-      await till.refund(p.tx, r.amount === p.amount ? null : r.amount)
+      try { await till.refund(p.tx, r.amount === p.amount ? null : r.amount) } catch (e) {
+        // A clear no: nothing is on its way, so there is nothing to wait for. Unless an earlier try got no answer.
+        if (e instanceof Refused && r.state === "due") this.#books((q) => q("UPDATE refunds SET state = 'due', sent_at = NULL WHERE id = ?").run(r.id))
+        throw e
+      }
       done()
     } catch (e) {
       this.#books((q) => {
-        q("UPDATE refunds SET tries = tries + 1, next_at = ? WHERE id = ?").run(later(r.tries), r.id)
-        if ([3, 10, 30].includes(r.tries + 1)) this.contracts.tellOwner(q, `a refund for ${p.contract} does not work`, `${euro(r.amount, "en", true)} for ${p.reference} should go back, but the payment provider has not confirmed it after ${r.tries + 1} tries. It is tried again.`, `Transaction: ${p.tx ?? "unknown"}\n${e instanceof Unsure || e instanceof Refused ? e.message : ""}`)
+        // Soon at first: SumUp may refuse to refund a payment that was only just made, and does it some minutes later.
+        q("UPDATE refunds SET tries = tries + 1, next_at = ? WHERE id = ?").run(later(r.tries, MINUTE), r.id)
+        if (TELL_AFTER.includes(r.tries + 1)) this.contracts.tellOwner(q, `a refund for ${p.contract} does not work`, `${euro(r.amount, "en", true)} for ${p.reference} should go back, but the payment provider has not confirmed it after ${r.tries + 1} tries. It is tried again.`, `Transaction: ${p.tx ?? "unknown"}\n${e instanceof Unsure || e instanceof Refused ? e.message : ""}`)
       })
       throw e
     }
@@ -494,4 +521,4 @@ export class Billing {
 }
 
 /** For GET /api/site. Undefined if nothing was ever sold here. */
-export const shopFor = (b: Billing): { prices: Prices } | undefined => (b.here ? { prices: b.shop.prices } : undefined)
+export const shopFor = (b: Billing): Site["shop"] => (b.here ? { prices: b.shop.prices, ...(b.copied && { copied: true }) } : undefined)

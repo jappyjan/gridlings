@@ -59,6 +59,7 @@ export const es: LegalTexts = {
   ],
   planPays: "El pago lo gestiona SumUp, una empresa de pagos de la UE. Su formulario se carga únicamente en la página en la que usted paga, y los datos de su tarjeta van de allí directamente a SumUp, nunca a nuestro servidor. SumUp conoce entonces su dirección de internet y los datos de su tarjeta y, por nuestra parte, el importe, el número de contrato y, en una suscripción, un número de cliente aleatorio. SumUp puede utilizar cookies en su formulario y es responsable de ello: se aplica su propia declaración de privacidad. Cuando una suscripción termina o se cancela, hacemos que SumUp elimine la tarjeta guardada.",
   planMails: "Solo le escribimos sobre su plan: confirmaciones, recibos, recordatorios y respuestas. Un servicio de correo entrega estos mensajes por encargo nuestro y ve su dirección y el contenido. No contienen publicidad.",
+  planCopies: "Para nuestra contabilidad, también se guarda una copia de cada pago y de cada reembolso en un programa de contabilidad que gestionamos nosotros mismos: la fecha, el importe, el plan y el periodo, el país, el número de contrato y el número que SumUp dio al pago. Su correo electrónico y su cuenta no forman parte de ella.",
   planForms: "Si utiliza los formularios para cancelar o desistir, usamos lo que indique para responderle. Confirmamos la recepción a la dirección que nos dé. Si no se puede tramitar automáticamente o ha indicado un motivo, se envía también por correo al responsable de este sitio.",
   planBasis: "Base jurídica: el contrato con usted (art. 6.1.b del RGPD) y nuestras obligaciones de llevar la contabilidad y de deshacer un contrato en un plazo de {withdraw} días (art. 6.1.c del RGPD).",
 
@@ -74,6 +75,7 @@ export const es: LegalTexts = {
     "Un pedido que nunca se paga se elimina 30 días después de cerrarse, con el país y el correo electrónico.",
     "Lo que la ley nos obliga a conservar sobre una compra permanece {keep} años después del final del año en que terminó el contrato, aunque elimine su cuenta: número de contrato, plan, país, idioma, precios, pagos y reembolsos con sus fechas y números. Su correo electrónico, la confirmación y el vínculo con su cuenta se eliminan con la cuenta.",
   ],
+  timeCopies: "Las copias de los pagos y reembolsos en nuestra contabilidad permanecen tanto tiempo como lo que debemos conservar sobre la compra.",
   withoutTime: "Las minis permanecen hasta que el responsable de este sitio las elimina. Se hacen copias de seguridad para evitar la pérdida de datos y se conservan hasta {backup}.",
 
   others: "Quién más trata los datos",

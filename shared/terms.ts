@@ -22,4 +22,5 @@ export function terms(f: Facts, x: TermsTexts, lang: Lang): Section[] {
   return [...x.sections.map(filled), { ...first!, id: "withdrawal" }, ...rest]
 }
 
+/** server/letters.ts takes this apart again for the contract as PDF. */
 export const asText = (sections: Section[], lang: Lang) => sections.map((s) => `${s.title.toLocaleUpperCase(lang)}\n\n${s.body.join("\n\n")}`).join("\n\n\n")

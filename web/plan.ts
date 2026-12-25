@@ -3,21 +3,33 @@ import type { Contract, PlanInfo, Prices } from "../shared/plans.ts"
 import { t } from "../shared/say.ts"
 import { el } from "./dom.ts"
 import type { Site } from "../shared/protocol.ts"
+import { download } from "./file.ts"
 import { afterwards, draft, emailField, fillIn, money, planName, press, priced, values } from "./shop.ts"
-import { ask, confirm, days, onDate } from "./site.ts"
+import { ask, confirm, days, onDate, serverSays } from "./site.ts"
 
 export const loadPlan = () => ask<PlanInfo>("GET", "/api/plan")
-const file = (href: string, text: string, label: string) => el("a", { href, download: "", "aria-label": label }, text)
+/** A link, so that it can also be opened or saved in the browser's own way. Clicked, it says why if there is no file. */
+const file = (status: HTMLElement, href: string, text: string, label: string) => {
+  const a = el("a", { href, download: "", "aria-label": label }, text)
+  const get = press(a, status, async () => {
+    const r = await fetch(href).catch(() => null), data = r?.ok ? await r.blob().catch(() => null) : null
+    if (data) return download(data, /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "gridlings.pdf", "application/pdf")
+    if (!r || r.ok) throw new Error(t("get.failed"))
+    throw new Error(serverSays(await r.json().catch(() => null)) || t("no.trouble"))
+  })
+  a.onclick = (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) void get(e) }
+  return a
+}
 
 /** What the end of the account means for a plan, for the question before it. */
 export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? "" : [t(i.contract.plan === "lifetime" ? "plan.lostLifetime" : "plan.lostCard"),
   i.whenDeleted ? t(i.contract.withdrawUntil ? "plan.lostAll" : "plan.lostDays", { price: money(i.whenDeleted) }) : t("plan.lostNothing"), t("plan.lostReceipts")].join(" ")
 
-const history = (c: Contract) => c.payments.length > 0 && el("table", { className: "payments", "aria-label": t("plan.paymentsFor", { id: c.id }) },
+const history = (status: HTMLElement, c: Contract) => c.payments.length > 0 && el("table", { className: "payments", "aria-label": t("plan.paymentsFor", { id: c.id }) },
   el("thead", {}, el("tr", {}, ...(["plan.date", "plan.for", "plan.amount", "plan.receipt"] as const).map((x) => el("th", { scope: "col" }, t(x))))),
   el("tbody", {}, ...c.payments.map((p) => el("tr", {}, el("td", {}, onDate(p.at)), el("td", {}, p.twice ? t("plan.paidTwice") : p.from && p.until ? t("plan.fromTo", { plan: planName(c.plan), from: onDate(p.from), until: onDate(p.until) }) : planName(c.plan)),
     el("td", { className: "amount" }, money(p.amount), p.refunded > (p.onItsWay ?? 0) && el("div", {}, t("plan.refunded", { price: money(p.refunded - (p.onItsWay ?? 0)) })), !!p.onItsWay && el("div", {}, t("plan.onItsWay", { price: money(p.onItsWay!) }))),
-    el("td", {}, file(`/api/plan/receipt/${p.id}`, t("plan.download"), t("plan.downloadReceipt", { date: onDate(p.at), price: money(p.amount) })))))))
+    el("td", {}, file(status, `/api/plan/receipt/${p.id}`, t("plan.download"), t("plan.downloadReceipt", { date: onDate(p.at), price: money(p.amount) })))))))
 
 /** `act` runs what a button does and shows what goes wrong, `again` shows the page anew and says something. */
 export function planSection(info: PlanInfo, terms: Site["terms"], sold: Prices, status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {
@@ -65,9 +77,9 @@ export function planSection(info: PlanInfo, terms: Site["terms"], sold: Prices, 
           : info.granted ? [] : [t("plan.withdrawLimits", { locked: days(terms.lockedDays) })])], "/api/plan/withdraw", (a: { refund: number }) => t("plan.withdrawn", { price: money(a.refund) }), { contract: c.id }),
         renews && el("a", { className: "secondary", href: "/checkout?card" }, t("card.title")),
         c.plan !== "lifetime" && info.lifetime && el("a", { className: "secondary", href: "/checkout?plan=lifetime" }, t("plan.buyLifetime", { price: money(info.lifetime.amount) }))),
-      el("h3", {}, t("plan.payments")), history(c) || el("p", {}, t("plan.noPayments")),
-      el("p", {}, file(`/api/plan/contract/${c.id}`, t("plan.contract"), `${t("plan.contractOf", { id: c.id })}, ${t("plan.contractWith")}`), `, ${t("plan.contractWith")}.`))
+      el("h3", {}, t("plan.payments")), history(status, c) || el("p", {}, t("plan.noPayments")),
+      el("p", {}, file(status, `/api/plan/contract/${c.id}`, t("plan.contract"), `${t("plan.contractOf", { id: c.id })}, ${t("plan.contractWith")}`), `, ${t("plan.contractWith")}.`))
   }
-  if (ended.length) kids.push(el("h3", {}, t("plan.earlier")), ...ended.flatMap((e) => [el("p", {}, `${priced(e.plan, e.price)}, ${e.id}. `, file(`/api/plan/contract/${e.id}`, t("plan.contract"), t("plan.contractOf", { id: e.id }))), history(e) as HTMLElement]))
+  if (ended.length) kids.push(el("h3", {}, t("plan.earlier")), ...ended.flatMap((e) => [el("p", {}, `${priced(e.plan, e.price)}, ${e.id}. `, file(status, `/api/plan/contract/${e.id}`, t("plan.contract"), t("plan.contractOf", { id: e.id }))), history(status, e) as HTMLElement]))
   return el("section", { className: "plan", "aria-labelledby": "plan" }, el("h2", { id: "plan" }, t("plan.yours")), ...kids.filter((k): k is Node => !!k))
 }

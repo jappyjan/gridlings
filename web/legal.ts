@@ -59,7 +59,7 @@ export async function openPrivacy(app: HTMLElement) {
   if (!s || !terms || !x) return unread(app, t("link.privacy"), x)
   const days = (n: number) => t("days", { n }), values = { hours: t("hours", { n: terms.anonymousHours }), free: days(terms.freeDays), locked: days(terms.lockedDays), backup: days(terms.backupDays), withdraw: WITHDRAW_DAYS, keep: KEEP_YEARS }
   // The last of them is about backups, and so about everything before it.
-  const stays = [...x.timeList.slice(0, -1), ...(shop ? x.timePlan : []), x.timeList.at(-1)!]
+  const stays = [...x.timeList.slice(0, -1), ...(shop ? x.timePlan : []), ...(s.shop?.copied ? [x.timeCopies] : []), x.timeList.at(-1)!]
   page(app, t("link.privacy"), el("div", { className: "text" },
     p(x.first),
     part(x.responsible, operator(s, x)),
@@ -69,7 +69,7 @@ export async function openPrivacy(app: HTMLElement) {
       p(accounts ? x.browserSession : x.withoutSession), ...(shop ? [p(x.browserDraft)] : []), p(accounts ? x.browserCookies : x.withoutCookies)),
     ...(accounts ? [
       part(x.account, p(x.accountGitHub + (shop ? ` ${x.accountGitHubShop}` : "")), p(x.accountStores), list(x.accountList), p(x.accountOthers), p(x.accountBasis)),
-      ...(shop ? [part(x.plan, p(x.accountStores), list(x.planList), p(x.planPays), p(x.planMails), p(x.planForms), p(fill(x.planBasis, values)))] : []),
+      ...(shop ? [part(x.plan, p(x.accountStores), list(x.planList), p(x.planPays), p(x.planMails), ...(s.shop?.copied ? [p(x.planCopies)] : []), p(x.planForms), p(fill(x.planBasis, values)))] : []),
       part(x.time, list(stays.map((text) => fill(text, values)))),
     ] : [part(x.time, p(fill(x.withoutTime, values)))]),
     part(x.others, p(shop ? x.othersWhoShop : x.othersWho)),

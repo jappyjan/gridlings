@@ -59,6 +59,7 @@ export const fr: LegalTexts = {
   ],
   planPays: "Le paiement est traité par SumUp, une société de paiement établie dans l’UE. Son formulaire n’est chargé que sur la page où vous payez, et les données de votre carte vont de là directement à SumUp, jamais à notre serveur. SumUp obtient alors votre adresse internet et les données de votre carte, et de notre part le montant, le numéro du contrat et, pour un abonnement, un numéro de client aléatoire. SumUp peut déposer des cookies dans son formulaire et en est seul responsable : sa propre déclaration de confidentialité s’applique. Lorsqu’un abonnement prend fin ou est résilié, nous faisons supprimer la carte enregistrée chez SumUp.",
   planMails: "Nous vous écrivons uniquement au sujet de votre formule : confirmations, reçus, rappels et réponses. Un service de messagerie achemine ces e-mails pour nous et voit votre adresse et leur contenu. Ils ne contiennent aucune publicité.",
+  planCopies: "Pour notre comptabilité, une copie de chaque paiement et de chaque remboursement est aussi conservée dans un logiciel de comptabilité que nous exploitons nous-mêmes : la date, le montant, la formule et la période, le pays, le numéro du contrat et le numéro que SumUp a attribué au paiement. Votre adresse e-mail et votre compte n’en font pas partie.",
   planForms: "Si vous utilisez les formulaires de résiliation ou de rétractation, nous utilisons vos indications pour vous répondre. Nous confirmons la réception à l’adresse que vous donnez. Si votre demande ne peut pas être exécutée automatiquement, ou si vous avez donné un motif, elle est aussi envoyée par e-mail à l’exploitant de ce site.",
   planBasis: "Base légale : le contrat conclu avec vous (art. 6, par. 1, point b) du RGPD) et nos obligations de tenir une comptabilité et de reprendre un contrat dans un délai de {withdraw} jours (art. 6, par. 1, point c) du RGPD).",
 
@@ -74,6 +75,7 @@ export const fr: LegalTexts = {
     "Une commande jamais payée est supprimée 30 jours après sa clôture, avec le pays et l’adresse e-mail.",
     "Ce que la loi nous oblige à conserver au sujet d’un achat reste {keep} ans après la fin de l’année au cours de laquelle le contrat a pris fin, même si vous supprimez votre compte : numéro du contrat, formule, pays, langue, prix, paiements et remboursements avec leurs dates et numéros. Votre adresse e-mail, la confirmation et le lien avec votre compte sont supprimés avec le compte.",
   ],
+  timeCopies: "Les copies des paiements et des remboursements dans notre comptabilité restent aussi longtemps que ce que nous devons conserver au sujet de l’achat.",
   withoutTime: "Les minis restent jusqu’à ce que l’exploitant de ce site les supprime. Des sauvegardes sont effectuées pour éviter les pertes de données et sont conservées pendant {backup} au plus.",
 
   others: "Qui d’autre traite les données",

@@ -1,18 +1,26 @@
 // Sends the mails that contracts.ts wrote down. They stay in the database until a mail server has taken them.
 import { createTransport, type Transporter } from "nodemailer"
 import type { Accounts } from "./accounts.ts"
-import { complain } from "./limits.ts"
+import { complain, Refusal } from "./limits.ts"
+import { withFiles } from "./letters.ts"
+import type { Paper } from "./papers.ts"
 
 const MINUTE = 60_000, DAY = 86_400_000
 
-type Mail = { id: number; recipient: string; subject: string; body: string; created_at: number; tries: number }
+type Mail = { id: number; recipient: string; subject: string; body: string; created_at: number; tries: number; receipt: number | null }
 
 export class Post {
   #accounts: Accounts
   #from: string
   #host: string
   #way: Transporter
-  constructor(accounts: Accounts, url: string, from: string, site: string) {
+  #site: string
+  #papers: (payment: number, body: string) => Paper[]
+  #pdf: (paper: Paper) => Promise<Buffer>
+  constructor(accounts: Accounts, url: string, from: string, site: string, papers: (payment: number, body: string) => Paper[], pdf: (paper: Paper) => Promise<Buffer>) {
+    this.#site = site
+    this.#papers = papers
+    this.#pdf = pdf
     this.#accounts = accounts
     this.#from = from
     this.#host = new URL(site).hostname
@@ -29,18 +37,37 @@ export class Post {
       if (!m) return
       try {
         // The same ID for every try: should a mail go out twice, mailboxes can tell.
-        await this.#way.sendMail({ from: this.#from, to: m.recipient, subject: m.subject, text: m.body, messageId: `<${m.id}.${m.created_at}@${this.#host}>` })
+        await this.#way.sendMail({ from: this.#from, to: m.recipient, subject: m.subject, messageId: `<${m.id}.${m.created_at}@${this.#host}>`, ...(await this.#content(m)) })
       } catch (e) {
         // Never the message itself: mail servers like to repeat the address.
         const { code, responseCode } = e as { code?: string; responseCode?: number }
-        complain("mail", `A mail could not be sent, will try again (${[code, responseCode].filter(Boolean).join(" ") || "no reason given"}).`)
-        accounts.books((q) => q("UPDATE mails SET tries = tries + 1, next_at = ? WHERE id = ?").run(Date.now() + Math.min(DAY / 4, MINUTE * 2 ** m.tries), m.id))
+        complain("mail", `A mail could not be sent, will try again (${e instanceof Refusal ? "too busy to make its PDFs" : [code, responseCode].filter(Boolean).join(" ") || "no reason given"}).`)
+        accounts.books((q) => q("UPDATE mails SET tries = tries + 1, next_at = ? WHERE id = ? AND created_at = ?").run(Date.now() + Math.min(DAY / 4, MINUTE * 2 ** m.tries), m.id, m.created_at))
         // Without a mail server the others need not try.
+        if (e instanceof Refusal) continue
         if (!responseCode || code === "EAUTH") return
         continue
       }
-      accounts.books((q) => q("DELETE FROM mails WHERE id = ?").run(m.id))
+      // Another server may have sent it meanwhile, and a new mail then got its number.
+      accounts.books((q) => q("DELETE FROM mails WHERE id = ? AND created_at = ?").run(m.id, m.created_at))
     }
   }
+  /** A PDF that cannot be made must not keep back the mail. The mail then says where it is, and does not claim to bring it. */
+  async #content(m: Mail) {
+    if (m.receipt === null) return { text: m.body }
+    const made: Paper[] = [], missing: Pick<Paper, "what">[] = [], attachments: { filename: string; content: Buffer; contentType: string }[] = []
+    let papers: Paper[] = [], lost = false
+    try { papers = this.#papers(m.receipt, m.body) } catch (e) { lost = true; this.#sorry(e) }
+    for (const p of papers) try {
+      attachments.push({ filename: p.file, content: await this.#pdf(p), contentType: "application/pdf" })
+      made.push(p)
+    } catch (e) {
+      // Only busy: in a minute it may work.
+      if (e instanceof Refusal && m.tries < 3) throw e
+      missing.push(p); this.#sorry(e)
+    }
+    return { text: withFiles(m.body, this.#site, made, missing, lost), attachments }
+  }
+  #sorry(e: unknown) { complain("papers", `A PDF could not be made for a mail, which goes out without it (${(e as Error)?.name}).`) }
   close() { this.#way.close() }
 }
