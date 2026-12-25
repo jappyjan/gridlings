@@ -1,7 +1,7 @@
 // Sends the mails that contracts.ts wrote down. They stay in the database until a mail server has taken them.
 import { createTransport, type Transporter } from "nodemailer"
 import type { Accounts } from "./accounts.ts"
-import { complain } from "./limits.ts"
+import { complain, Refusal } from "./limits.ts"
 import { withFiles } from "./letters.ts"
 import type { Paper } from "./papers.ts"
 
@@ -41,9 +41,10 @@ export class Post {
       } catch (e) {
         // Never the message itself: mail servers like to repeat the address.
         const { code, responseCode } = e as { code?: string; responseCode?: number }
-        complain("mail", `A mail could not be sent, will try again (${[code, responseCode].filter(Boolean).join(" ") || "no reason given"}).`)
+        complain("mail", `A mail could not be sent, will try again (${e instanceof Refusal ? "too busy to make its PDFs" : [code, responseCode].filter(Boolean).join(" ") || "no reason given"}).`)
         accounts.books((q) => q("UPDATE mails SET tries = tries + 1, next_at = ? WHERE id = ? AND created_at = ?").run(Date.now() + Math.min(DAY / 4, MINUTE * 2 ** m.tries), m.id, m.created_at))
         // Without a mail server the others need not try.
+        if (e instanceof Refusal) continue
         if (!responseCode || code === "EAUTH") return
         continue
       }
@@ -54,13 +55,17 @@ export class Post {
   /** A PDF that cannot be made must not keep back the mail. The mail then says where it is, and does not claim to bring it. */
   async #content(m: Mail) {
     if (m.receipt === null) return { text: m.body }
-    const made: Paper[] = [], missing: Paper[] = [], attachments: { filename: string; content: Buffer; contentType: string }[] = []
+    const made: Paper[] = [], missing: Pick<Paper, "what">[] = [], attachments: { filename: string; content: Buffer; contentType: string }[] = []
     let papers: Paper[] = []
-    try { papers = this.#papers(m.receipt, m.body) } catch (e) { this.#sorry(e) }
+    try { papers = this.#papers(m.receipt, m.body) } catch (e) { missing.push({ what: "your documents" }); this.#sorry(e) }
     for (const p of papers) try {
       attachments.push({ filename: p.file, content: await this.#pdf(p), contentType: "application/pdf" })
       made.push(p)
-    } catch (e) { missing.push(p); this.#sorry(e) }
+    } catch (e) {
+      // Only busy: in a minute it may work.
+      if (e instanceof Refusal && m.tries < 3) throw e
+      missing.push(p); this.#sorry(e)
+    }
     return { text: withFiles(m.body, this.#site, made, missing), attachments }
   }
   #sorry(e: unknown) { complain("papers", `A PDF could not be made for a mail, which goes out without it (${(e as Error)?.name}).`) }

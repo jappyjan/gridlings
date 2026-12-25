@@ -25,7 +25,7 @@ const manage = (f: From) => `Your plan, your receipts and everything else about 
 const stop = (f: From) => `Cancel at any time: ${f.url}/cancel`
 
 export type Paid = { receipt: string; at: number; amount: number; tx: string | null; from: number | null; until: number | null }
-export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): Receipt {
+export function receipt(f: From, d: Deal, p: Paid, back: { amount: number; at: number }[] = [], onItsWay = 0): Receipt {
   return {
     kind: "receipt", number: p.receipt, what: `your receipt for ${euros(p.amount)}`, file: `gridlings-receipt-${p.receipt}.pdf`,
     seller: f.operator ? `${f.operator.name}\n${f.operator.address}\n${f.operator.contact}`.split("\n") : [],
@@ -36,14 +36,15 @@ export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): 
       ...(d.credit ? [["Price", euros(d.price)], ["Unused time of your subscription", `-${euros(d.credit)}`]] as [string, string][] : []),
     ],
     total: ["Total paid", euros(p.amount)],
-    back: [...(refunded > onItsWay ? [["Refunded", euros(refunded - onItsWay)]] : []), ...(onItsWay ? [["Being refunded", euros(onItsWay)]] : [])] as [string, string][],
+    back: [...back.map((r) => [`Refunded on ${date(r.at)}`, euros(r.amount)]), ...(onItsWay ? [["Being refunded", euros(onItsWay)]] : [])] as [string, string][],
     notes: [NO_VAT],
   }
 }
 /** Stands in a mail until it goes out. Only then is it known which PDFs could be made. */
 const FILES = "{{files}}", LINE = "----------", LEGAL = "TERMS, WITHDRAWAL NOTICE AND FORM"
-const both = (all: Paper[]) => all.map((p) => p.what).join(" and ")
-export const withFiles = (body: string, site: string, made: Paper[], missing: Paper[]) => body.replace(`${FILES}\n\n`, () =>
+type Named = Pick<Paper, "what">
+const both = (all: Named[]) => all.map((p) => p.what).join(" and ")
+export const withFiles = (body: string, site: string, made: Named[], missing: Named[]) => body.replace(`${FILES}\n\n`, () =>
   `${made.length ? `Attached as PDF: ${both(made)}.\n\n` : ""}${missing.length ? `You can download ${both(missing)} on your account page: ${site}/account\n\n` : ""}`)
 
 /** What was agreed is kept as the text of the mail that confirmed it, so later terms and prices change nothing. This takes that text apart again, also from
@@ -63,6 +64,8 @@ export function agreement(id: string, confirmation: string): Agreement {
   }
 }
 
+/** agreement() reads this again for the contract as PDF: the blank lines, the facts from "Contract number:" on, and the terms after the last line.
+ * Whoever changes that changes both. What is kept from before must stay readable. */
 export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
   const renews = d.plan === "lifetime" ? `It is paid once and does not renew. ${LIFETIME}`
     : `It renews for ${euro(d.price)}${every(d.plan)} until you cancel. The next charge is on ${date(p.until!)}. You can cancel at any time; the plan then runs until the end of the paid period.${d.plan === "year" ? ` We remind you ${REMIND_DAYS} days before it renews. From the second year on you can also end it at once, and get back the price of the days that are left.` : ""}`

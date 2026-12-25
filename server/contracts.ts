@@ -89,7 +89,7 @@ export class Contracts {
       })).reverse(),
     }
   }
-  receipt(q: Q, p: Pay): Receipt { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, c, this.#paid(p), this.refunded(q, p.id), this.#onItsWay(q, p.id)) }
+  receipt(q: Q, p: Pay): Receipt { const c = this.get(q, p.contract)!; return letters.receipt(this.#from, c, this.#paid(p), q("SELECT amount, done_at AS at FROM refunds WHERE payment = ? AND state = 'done' ORDER BY id").all(p.id) as { amount: number; at: number }[], this.#onItsWay(q, p.id)) }
   /** What goes with a mail about a payment. `body`: the mail, which says what was agreed */
   papers(q: Q, payment: number, body: string): Paper[] {
     const p = this.payment(q, payment)

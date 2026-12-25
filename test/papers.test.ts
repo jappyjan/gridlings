@@ -4,7 +4,10 @@ import assert from "node:assert/strict"
 import { readFile, rm } from "node:fs/promises"
 import { afterEach, beforeEach, test } from "node:test"
 import * as letters from "../server/letters.ts"
+import { Refusal } from "../server/limits.ts"
 import { asPdf, type Paper } from "../server/papers.ts"
+import { siteTerms } from "../server/settings.ts"
+import { asText, terms } from "../shared/terms.ts"
 import { pdfText } from "./pdf.ts"
 
 const log = console.error, open: Shop[] = []
@@ -17,8 +20,8 @@ const seller = { url: "https://gridlings.example", operator: { name: "Žofia Łu
 const at = Date.UTC(2026, 11, 25, 12), deal = { id: "GL-ABCDE-FGHJK", provider: "sumup" as const, plan: "lifetime" as const, price: 2500, credit: 0 }, paid = { receipt: "GL-ABCDE-FGHJK-F1-1", at, amount: 2500, tx: "tx-1", from: null, until: null }
 
 test("a receipt is one page with everything on its own line, in letters from all over Europe", async () => {
-  const [page, ...more] = await read(letters.receipt(seller, { ...deal, credit: 834 }, { ...paid, amount: 1666 }, 1666, 666)); assert.equal(more.length, 0)
-  for (const t of ["Receipt", "GL-ABCDE-FGHJK-F1-1", "Žofia Łukasiewicz", "ул. Витоша 12", "Αθήνα", "??", "shop@example.org", "Issued on\n25 December 2026", "Paid on\n25 December 2026", "Paid with\nSumUp", "Transaction\ntx-1", "Price\n€25.00", "Unused time of your subscription\n-€8.34", "Total paid\n€16.66", "Refunded\n€10.00", "Being refunded\n€6.66", "No VAT is charged under § 19 UStG (German small business rule)."]) assert.ok(page!.includes(t), t)
+  const [page, ...more] = await read(letters.receipt(seller, { ...deal, credit: 834 }, { ...paid, amount: 1666 }, [{ amount: 1000, at: at + 10 * DAY }], 666)); assert.equal(more.length, 0)
+  for (const t of ["Receipt", "GL-ABCDE-FGHJK-F1-1", "Žofia Łukasiewicz", "ул. Витоша 12", "Αθήνα", "??", "shop@example.org", "Issued on\n25 December 2026", "Paid on\n25 December 2026", "Paid with\nSumUp", "Transaction\ntx-1", "Price\n€25.00", "Unused time of your subscription\n-€8.34", "Total paid\n€16.66", "Refunded on 4 January 2027\n€10.00", "Being refunded\n€6.66", "No VAT is charged under § 19 UStG (German small business rule)."]) assert.ok(page!.includes(t), t)
   assert.match((await read(letters.receipt(seller, { ...deal, plan: "year" }, { ...paid, from: at, until: at + 365 * DAY })))[0]!, /Period\n25 December 2026 to 25 December 2027/)
 })
 
@@ -69,4 +72,42 @@ test("a mail that is written while another one goes out is not taken for it", as
   // As if another server had sent the first one meanwhile: its number is free again.
   s.papers.make = async (p) => { if (!wrote) { wrote = true; s.rows("DELETE FROM mails RETURNING id"); s.rows("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, 'Next', 'Another one', ?, 0) RETURNING id", MAIL, Date.now() + 5) } return asPdf(p) }
   await s.buy(me, "lifetime"); assert.deepEqual((await s.mails()).map((m) => m.subject).filter((t) => t === "Next"), ["Next"])
+})
+
+test("the contract is taken from the mail without losing or changing a part, whatever its wording is", () => {
+  for (const plan of ["month", "year", "lifetime"] as const) {
+    const c = letters.agreement(deal.id, letters.withFiles(letters.confirmed(seller, { ...deal, plan }, { ...paid, from: at, until: at + 30 * DAY }, MAIL).body, "", [], []))
+    assert.deepEqual(c.rows.map(([k]) => k), ["Contract number", "Plan", "Ordered on", "Email address"]); assert.deepEqual(c.seller, `${seller.operator.name}\n${seller.operator.address}\n${seller.operator.contact}`.split("\n"))
+    assert.deepEqual(c.sections, terms({ operator: seller.operator, terms: siteTerms() }).map(({ title, body }) => ({ title, body }))); assert.ok(c.notes.every((t) => !/Hello|Thank you|\{\{/.test(t)))
+  }
+})
+
+test("empty lines in the seller's address do not tear the contract apart", async () => {
+  const s = await shop({ OPERATOR_ADDRESS: "Street 1\\n\\n\\nTown\n\n----------\n\nCountry" }), id = await s.buy(s.login(), "lifetime"), c = letters.agreement(id, s.contract(id).confirmation)
+  assert.deepEqual(c.seller.slice(1, -1), ["Street 1", "Town", "----------", "Country"]); assert.equal(c.sections.at(-1)!.title, "Form for withdrawal"); assert.match(c.sections.at(-1)!.body.at(-1)!, /Signature \(only on paper\):$/)
+})
+
+test("while the server is too busy for PDFs the mail waits a little, but not for ever", async () => {
+  const s = await shop(); let busy = 1
+  s.papers.make = async (p) => { if (busy > 0) { busy--; throw new Refusal(503, "busy") } return asPdf(p) }
+  await s.buy(s.login(1), "lifetime"); assert.equal((await s.mails()).length, 0); await s.pass(2 * 60_000); assert.equal((await s.mails())[0]!.files.length, 2)
+  busy = 1e9; await s.buy(s.login(2), "lifetime"); for (let i = 0; i < 3; i++) { assert.equal((await s.mails()).length, 0); s.skip(5 * 60_000) }
+  const [m] = await s.mails(); assert.equal(m!.files.length, 0); assert.match(m!.text, /You can download your receipt for €25\.00 and your contract on your account page/)
+})
+
+test("every word that was agreed is in the contract, for each plan", async () => {
+  const flat = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase(), f = { url: "https://g.example", operator: { name: "Test Operator", address: "Street 1\nTown", contact: "x@example.org" } }, now = Date.UTC(2026, 11, 25)
+  for (const plan of ["month", "year", "lifetime"] as const) {
+    const { body } = letters.confirmed(f, { id: "GL-ABCDE-FGHJK", provider: "sumup", plan, price: 2500, credit: plan === "lifetime" ? 834 : 0 }, { receipt: "R", at: now, amount: 1666, tx: "t", from: now, until: now + 30 * DAY }, MAIL)
+    // Without the two lines at the end of each page
+    const all = flat(pdfText(await asPdf(letters.agreement("GL-ABCDE-FGHJK", body))).map((p) => p.split("\n").slice(0, -2).join(" ")).join(" "))
+    const facts = body.split("----------")[0]!.split("\n\n").slice(3).filter((t) => !t.startsWith("{{")).map((t) => t), legal = asText(terms({ operator: f.operator, terms: siteTerms() })).split("\n")
+    assert.ok(facts.length >= 4 && legal.length > 40)
+    for (const line of [...facts, ...legal]) assert.ok(all.includes(flat(line)), `${plan}: ${line}`)
+  }
+})
+
+test("papers that cannot even be looked up hold back no mail", async () => {
+  const s = await shop(); s.billing.contracts.papers = () => { throw new Error(MAIL) }
+  await s.buy(s.login(), "lifetime"); const [m] = await s.mails(); assert.match(m!.text, /FORM FOR WITHDRAWAL/); assert.match(m!.text, /You can download your documents on your account page/); assert.doesNotMatch(m!.text, /\{\{|Attached/); assert.doesNotMatch(said.join(), /@example/)
 })
