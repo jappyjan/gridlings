@@ -8,12 +8,12 @@
 .offers .secondary, .pay .secondary, .acts .secondary { font-size: 16px; padding: 10px 16px; }
 
 /* Forms and what needs calm reading lie on paper. */
-.paper { width: 100%; max-width: 620px; background: var(--paper); color: var(--ink); gap: 18px; }
+.paper { width: 100%; max-width: 620px; background: var(--paper); color: var(--ink); gap: 18px; overflow-wrap: anywhere; }
 .home .paper h2 { margin: 0; color: inherit; }
 .home .paper :focus-visible { outline-color: #1769d2; }
 .home .paper .secondary:hover { background: var(--case); }
 .paper .status { color: inherit; }
-.paper .facts { width: 100%; grid-template-columns: minmax(110px, auto) 1fr; gap: 8px 20px; }
+.paper .facts { width: 100%; grid-template-columns: minmax(110px, auto) minmax(0, 1fr); gap: 8px 20px; }
 .paper .facts > div { display: contents; }
 .paper .facts dd { overflow-wrap: anywhere; font-weight: 600; white-space: pre-line; }
 .paper .facts dt { color: var(--muted); }
@@ -44,6 +44,7 @@
 .plan h3 { font-size: 16px; }
 .plan .facts { justify-content: start; }
 .plan dd { overflow-wrap: anywhere; }
+.plan a[aria-disabled="true"] { opacity: .6; cursor: default; }
 .acts { display: flex; flex-wrap: wrap; gap: 10px 12px; }
 .plan form.acts { display: grid; justify-items: start; }
 .payments { width: 100%; border-collapse: collapse; font-size: 15px; }
@@ -61,6 +62,9 @@
   .payments td { border: 0; padding: 2px 0; }
   .payments td:nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
   .payments .amount { text-align: right; }
+  .payments .amount div { white-space: normal; }
+  .page .paper .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .paper .facts dd + dt, .paper .facts > div + div dt { margin-top: 8px; }
   .paper { padding: 18px 16px; }
 }
 /* What was sent with /cancel or /withdraw may have to prove something. Paper has no green. */

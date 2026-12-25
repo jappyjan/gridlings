@@ -12,8 +12,9 @@ export const loadPlan = () => ask<PlanInfo>("GET", "/api/plan")
 const file = (status: HTMLElement, href: string, text: string, label: string) => {
   const a = el("a", { href, download: "", "aria-label": label }, text)
   const get = press(a, status, async () => {
+    status.textContent = t("get.making")
     const r = await fetch(href).catch(() => null), data = r?.ok ? await r.blob().catch(() => null) : null
-    if (data) return download(data, /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "gridlings.pdf", "application/pdf")
+    if (data) { status.textContent = ""; return download(data, /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "gridlings.pdf", "application/pdf") }
     if (!r || r.ok) throw new Error(t("get.failed"))
     throw new Error(serverSays(await r.json().catch(() => null)) || t("no.trouble"))
   })
@@ -24,7 +25,7 @@ const file = (status: HTMLElement, href: string, text: string, label: string) =>
 /** Lifetime that goes on once the plan for commercial use has ended */
 const waiting = (i: PlanInfo) => i.ended.some((e) => e.waits)
 /** What the end of the account means for a plan, for the question before it. */
-export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? "" : [t(i.contract.plan === "lifetime" || waiting(i) ? "plan.lostLifetime" : "plan.lostCard"),
+export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? (i?.ended.some((e) => e.payments.length) ? t("plan.lostReceipts") : "") : [t(i.contract.plan === "lifetime" || waiting(i) ? "plan.lostLifetime" : "plan.lostCard"),
   i.whenDeleted ? t(i.contract.withdrawUntil ? "plan.lostAll" : "plan.lostDays", { price: money(i.whenDeleted) }) : t("plan.lostNothing"), t("plan.lostReceipts")].join(" ")
 
 const history = (status: HTMLElement, c: Contract) => c.payments.length > 0 && el("table", { className: "payments", "aria-label": t("plan.paymentsFor", { id: c.id }) },
@@ -56,7 +57,7 @@ export function planSection(info: PlanInfo, terms: Site["terms"], sold: Prices, 
       await again(t("plan.emailSaved", { email }))
     }))
     const typed = draft.take<Record<string, string>>()
-    if (typed) { fillIn(edit, typed); edit.hidden = false; change.ariaExpanded = "true" }
+    if (typed?.email !== undefined) { fillIn(edit, typed); edit.hidden = false; change.ariaExpanded = "true" }
     draft.keep(() => (edit.hidden ? {} : values(edit)))
     change.style.color = "inherit"
     change.onclick = () => { edit.hidden = !edit.hidden; change.ariaExpanded = String(!edit.hidden); if (!edit.hidden) address.input.focus() }

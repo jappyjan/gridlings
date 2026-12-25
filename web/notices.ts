@@ -28,18 +28,20 @@ async function start(app: HTMLElement, title: string) {
   }
 }
 
-function done(app: HTMLElement, title: string, facts: [string, string][], ...after: (Node | string)[]) {
+/** `anew`: it was there before, in another language. The focus then stays at the choice of the language. */
+function done(app: HTMLElement, anew: boolean, title: string, facts: [string, string][], ...after: (Node | string)[]) {
   const text = `${title}\n\n${facts.map(([k, v]) => `${k}: ${v}`).join("\n")}\n`
   page(app, title, el("div", { className: "paper" },
     el("dl", { className: "facts" }, ...facts.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))), ...after,
     el("div", { className: "tools-row" }, el("button", { type: "button", className: "secondary", onclick: () => download(text, "gridlings-confirmation.txt", "text/plain") }, t("shop.save")), el("button", { type: "button", className: "secondary", onclick: () => print() }, t("shop.print")))))
+  if (anew) return
   app.querySelector("h1")!.focus()
   scrollTo(0, 0)
 }
 
-function cancelled(app: HTMLElement, a: Cancelled, contact: string) {
+function cancelled(app: HTMLElement, a: Cancelled, contact: string, anew = false) {
   draft.keep(() => ({ sent: a }))
-  done(app, t("end.done"), [
+  done(app, anew, t("end.done"), [
     [t("form.received"), exactly(a.at)], [t("end.type"), t(a.cause ? "end.cause" : "end.typeOrdinary")], ...(a.cause ? [[t("end.reason"), a.cause] as [string, string]] : []), [t("shop.number"), a.contract], [t("shop.email"), a.email],
     [t("end.should"), a.when === "day" ? t("end.shouldDay", { date: onDate(Date.parse(`${a.until}T12:00:00Z`)) }) : t(a.when === "now" ? "end.shouldNow" : "end.soon")], ...(a.endsAt ? [[t("plan.endsOn"), exactly(a.endsAt)] as [string, string]] : []),
   ], a.cause ? el("p", {}, t("end.causeNext")) : "", el("p", {}, t("end.confirm", { contact })))
@@ -48,7 +50,7 @@ function cancelled(app: HTMLElement, a: Cancelled, contact: string) {
 export async function openCancel(app: HTMLElement) {
   const title = t("end.title"), s = await start(app, title), kept = draft.take<Draft<Cancelled>>()
   if (!s) return
-  if (kept?.sent) return cancelled(app, kept.sent, s.contact)
+  if (kept?.sent) return cancelled(app, kept.sent, s.contact, true)
   const radio = (name: string, value: string, text: string, checked: boolean) => el("label", { className: "radio" }, el("input", { type: "radio", name, value, checked, onchange: () => show() }), text)
   const reason = el("textarea", { name: "reason", maxLength: 4000 }), until = el("input", { type: "date", name: "until", min: new Date().toISOString().slice(0, 10) })
   const why = field(t("end.reason"), reason, () => (cause() && !reason.value.trim() ? t("wrong.reason") : ""))
@@ -76,15 +78,15 @@ export async function openCancel(app: HTMLElement) {
   page(app, title, el("p", {}, `${t("end.lead")} ${afterwards(s.terms)}`), form, el("p", {}, ...linked(t("end.recent", { n: WITHDRAW_DAYS }), "/withdraw")))
 }
 
-function withdrawn(app: HTMLElement, a: Withdrawn, contact: string) {
+function withdrawn(app: HTMLElement, a: Withdrawn, contact: string, anew = false) {
   draft.keep(() => ({ sent: a }))
-  done(app, t("back.done"), [[t("form.received"), exactly(a.at)], [t("back.statement"), t("back.says")], [t("back.nameShort"), a.name], [t("shop.number"), a.contract], [t("shop.email"), a.email]], el("p", {}, t("form.confirm", { contact })))
+  done(app, anew, t("back.done"), [[t("form.received"), exactly(a.at)], [t("back.statement"), t("back.says")], [t("back.nameShort"), a.name], [t("shop.number"), a.contract], [t("shop.email"), a.email]], el("p", {}, t("form.confirm", { contact })))
 }
 
 export async function openWithdraw(app: HTMLElement) {
   const title = t("back.title"), s = await start(app, title), kept = draft.take<Draft<Withdrawn>>()
   if (!s) return
-  if (kept?.sent) return withdrawn(app, kept.sent, s.contact)
+  if (kept?.sent) return withdrawn(app, kept.sent, s.contact, true)
   const input = el("input", { type: "text", name: "name", autocomplete: "name", required: true, maxLength: 200 }), name = field(t("back.name"), input, () => (input.value.trim() ? "" : t("wrong.name")))
   const status = el("p", { role: "status", className: "status" }), button = el("button", { type: "submit", className: "primary order" }, t("back.button"))
   const form = el("form", { className: "paper", noValidate: true, "aria-label": title }, name.box, s.contract.box, s.email.box, status, button)

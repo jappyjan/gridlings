@@ -4,6 +4,10 @@ import assert from "node:assert/strict"
 import type { en } from "../shared/lang/en/app.ts"
 import { SHOP, TERMS_TEXTS } from "../shared/lang/shop.ts"
 import { format, type Lang } from "../shared/say.ts"
+import { de } from "../shared/lang/de/legal.ts"
+import { en as english } from "../shared/lang/en/legal.ts"
+import { es } from "../shared/lang/es/legal.ts"
+import { fr } from "../shared/lang/fr/legal.ts"
 import { settings, startGitHub } from "./github.ts"
 import { startServer } from "./harness.ts"
 import { ALL, browser, context, HTML, look, page, step, until, wrong } from "./look.ts"
@@ -14,6 +18,7 @@ import { startSumUp } from "./sumup.ts"
 const [github, sumup, smtp] = await Promise.all([startGitHub(), startSumUp(), startSmtp()])
 const s = await startServer((url) => ({ TRUST_PROXY: "1", ...settings(github, url.replace("127.0.0.1", "localhost")), ...selling(sumup.url, smtp.url) })), shop = s.url.replace("127.0.0.1", "localhost")
 
+const LEGAL = { en: english, de, fr, es }
 /** Everything about paid plans, on a site that sells them, with stand-ins for SumUp and the mail server */
 async function shopTour(lang: Lang, width: number, height: number, user: number) {
   const c = await context(lang, width, height), p = await page(c), say = (key: keyof typeof SHOP.en | keyof typeof en) => ALL[lang][key] as string, mail = `user${user}@example.org`
@@ -25,6 +30,10 @@ async function shopTour(lang: Lang, width: number, height: number, user: number)
   await p.goto(`${shop}/terms#withdrawal`); await p.getByRole("heading", { level: 1, name: TERMS_TEXTS[lang].title }).waitFor(); await look(p, lang, "shop-terms")
   await until("the link leads to the withdrawal notice", () => p.evaluate(() => { const y = document.getElementById("withdrawal")!.getBoundingClientRect().top; return y > -5 && y < innerHeight }))
   await p.goto(`${shop}/privacy`); await p.locator("h1").waitFor(); await look(p, lang, "shop-privacy")
+  const says = async (key: "browserDraft" | "planMails" | "planCopies" | "timeCopies") => (await p.locator(".text").innerText()).includes(LEGAL[lang][key].slice(0, 60))
+  assert.deepEqual([await says("browserDraft"), await says("planMails"), await says("planCopies"), await says("timeCopies")], [true, true, false, false], lang)
+  await p.route("**/api/site", async (r) => { const a = await r.fetch(), j = await a.json(); await r.fulfill({ response: a, json: { ...j, shop: { ...j.shop, copied: true } } }) }); await p.reload(); await p.locator(".text").waitFor()
+  assert.deepEqual([await says("planCopies"), await says("timeCopies")], [true, true], `${lang}: with copies in the bookkeeping`); await look(p, lang, "shop-privacy-copied"); await p.unroute("**/api/site")
   await p.goto(`${shop}${lang === "en" ? "/" : `/${lang}`}`); await p.locator("footer a[href='/cancel']").waitFor(); await look(p, lang, "shop-start")
   // The public forms: refused by the page, by the server, and received
   for (const [path, title, done, submit] of [["/cancel", "end.title", "end.done", "end.button"], ["/withdraw", "back.title", "back.done", "back.button"]] as const) {
@@ -63,22 +72,38 @@ try {
   step("every page about paid plans, too")
 
   // Changing the language in the middle of something: what was typed stays, an order goes on, and what was sent is shown again.
-  const buyer = await page(await context("de")), choose = async (l: Lang) => { await buyer.locator(".language select").first().focus(); await Promise.all([buyer.waitForEvent("load"), buyer.locator(".language select").first().selectOption(l)]); await until(l, async () => (await buyer.locator("html").getAttribute("lang")) === l); await buyer.waitForLoadState("networkidle"); await until("the keyboard is where it was", () => buyer.evaluate(() => !!document.activeElement?.matches(".language select"))) }
+  const buyer = await page(await context("de")), atChoice = () => until("the keyboard is where it was", () => buyer.evaluate(() => !!document.activeElement?.matches(".language select"))), choose = async (l: Lang) => { await buyer.locator(".language select").first().focus(); await Promise.all([buyer.waitForEvent("load"), buyer.locator(".language select").first().selectOption(l)]); await until(l, async () => (await buyer.locator("html").getAttribute("lang")) === l); await buyer.waitForLoadState("networkidle"); await atChoice() }
   await buyer.goto(`${shop}/cancel`); await buyer.locator("input[name=type][value=cause]").check(); await buyer.locator("[name=reason]").fill("Zu viele Drachen"); await buyer.locator("#contract").fill("GL-AAAAA-BBBBB"); await buyer.locator("#email").fill("eve@example.net")
   await choose("fr"); await buyer.locator("#contract").waitFor()
   assert.deepEqual(await buyer.evaluate(() => [...new FormData(document.querySelector("main form") as HTMLFormElement).values()]), ["cause", "Zu viele Drachen", "GL-AAAAA-BBBBB", "eve@example.net", "soon", ""])
   assert.equal(await buyer.evaluate(() => sessionStorage.getItem("gridlings.draft")), null, "it is not kept any longer than needed")
   await buyer.getByRole("button", { name: SHOP.fr["end.button"], exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.fr["end.done"] }).waitFor()
-  await choose("es"); await buyer.getByRole("heading", { level: 1, name: SHOP.es["end.done"] }).waitFor(); assert.match(await buyer.locator("main").innerText(), /GL-AAAAA-BBBBB[\s\S]*eve@example\.net/)
+  // The server may be slow: until it answers there is another page, on which the choice has the focus already.
+  await buyer.route("**/api/site", async (r) => { await new Promise((ok) => setTimeout(ok, 400)); await r.continue() })
+  await choose("es"); await buyer.getByRole("heading", { level: 1, name: SHOP.es["end.done"] }).waitFor(); await atChoice(); await buyer.unroute("**/api/site"); assert.match(await buyer.locator("main").innerText(), /GL-AAAAA-BBBBB[\s\S]*eve@example\.net/)
+  await buyer.goto(`${shop}/withdraw`); await buyer.locator("[name=name]").fill("Eve"); await buyer.locator("#contract").fill("GL-AAAAA-BBBBB"); await choose("fr"); await buyer.locator("#contract").waitFor()
+  assert.deepEqual([await buyer.locator("[name=name]").inputValue(), await buyer.locator("#contract").inputValue()], ["Eve", "GL-AAAAA-BBBBB"]); await buyer.locator("#email").fill("eve@example.net")
+  await buyer.getByRole("button", { name: SHOP.fr["back.button"], exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.fr["back.done"] }).waitFor(); await choose("es"); await buyer.getByRole("heading", { level: 1, name: SHOP.es["back.done"] }).waitFor()
   await until("Eve has a French mail", async () => smtp.mails.some((m) => m.to === "eve@example.net" && /Bonjour/.test(m.text)))
   await buyer.goto(`${shop}/checkout?plan=month`); await buyer.locator("main a[href*='/auth/github']").click(); await buyer.getByRole("link", { name: "Continue as user 109" }).click()
   await buyer.locator("#country").selectOption("AT"); await buyer.locator("#email").fill("buyer@example.org"); await choose("de"); await buyer.locator("#country").waitFor()
   assert.deepEqual([await buyer.locator("#country").inputValue(), await buyer.locator("#email").inputValue()], ["AT", "buyer@example.org"])
   await buyer.getByRole("button", { name: SHOP.de["order.button"], exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.de["pay.save"] }).waitFor()
   const same = buyer.url(); await choose("es"); assert.equal(buyer.url(), same); await buyer.getByRole("heading", { level: 1, name: SHOP.es["pay.save"] }).waitFor()
-  await buyer.getByLabel("Save for future payments").check(); await buyer.getByRole("button", { name: "Pay", exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.es["paid.title"] }).waitFor()
-  await until("the confirmation is in the language of the order", async () => smtp.mails.some((m) => m.to === "buyer@example.org" && /Vielen Dank|Danke/.test(m.text) && /Widerruf/.test(m.text)))
+  // The card is not saved. Back at the form, the country is still there, also after a change of the language in between.
+  await buyer.getByLabel("Save for future payments").uncheck(); await buyer.getByRole("button", { name: "Pay", exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.es["unsaved.title"] }).waitFor()
+  await buyer.getByRole("button", { name: SHOP.es["shop.again"], exact: true }).click(); await buyer.locator("#country").waitFor(); assert.deepEqual([await buyer.locator("#country").inputValue(), await buyer.locator("#email").inputValue()], ["AT", "buyer@example.org"])
+  await buyer.getByRole("button", { name: SHOP.es["order.button"], exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.es["pay.save"] }).waitFor(); await choose("de"); await buyer.getByRole("heading", { level: 1, name: SHOP.de["pay.save"] }).waitFor()
+  await buyer.getByLabel("Save for future payments").check(); await buyer.getByRole("button", { name: "Pay", exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.de["paid.title"] }).waitFor(); await choose("es"); await buyer.getByRole("heading", { level: 1, name: SHOP.es["paid.title"] }).waitFor()
+  await until("the confirmation is in the language of the order", async () => smtp.mails.some((m) => m.to === "buyer@example.org" && /¡Gracias!/.test(m.text) && /desistimiento/.test(m.text)))
   assert.deepEqual(await buyer.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat().filter((x) => /pricing|checkout|terms|cancel|withdraw|account$|api|shop|GL-/.test(x))), [], "nothing of it is stored on the device")
+  // The account: a form that is closed stays closed, and in an open one is what was typed.
+  await buyer.goto(`${shop}/account`); const address = buyer.locator(".plan form"); await buyer.locator(".plan dl").waitFor(); await choose("fr"); await buyer.locator(".plan dl").waitFor(); assert.equal(await address.isVisible(), false, "nobody opened it")
+  await buyer.getByRole("button", { name: SHOP.fr["plan.change"], exact: true }).click(); await address.locator("input").fill("other@example.org"); await choose("es"); await address.locator("input").waitFor(); assert.equal(await address.locator("input").inputValue(), "other@example.org")
+  // Another card: the form stays in another language, and what came of it is not forgotten.
+  await buyer.goto(`${shop}/checkout?card`); await buyer.getByRole("button", { name: SHOP.es["card.enter"], exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.es["pay.save"] }).waitFor()
+  await choose("fr"); await buyer.getByRole("heading", { level: 1, name: SHOP.fr["pay.save"] }).waitFor(); await buyer.getByLabel("Save for future payments").check(); await buyer.getByRole("button", { name: "Pay", exact: true }).click(); await buyer.getByRole("heading", { level: 1, name: SHOP.fr["card.saved"] }).waitFor()
+  await choose("es"); await buyer.getByRole("heading", { level: 1, name: SHOP.es["card.saved"] }).waitFor()
   // Also if the language is changed just when the page is built once more: the page that goes away keeps its hands off the note for the next one.
   await buyer.goto(`${shop}/account`); await buyer.locator(".danger").waitFor()
   await buyer.addInitScript(() => {

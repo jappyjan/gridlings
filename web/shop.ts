@@ -28,7 +28,6 @@ const DRAFT = "gridlings.draft"
 /** Whoever changes the language in the middle of a form finds everything there again. Nothing is stored otherwise, and only for this tab. */
 export const draft = {
   keep: (f: () => object) => { leaving.keeps = () => { try { sessionStorage.setItem(DRAFT, JSON.stringify([location.pathname, f()])) } catch { /* private mode */ } } },
-  drop: () => { leaving.keeps = undefined },
   take<T extends object>(): T | null {
     try {
       const [path, kept] = JSON.parse(sessionStorage.getItem(DRAFT) ?? "[]")

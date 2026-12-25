@@ -45,6 +45,8 @@ export async function openCheckout(app: HTMLElement) {
 
 /** What somebody typed, for another try on the same page */
 const typed = { country: "", email: "", ...draft.take<{ country: string; email: string }>() }
+// From the start, and also while somebody pays: they may come back to the form.
+draft.keep(() => typed)
 
 function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, status: HTMLElement) {
   const title = t("order.title"), other = el("p", {}, el("a", { href: "/pricing" }, t("order.other")))
@@ -90,13 +92,11 @@ function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, statu
     follow(app, made, true)
   }))
   show()
-  draft.keep(() => typed)
   page(app, title, f, other)
 }
 
 /** Shows how an order stands, and keeps asking until that is certain. */
 function follow(app: HTMLElement, first: Order, focus = false) {
-  draft.drop()
   const retry = `/checkout?plan=${first.plan}`, again = async () => {
     // Without loading the page again, so what was typed is still there. The one form can only be used once.
     history.replaceState(null, "", retry)
@@ -134,7 +134,12 @@ async function anotherCard(app: HTMLElement, title: string, returned: boolean) {
   if (returned) return go(await check())
   if (!contract?.next) return page(app, title, el("p", {}, t("card.none")), el("a", { className: "primary", href: "/account" }, t("link.account")))
   const status = el("p", { role: "status", className: "status" }), button: HTMLButtonElement = el("button", { type: "button", className: "primary" }, t("card.enter"))
-  button.onclick = press(button, status, async () => go(await ask<Order>("POST", "/api/plan/card"), true))
+  button.onclick = press(button, status, async () => {
+    const first = await ask<Order>("POST", "/api/plan/card")
+    // So that the page goes on with this card if it is loaded again, also in another language.
+    if (first.form) history.replaceState(null, "", `/checkout?card&checkout_id=${encodeURIComponent(first.form.checkout)}`)
+    go(first, true)
+  })
   page(app, title, el("p", {}, due ? t("card.whyDue", { price: due }) : t("card.why")), status, el("div", { className: "tools-row" }, button, el("a", { href: "/account" }, t("link.account"))))
 }
 
