@@ -14,12 +14,12 @@ declare const self: {
   clients: { claim(): Promise<void>; matchAll(o: { type: "window"; includeUncontrolled: true }): Promise<unknown[]> }
 }
 /** The build puts these in, see vite.config.ts. `words` are the files that only one language needs. */
-declare const __FILES__: { version: string; all: string[]; words: Record<string, string[]> }
+declare const __FILES__: { version: string; all: string[]; words: Record<string, string[]>; guides: string[] }
 const FILES = __FILES__, NAME = "gridlings-", CACHE = NAME + FILES.version
 /** The empty page for everything that has no page of its own here: also for a mini, whose address is never stored. */
-const FRAME = "/index.html", GUIDES = ["pixel-art-to-3d-print", "multicolour-3mf-bambu-studio-orcaslicer", "draw-with-ai-agents"]
+const FRAME = "/index.html"
 const PATIENCE = 3000, DAY = 86_400_000
-const NOT_OURS = /^\/(api|auth|mcp|live|healthz)(\/|$)/, STORED = /^\/(assets|pictures)\/|^\/[\w-]+\.(png|svg)$|\/manifest\.webmanifest$/
+const NOT_OURS = /^\/(api|auth|mcp|live|healthz)(\/|$)|\.3mf$/, STORED = /^\/(assets|pictures)\/|^\/[\w-]+\.(png|svg)$|\/manifest\.webmanifest$/
 
 // Answers differ only in how they are compressed, which is undone by the time they are here.
 const stored = async (path: string) => (await caches.open(CACHE)).match(path, { ignoreVary: true })
@@ -29,14 +29,20 @@ const get = (path: string) => fetch(path, { credentials: "omit", cache: "no-cach
 /** Everything the app needs, whatever the language */
 const install = async () => (await caches.open(CACHE)).addAll([...FILES.all, "/icon.svg", "/icon-192.png"])
 
-/** The public pages in one language, with their pictures and the texts of the app */
+/** A new page and a new worker both ask for it, at nearly the same time. */
+const keeping = new Map<string, Promise<void>>()
+function keepOnce(lang: string): Promise<void> {
+  if (!keeping.has(lang)) keeping.set(lang, keep(lang).finally(() => keeping.delete(lang)))
+  return keeping.get(lang)!
+}
+/** The public pages in one language, with their pictures and the texts of the app. English comes along: agents in a page are answered in it. */
 async function keep(lang: string) {
   const words = FILES.words[lang]
   if (!words) return
   const cache = await caches.open(CACHE), front = lang === "en" ? "" : `/${lang}`
   const add = async (path: string) => { if (!(await cache.match(path, { ignoreVary: true }))) await cache.add(path) }
-  await Promise.all([...words, `${front}/manifest.webmanifest`].map(add))
-  for (const path of [front || "/", ...GUIDES.map((g) => `${front}/guides/${g}`), FRAME]) {
+  await Promise.all([...new Set([...words, ...FILES.words.en!]), `${front}/manifest.webmanifest`].map(add))
+  for (const path of [front || "/", ...FILES.guides.map((g) => `${front}/guides/${g}`), FRAME]) {
     const old = await cache.match(path, { ignoreVary: true })
     if (old && Date.now() - Date.parse(old.headers.get("date") ?? "") < DAY) continue
     const page = await get(path)
@@ -81,7 +87,7 @@ self.addEventListener("activate", (e) => e.waitUntil((async () => {
 })()))
 self.addEventListener("message", (e) => {
   const m = e.data as { t?: string; lang?: string; entry?: string }
-  if (m?.t === "keep") e.waitUntil(keep(String(m.lang)).catch(() => {})) // the next visit tries again
+  if (m?.t === "keep") e.waitUntil(keepOnce(String(m.lang)).catch(() => {})) // the next visit tries again
   if (m?.t === "take" && FILES.all.includes(String(m.entry)))
     e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => (open.length <= 1 ? self.skipWaiting() : undefined)))
 })

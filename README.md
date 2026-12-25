@@ -256,6 +256,9 @@ A new version is stored beside the old one and takes over when no page uses the 
 **If it ever does harm, set `SERVICE_WORKER=off` and start again.** Browsers then get one that deletes what was stored and removes
 itself, at the next visit. Take the setting away to have it back.
 
+**Before going back to a version from before there was a service worker,** run this one with `SERVICE_WORKER=off` for some weeks.
+Those versions have no `/sw.js`, and browsers then keep the worker they have: it opens the newer app whenever the server is slow or away.
+
 ## Languages
 
 English, German, French and Spanish. The start page and the guides have an address for each: `/`, `/de`, `/fr`, `/es`. On all
@@ -273,10 +276,11 @@ All texts are in `shared/lang/<language>/`:
 - **Change a text:** change it in all four. If an entry is missing or too much, `pnpm typecheck` fails. If a placeholder such as `{n}` differs, `pnpm test` fails.
 - **Add a text:** put it into `en/app.ts` first, then into the others, and show it with `t("its.key")`. The server sends keys, never
   finished sentences, so everybody reads their own language.
-- **Never rename a `did.` key.** They are stored in the histories of minis. An English line from before there were keys is recognised by its text.
+- **Never rename a `did.` key,** nor change its English text. They are stored in the histories of minis. English lines, from agents or from
+  before there were keys, are recognised by their text.
 - **Words** that come back are in [the glossary](shared/lang/GLOSSARY.md).
 - **Add a language:** put it into `LANGS`, `LANGUAGES` and the formats in `shared/say.ts`. `pnpm typecheck` and `pnpm test` then name
-  most other places; look for `/de` to find the rest. Then run `pnpm pictures`.
+  the other places. Then run `pnpm pictures`.
 
 ## Pictures
 

@@ -3,14 +3,14 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { extname, join } from "node:path"
 import { brotliCompressSync, constants, gzipSync } from "node:zlib"
 import { defineConfig, type Plugin } from "vite"
+import { SHRINKS } from "./server/files.ts"
+import { GUIDES } from "./shared/places.ts"
 
 const DIST = join(import.meta.dirname, "dist")
-/** Like SHRINKS in server/files.ts, which sends them */
-const TEXT = new Set([".html", ".js", ".css", ".svg", ".json"])
 /** The fonts that every page needs. The others are for letters that none of our languages uses. */
 const FONTS = /\/(archivo-latin-wght-normal|pixelify-sans-latin-600-normal|archivo-wide)-[^/]+\.woff2$/
 
-/** Tells the service worker which files there are. */
+/** Tells the service worker which files and guides there are. */
 const worker: Plugin = {
   name: "gridlings-worker",
   generateBundle(_, bundle) {
@@ -21,8 +21,8 @@ const worker: Plugin = {
       if (lang) (words[lang] ??= []).push(`/${name}`)
       else all.push(`/${name}`)
     }
-    const version = createHash("sha256").update(JSON.stringify([all.sort(), words])).digest("hex").slice(0, 12), sw = bundle["sw.js"]
-    if (sw?.type === "chunk") sw.code = sw.code.replace("__FILES__", () => JSON.stringify({ version, all, words }))
+    const version = createHash("sha256").update(JSON.stringify([all.sort(), words, GUIDES])).digest("hex").slice(0, 12), sw = bundle["sw.js"]
+    if (sw?.type === "chunk") sw.code = sw.code.replace("__FILES__", () => JSON.stringify({ version, all, words, guides: GUIDES }))
   },
 }
 /** Compressing takes long, so it is done once and as well as possible, not for every visitor. */
@@ -32,7 +32,7 @@ const shrink: Plugin = {
     if (this.meta.watchMode) return
     for (const f of readdirSync(DIST, { recursive: true, encoding: "utf8" })) {
       const path = join(DIST, f)
-      if (!TEXT.has(extname(f)) || /(^|\/)\./.test(f) || !statSync(path).isFile()) continue
+      if (!SHRINKS.has(extname(f)) || /(^|\/)\./.test(f) || !statSync(path).isFile()) continue
       const data = readFileSync(path)
       writeFileSync(`${path}.br`, brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }))
       writeFileSync(`${path}.gz`, gzipSync(data, { level: 9 }))
