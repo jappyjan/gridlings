@@ -215,13 +215,16 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
 - **Never twice:** each charge has a fixed reference that is written down before it is sent. After a crash the server asks what became of it.
   While two servers run, only the one that started last charges.
 - **Refunds:** withdrawing within 14 days gives everything back. Ending a renewed year at once gives back the days that are left. Refunds that
-  do not work are tried again after 1, 2, 4, 8 minutes and so on, up to once a day: SumUp refuses to refund a payment that is only seconds old.
+  do not work are tried again after 1, 2, 4, 8 minutes and so on, up to once a day: SumUp may refuse to refund a payment that was only just made.
   You get a mail after 6 tries, about half an hour.
-  A refund that you make by hand at SumUp is seen before the server refunds anything itself.
+  A refund that you make by hand at SumUp counts for what the server owes on the same payment, now or later: give back 5 euros by hand, and a refund of
+  3 euros that comes due afterwards is taken as done.
 - **Public forms:** `/cancel` and `/withdraw` work without signing in, and are linked on every page. They act if number and email address
   match. If not, or if it cannot be done by itself (a late withdrawal, lifetime, a good cause), you get a mail with what was typed: **look at it, and answer the person.**
 - **PDFs:** the first mail has the receipt and the contract attached, with the terms, the withdrawal notice and the form as they were agreed. A renewal has
-  its receipt. All of them can be downloaded on `/account`, where a receipt also shows what was refunded since. They are made when they are needed and not stored.
+  its receipt. All of them can be downloaded on `/account`, where a receipt also shows what was refunded since. Only a second payment for
+  an order that never started is not listed there: it goes back at once. PDFs are made when they are needed and not stored. They can show Latin, Greek and Cyrillic
+  letters; any others in your name or address become question marks.
   If one cannot be made, the mail goes out without it and says where to download it, and the log says so.
 - **Mail** waits in the database until the mail server takes it. After 30 days it is given up, and the log says how many.
 - **Afterwards:** when a subscription ends, all minis start over with `FREE_DAYS`. After a withdrawal or a charge that the bank took back they do not, but nothing is
@@ -238,6 +241,8 @@ deletes it 8 years after the end of the year in which the contract ended.
 If you do your bookkeeping in [Invoice Ninja](https://invoiceninja.com) 5, the server can enter every payment and refund there. Buyers do not
 notice: their receipt comes from Gridlings, and nothing waits for Invoice Ninja.
 
+The privacy page then says that you run this program yourself. If somebody else hosts it for you, change that sentence in `web/legal.ts` and name them.
+
 1. In Invoice Ninja, create a token under *Settings > Account Management > API Tokens*. Only an administrator
    can do that, and the token may do whatever they may. So keep it only here, use it for nothing else, and delete it there if it ever gets out.
 2. Set `INVOICE_NINJA_URL` to its address, without `/api`, and `INVOICE_NINJA_TOKEN`. If only one is set or the address is wrong, nothing is copied
@@ -252,13 +257,24 @@ notice: their receipt comes from Gridlings, and nothing waits for Invoice Ninja.
 They hold the day, amount, plan, period, contract number, the buyer's country, SumUp's transaction and the note about § 19 UStG. **Not** the email address,
 the account or anything about the card. The privacy page mentions the copy while it is on. SumUp's fees and payouts are not copied.
 
-- Nothing is entered twice: the server looks for the number first. An entry that you delete or change there is left alone. Only one that you
-  purge comes back, and only after you restore an older backup here.
-- If Invoice Ninja does not answer, it is tried again, at least every 6 hours. After 3 days you get a mail, and then one a month while it lasts.
+- Nothing is entered twice: the server looks for the number first. An entry that you delete or change there is left alone. Two exceptions
+  come back: a draft that you delete before its payment is there, and an entry that you purge, once you restore an older backup here.
+- What Invoice Ninja does not answer or refuses is tried again, at least every 6 hours. After 3 days you get a mail, and then one a month while it lasts.
 - Whether Invoice Ninja mails *you* about new invoices and payments is up to your own notification settings there.
 - Leave the public notes of the customer empty: Invoice Ninja puts them in place of the note about § 19 UStG.
 - The server deletes nothing there. The privacy page says that the copies stay as long as the records here, 8 years after the end of the year in
   which the contract ended, so delete them there after that.
+
+### Going back to an older version
+
+An older version does not open a database that a newer one changed. Before the change, the newer one made a copy, `gridlings.db.before-upgrade`, which is
+deleted after `BACKUP_DAYS`. To go back:
+
+1. Stop the app. Keep a copy of `gridlings.db`, `gridlings.db-wal` and `gridlings.db-shm` somewhere else.
+2. Delete these three. A `-wal` that stays behind belongs to the newer file and makes the older one unreadable.
+3. Copy `gridlings.db.before-upgrade` to `gridlings.db`, and start the older version.
+
+Whatever was bought, cancelled or kept since the update is missing then, as after restoring a backup:
 
 ### After restoring a backup
 
