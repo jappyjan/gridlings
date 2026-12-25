@@ -28,6 +28,9 @@ export const LIMITS = {
   shelf: 32 * MB,
   /** Memory for the thread that makes them, in MB */
   workerHeapMb: 256,
+  /** Temporary links to print files, for slicers */
+  printLinks: 10_000,
+  printLinkMs: 10 * 60_000,
   /** HTTP connections in addition to the open pages */
   spareConnections: 3000,
 
@@ -45,6 +48,8 @@ export const LIMITS = {
   // ---- one visitor or connection ----
   visitorConnections: 60,
   visitorWaiting: 5,
+  /** Of the temporary links that still work */
+  visitorPrintLinks: 60,
   /** Requests being answered at the same time, also to someone who does not pick up the answer */
   visitorRequests: 200,
   clientUnsent: 4 * MB,

@@ -2,15 +2,17 @@
 // checked again on the server, whatever the page showed.
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { fromFile, type Doc } from "../shared/doc.ts"
+import { fileName, ORCA_PRINTERS } from "../shared/threemf.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
 import { down, goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
+import type { PrintLinks } from "./links.ts"
 import { claims, creations, LIMITS, lookups, Refusal, tooMany, tooManyMinis, work } from "./limits.ts"
 import { cleanName, person, type Rooms } from "./rooms.ts"
 import { TERMS } from "./settings.ts"
 import { endSession, sessionOf } from "./signin.ts"
 
-export type Desk = { rooms: Rooms; accounts: Accounts; addresses: Addresses }
+export type Desk = { rooms: Rooms; accounts: Accounts; addresses: Addresses; links: PrintLinks }
 type Ask = Desk & { req: IncomingMessage; res: ServerResponse; who: string; url: URL; path: string; readJson(most: number): Promise<any>; send(code: number, v: unknown): void }
 
 /**
@@ -34,7 +36,7 @@ const notYours = () => new Refusal(404, "There is no such mini in your gallery."
 
 /** False if it is not for us. */
 export async function handleApi(ask: Ask): Promise<boolean> {
-  const { rooms, accounts, addresses, req, res, who, url, path, readJson, send } = ask, does = `${req.method} ${path}`
+  const { rooms, accounts, addresses, links, req, res, who, url, path, readJson, send } = ask, does = `${req.method} ${path}`
   if (req.method !== "GET" && addresses.foreign(req)) throw new Refusal(403, "Do this on the page itself.")
   res.setHeader("cache-control", "no-store")
 
@@ -83,6 +85,17 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     if (!(await lookups.find(who, () => rooms.exists(id)))) throw new Refusal(404, "That mini does not exist.")
     await rooms.claim(id, me, secret)
     send(200, { ok: true })
+    return true
+  }
+  const print = /^\/api\/minis\/([\w-]{1,100})\/print-link$/.exec(path)?.[1]
+  if (print && req.method === "POST") {
+    pay(who, 1)
+    const { orca } = (await readJson(4096)) ?? {}
+    const room = await lookups.find(who, () => rooms.get(print))
+    if (!room) throw new Refusal(404, "No such mini.")
+    const code = links.add(who, print, typeof orca === "string" && Object.hasOwn(ORCA_PRINTERS, orca) ? orca : undefined)
+    // Slicers take the file's name from the end of the address, and nothing may follow it.
+    send(201, { file: `${addresses.origin(req)}/print/${code}/${fileName(room.doc)}` })
     return true
   }
 
