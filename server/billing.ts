@@ -8,6 +8,7 @@ import { cleanEmail, cleanNumber, Contracts, sameEmail, type Pay, type Q, type R
 import * as letters from "./letters.ts"
 import type { From } from "./letters.ts"
 import { addresses, complain, noticeMail, noticeOwner, Refusal, strangers } from "./limits.ts"
+import { Copies, InvoiceNinja } from "./ninja.ts"
 import { asPdf, type Paper } from "./papers.ts"
 import { Post } from "./post.ts"
 import type { Shop } from "./settings.ts"
@@ -42,13 +43,15 @@ export class Billing {
   #accounts: Accounts
   #till?: Till
   #post?: Post
+  #copies?: Copies
   #from: From
   /** A plan began or ended: open minis may have become editable, or read-only. */
   #changed: () => void
   #seen = false
-  // Mail has nothing to do with the provider: neither waits for the other.
+  // Mail and the copies for bookkeeping have nothing to do with the provider: nobody waits for anybody else.
   #money = new Rounds(() => this.#round())
   #mail = new Rounds(() => this.#deliver())
+  #copying = new Rounds(() => this.#copy())
   #turns = new Map<string, Promise<unknown>>()
   /** Where banks want to ask their customers. Not stored: it is of use for a few minutes only. */
   #steps = new Map<number, NonNullable<Order["step"]>>()
@@ -66,7 +69,9 @@ export class Billing {
     this.contracts = new Contracts(this.#from, shop.owner)
     this.#till = shop.sumup && new SumUp(shop.sumup)
     if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url, (payment, body) => accounts.books((q) => this.contracts.papers(q, payment, body)), (paper) => pdf("mails", paper))
+    this.#copies = shop.ninja && new Copies(accounts, this.contracts, new InvoiceNinja(shop.ninja))
     if (shop.missing.length) console.error(`Paid plans are not on sale. Missing or wrong: ${shop.missing.join(", ")}.`)
+    if (shop.ninjaMissing) console.error(`Payments are not copied to Invoice Ninja. Missing or wrong: ${shop.ninjaMissing.join(", ")}.`)
   }
 
   get selling() { return Object.keys(this.shop.prices).length > 0 }
@@ -403,10 +408,10 @@ export class Billing {
 
   kick() { setImmediate(() => void this.work()).unref() }
   async work(): Promise<void> {
-    const mail = this.#mail.run()
+    const others = [this.#mail.run(), this.#copying.run()]
     await this.#money.run()
     // And what was written meanwhile
-    await Promise.all([mail, this.#mail.run()])
+    await Promise.all([...others, this.#mail.run(), this.#copying.run()])
   }
   async #round() {
     try {
@@ -419,6 +424,9 @@ export class Billing {
   }
   async #deliver() {
     try { if (this.here && this.#accounts.latest) await this.#post?.deliver() } catch (e) { this.#say(e) }
+  }
+  async #copy() {
+    try { if (this.#copies && this.here && this.#accounts.latest) await this.#copies.run() } catch (e) { this.#say(e) }
   }
   async #atProvider() {
     const till = this.#till
@@ -490,4 +498,4 @@ export class Billing {
 }
 
 /** For GET /api/site. Undefined if nothing was ever sold here. */
-export const shopFor = (b: Billing): Site["shop"] => (b.here ? { prices: b.shop.prices } : undefined)
+export const shopFor = (b: Billing): Site["shop"] => (b.here ? { prices: b.shop.prices, ...(b.shop.ninja && { copied: true }) } : undefined)
