@@ -47,27 +47,68 @@ function flat(c: CanvasRenderingContext2D, d: Doc, x0: number, y0: number, cell:
 
 /** Where the film shows the drawing first, as parts of the room it has. Measured: see film() in film.ts. */
 const FLAT = { cell: 0.0317, down: -0.029 }
-/** Text that scrolls past a mini, which is made meanwhile */
+/** Phones, where the text stands below the mini. The same as in style.css */
+const TALL = "(max-width: 860px) and (orientation: portrait)"
+/** Where the mini stands in the scene */
+export type Room = { x: number; y: number; w: number; h: number; /** fill it to the edge */ close?: boolean }
+/** Below the text on a phone, and between it and the mini */
+const GAP = 20
+const within = (v: number) => Math.min(1, Math.max(0, v))
+const ease = (p: number) => p * p * p * (p * (p * 6 - 15) + 10)
+/** Text that scrolls past a mini, which is made meanwhile. On a phone each text stops below the mini, and then leaves over the floor and behind it. */
 function film(app: HTMLElement, d: Doc) {
-  const still = matchMedia("(prefers-reduced-motion: reduce)"), wide = matchMedia("(min-width: 861px)"), steps = [...app.querySelectorAll<HTMLElement>(".step")]
-  const scene = app.querySelector<HTMLElement>(".scene3d")!, [drawing, solid] = scene.querySelectorAll("canvas") as unknown as [HTMLCanvasElement, HTMLCanvasElement]
-  const left = () => (wide.matches ? scene.clientWidth * 0.46 : 0)
+  const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia(TALL)
+  const steps = [...app.querySelectorAll<HTMLElement>(".step")], top = app.querySelector<HTMLElement>(".top")!, scene = app.querySelector<HTMLElement>(".scene3d")!
+  const [drawing, solid] = scene.querySelectorAll("canvas") as unknown as [HTMLCanvasElement, HTMLCanvasElement], words = steps.map((s) => s.firstElementChild as HTMLElement)
   const at = () => {
-    const middle = innerHeight * (wide.matches ? 0.5 : 0.72), y = steps.map((s) => { const b = s.getBoundingClientRect(); return b.top + b.height / 2 - middle })
-    const next = y.findIndex((v) => v > 0)
+    const all = scene.clientHeight, boxes = steps.map((s) => s.getBoundingClientRect())
+    if (tall.matches) {
+      // From when a step fills the screen until the text of the next one has arrived
+      const parts = boxes.slice(0, -1).map((b, i) => within(-b.top / (b.height - all + words[i + 1]!.offsetHeight + GAP)))
+      return parts.reduce((t, p) => t + (still.matches ? Math.round(p) : ease(p)), 0)
+    }
+    const y = boxes.map((b) => b.top + b.height / 2 - innerHeight / 2), next = y.findIndex((v) => v > 0)
     if (next < 1) return next ? steps.length - 1 : 0
-    const part = -y[next - 1]! / (y[next]! - y[next - 1]!), p = Math.min(1, Math.max(0, (part - 0.1) / 0.8)) // rests at every step
-    return next - 1 + (still.matches ? Math.round(part) : p * p * p * (p * (p * 6 - 15) + 10))
+    const part = -y[next - 1]! / (y[next]! - y[next - 1]!) // rests at every step
+    return next - 1 + (still.matches ? Math.round(part) : ease(within((part - 0.1) / 0.8)))
   }
-  new ResizeObserver(() => {
-    const { clientWidth: w, clientHeight: h } = scene, r = Math.min(devicePixelRatio, 2), c = drawing.getContext("2d")!, room = Math.min(w - left(), h)
+  /** Beside the text, or all that the text leaves free above it */
+  const room = (t: number): Room => {
+    const { clientWidth: w, clientHeight: h } = scene
+    if (!tall.matches) return { x: w * 0.46, y: 0, w: w * 0.54, h }
+    const i = Math.min(steps.length - 2, Math.floor(t)), f = ease(t - i)
+    const [a, b] = [i, i + 1].map((n) => { const y = n ? GAP : top.offsetHeight; return { y, h: Math.max(70, h - y - words[n]!.offsetHeight - 2 * GAP) } }) as [Room, Room]
+    const y = a.y + (b.y - a.y) * f, high = a.h + (b.h - a.h) * f
+    // Between two texts there is more room.
+    return { x: 0, y, w, h: high + (h - y - high) * 0.4 * Math.sin(Math.PI * f) ** 2, close: true }
+  }
+  const walk = () => {
+    const all = scene.clientHeight
+    // Until it has a style the first step is as high as it was without a script, see style.css.
+    if (tall.matches) words[0]!.style.opacity ||= "1"
+    for (const [i, w] of words.entries()) {
+      if (!tall.matches) { w.style.cssText = ""; continue }
+      const b = steps[i]!.getBoundingClientRect(), high = w.offsetHeight + GAP
+      const come = i ? within((all - b.top) / high) : 1, go = i < steps.length - 1 ? within((1.3 * all - b.bottom) / (0.4 * all)) : 0
+      w.style.top = `${all - high}px`
+      w.style.pointerEvents = go > 0.3 ? "none" : ""
+      w.style.opacity = String(Math.min(1, come * 2, (1 - go) * 1.8))
+      w.style.transform = still.matches || (come === 1 && !go) ? ""
+        : `perspective(700px) translate3d(0, ${-0.3 * all * go}px, ${-1300 * go ** 1.4}px) rotateX(${go ? 78 * Math.sqrt(go) : 65 * (1 - come)}deg)`
+    }
+  }
+  const draw = () => {
+    const { clientWidth: w, clientHeight: h } = scene, r = Math.min(devicePixelRatio, 2), c = drawing.getContext("2d")!, at = room(0), size = Math.min(at.w, at.h)
     drawing.width = w * r
     drawing.height = h * r
     c.scale(r, r)
     // As large and in the same place as the film starts
-    const cell = room * FLAT.cell
-    flat(c, d, left() + (w - left() - d.w * cell) / 2, h / 2 - d.h * cell / 2 + room * FLAT.down, cell)
-  }).observe(scene)
+    const cell = size * FLAT.cell
+    flat(c, d, at.x + (at.w - d.w * cell) / 2, at.y + at.h / 2 - d.h * cell / 2 + size * FLAT.down, cell)
+  }
+  const sizes = new ResizeObserver(() => { walk(); draw() })
+  for (const e of [scene, top, ...words]) sizes.observe(e)
+  addEventListener("scroll", walk, { passive: true })
   // Three.js is by far the largest part of this page, and nobody needs it before they scroll.
   let asked = false
   const more = () => {
@@ -75,7 +116,7 @@ function film(app: HTMLElement, d: Doc) {
     asked = true
     removeEventListener("scroll", more)
     void import("./film.ts").then((film) => {
-      film.play(d, solid, at, left, () => still.matches)
+      film.play(d, solid, at, room, () => still.matches)
       scene.classList.add("on")
     }).catch(() => {}) // no WebGL or no connection: the drawing stays
   }

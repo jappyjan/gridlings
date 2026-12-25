@@ -447,7 +447,7 @@ a.secondary { color: inherit; }
 .start p { text-wrap: pretty; }
 .start h1, .start h2 { font: 830 clamp(32px, 4.1vw, 62px)/.98 var(--wide); letter-spacing: -.035em; text-wrap: balance; }
 .start h1 { font-size: clamp(36px, 5.4vw, 84px); }
-.start .top { padding: max(14px, env(safe-area-inset-top)) var(--pad) 14px; }
+.start .top { position: relative; padding: max(14px, env(safe-area-inset-top)) var(--pad) 14px; }
 .start .wordmark { font-size: 30px; }
 .ways-in { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; font-size: 16px; }
 .start .ways-in a, .link { padding: 10px 0; min-height: 44px; border: 0; background: none; color: inherit; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
@@ -507,23 +507,53 @@ a.secondary { color: inherit; }
   .start .top { padding-block: max(6px, env(safe-area-inset-top)) 6px; }
   .start .wordmark { font-size: 25px; }
   .ways-in { gap: 0 16px; font-size: 15px; }
-  .scene3d { z-index: 1; height: 50svh; background: var(--blade); }
-  .steps-text { width: auto; margin: 0; padding: 0 var(--pad); }
-  .step { min-height: 90svh; font-size: 17px; }
-  .words { gap: 14px; }
-  .step.long { min-height: 130svh; }
-  .step:first-child { min-height: 0; margin: 0; padding: 8px 0 30svh; align-content: start; }
-  .step:last-child { min-height: 60svh; }
   .with { grid-template-columns: minmax(0, 1fr); }
   .starters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .starter { font-size: 18px; }
 }
+/* Phones: the scene fills the screen in front of the text and shows it through. web/home.ts moves the text. */
+@media (max-width: 860px) and (orientation: portrait) {
+  .start .top { position: absolute; z-index: 2; }
+  .film { display: grid; overflow-x: clip; }
+  .film > * { grid-area: 1 / 1; }
+  .scene3d { z-index: 1; height: 100dvh; pointer-events: none; }
+  .steps-text { width: auto; margin: 0; padding: 0 var(--pad); }
+  .step, .step:first-child { min-height: 150svh; margin: 0; align-content: start; font-size: 17px; }
+  .step.long, .step.longer { min-height: 190svh; }
+  .step:last-child { min-height: 120svh; }
+  .words { position: sticky; gap: 12px; transform-origin: 50% 0; }
+  /* Where the script will put the first text, so that it does not jump there */
+  .step:first-child:has(> .words:not([style])) { min-height: 100svh; margin-bottom: 50svh; padding-bottom: 20px; align-content: end; }
+  /* What the text does not need, the mini gets. */
+  .start h1 { font-size: clamp(27px, 9.2vw, 64px); }
+  .start h2 { font-size: clamp(25px, 8.2vw, 56px); }
+  .step .tools-row { gap: 10px; }
+  .step :is(.primary, .secondary) { min-height: 48px; padding: 10px clamp(11px, 4vw, 22px); font-size: clamp(15px, 4.3vw, 18px); }
+}
+@media (max-width: 860px) and (orientation: portrait) and (max-height: 600px) {
+  .step, .step:first-child { font-size: 16px; line-height: 1.4; }
+  .words { gap: 8px; }
+  .heights { gap: 6px; }
+  .heights i { height: 18px; }
+  .numbers { gap: 8px 40px; }
+  .numbers dd { font-size: 34px; }
+}
 
 /* Only where the browser offers it. It comes first in a row that ends on the right, and on phones it hangs below that row, so nothing moves. */
-.start .top { position: relative; }
 @media (max-width: 860px) { .install { position: absolute; z-index: 2; top: 100%; right: var(--pad); } }
 .install[hidden] { display: none; }
-.scene3d noscript img { position: absolute; inset: 0; margin: auto; width: min(70%, 70svh); height: auto; }
+/* Without a script nothing moves: the picture, then the texts one after the other. */
+@media (scripting: none) {
+  .film { display: grid; }
+  .film > * { grid-area: auto; }
+  .scene3d { position: relative; height: 46svh; order: 1; }
+  .steps-text { display: contents; }
+  .step, .step:first-child, .step:last-child, .step.long, .step.longer { min-height: 0; margin: 0; padding: 24px var(--pad); order: 2; }
+  .step:first-child, .step:first-child:has(> .words:not([style])) { min-height: 0; margin: 0; padding: 80px var(--pad) 24px; order: 0; }
+  .words { position: static; }
+  .together { display: none; }
+}
+.scene3d noscript img { position: absolute; inset: 0; margin: auto; height: 100%; width: auto; }
 /* The installed app opens at "/", and goes on from there to the language of the person. Until then it shows nothing in English. */
 @media (display-mode: standalone) {
   .undecided:not(.settled) #app { visibility: hidden; animation: decided 0s 3s forwards; }
