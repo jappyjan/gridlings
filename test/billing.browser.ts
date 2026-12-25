@@ -92,6 +92,11 @@ try {
   await until("the plan", async () => /Monthly subscription, €1 a month[\s\S]*Next charge\s*€1 on/.test(await plan.innerText())); await shot(anna, "5-account")
   const [receipt] = await Promise.all([anna.waitForEvent("download"), plan.getByRole("link", { name: /Download PDF: the receipt/ }).click()]); assert.match(pdfText(await readFile((await receipt.path())!)).join(), /Receipt[\s\S]*€1\.00/); assert.match(receipt.suggestedFilename(), /^gridlings-receipt-GL-.*\.pdf$/)
   const [contract] = await Promise.all([anna.waitForEvent("download"), plan.getByRole("link", { name: /Download the contract/ }).click()]); assert.match(pdfText(await readFile((await contract.path())!)).join(), new RegExp(`Contract[\\s\\S]*${number}[\\s\\S]*Form for withdrawal`)); assert.equal(contract.suggestedFilename(), `gridlings-contract-${number}.pdf`)
+  // No file: the page says why, and the same link works again afterwards.
+  const link = plan.getByRole("link", { name: /Download the contract/ }), says = anna.locator("p.status")
+  await anna.route("**/api/plan/contract/*", (r) => r.fulfill({ status: 429, json: { error: "Too many requests. Wait a moment." } }), { times: 1 }); await link.click(); await says.getByText("Too many requests. Wait a moment.").waitFor(); await shot(anna, "account-no-file")
+  await anna.route("**/api/plan/contract/*", (r) => r.abort(), { times: 1 }); await link.click(); await says.getByText("The download failed.").waitFor()
+  await Promise.all([anna.waitForEvent("download"), link.click()]); assert.equal(await says.innerText(), "")
   await plan.getByRole("button", { name: "Change", exact: true }).click(); await plan.getByRole("textbox", { name: "Email address" }).fill("new@example.org"); await anna.keyboard.press("Enter")
   await until("the new address", async () => /new@example\.org/.test(await plan.locator("dl").innerText())); await mail(/address/)
   // Another card

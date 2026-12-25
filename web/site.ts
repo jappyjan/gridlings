@@ -5,7 +5,7 @@ import type { Life, Site } from "../shared/protocol.ts"
 import { fileName } from "../shared/threemf.ts"
 import { el, read, write } from "./dom.ts"
 
-const TROUBLE = "The server has a problem. Try again in a few minutes."
+export const TROUBLE = "The server has a problem. Try again in a few minutes."
 export class Refused extends Error {
   status: number
   constructor(status: number, message: string) { super(message); this.status = status }
