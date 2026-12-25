@@ -42,8 +42,9 @@ const isPage = (path: string) => PAGES.has(path) || (SHOP_PAGES.has(path) && bil
 /** The form of the payment provider is loaded on one page only, and nothing else of theirs anywhere. */
 const policy = (checkout: boolean) => {
   if (!checkout) return "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'"
+  // Frames from anywhere: to confirm a payment, SumUp's form opens one of the buyer's bank, and there are thousands of those.
   const from = billing.shop.sumup ? ` ${sources(billing.shop.sumup)}` : ""
-  return `default-src 'self'; script-src 'self'${from}; style-src 'self' 'unsafe-inline'${from}; font-src 'self'${from}; img-src 'self' data: blob:${from}; connect-src 'self'${from}; frame-src 'self'${from}; frame-ancestors 'self'`
+  return `default-src 'self'; script-src 'self'${from}; style-src 'self' 'unsafe-inline'${from}; font-src 'self'${from}; img-src 'self' data: blob:${from}; connect-src 'self'${from}; frame-src 'self' https:${from}; frame-ancestors 'self'`
 }
 
 async function readJson(req: IncomingMessage, most: number): Promise<any> {

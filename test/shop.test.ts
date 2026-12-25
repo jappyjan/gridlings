@@ -32,6 +32,8 @@ test("switched off, everything is as if there were no plans", async () => {
 test("only the page with the payment form may load anything from the provider", async () => withShop(async (s) => {
   const b = new Browser(s), rules = async (p: string) => (await b.go("GET", p)).headers.get("content-security-policy") ?? ""
   assert.ok((await rules("/checkout")).includes(sumup.url)); assert.match(await rules("/checkout"), /default-src 'self'.*frame-ancestors/)
+  // The page of the buyer's bank opens in a frame, and can be anywhere. Scripts still come from SumUp only.
+  assert.match(await rules("/checkout"), /frame-src 'self' https: /); assert.doesNotMatch(await rules("/checkout"), /script-src[^;]* https: /); assert.doesNotMatch(await rules("/"), /https:/)
   for (const p of ["/", "/pricing", "/terms", "/cancel", "/withdraw", "/account"]) assert.ok(!(await rules(p)).includes(sumup.url), p)
   assert.deepEqual((await b.go("GET", "/api/site")).body.shop, { prices: { month: 100, year: 1000, lifetime: 2500 } })
   // Back to the chosen plan after signing in, and nowhere else

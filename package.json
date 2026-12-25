@@ -12,7 +12,8 @@
     "dev": "vite build --watch & node --watch server/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-force-exit --test-timeout=120000 test/*.test.ts",
-    "test:browser": "node test/browser.ts && node test/accounts.browser.ts && node test/billing.browser.ts"
+    "test:browser": "node test/browser.ts && node test/accounts.browser.ts && node test/billing.browser.ts",
+    "test:sandbox": "node test/sandbox.browser.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
