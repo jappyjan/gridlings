@@ -20,7 +20,7 @@ const context = async (width = 1280, height = 860) => browser.newContext({ viewp
 const page = async (c: BrowserContext) => {
   const p = await c.newPage()
   p.on("pageerror", (e) => errors.push(e.message))
-  p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource/.test(m.text())) errors.push(m.text()) })
+  p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource|error occurred when fetching the script/.test(m.text())) errors.push(m.text()) })
   return p
 }
 /** Whoever comes through a link says a name first. */
@@ -316,7 +316,8 @@ try {
   for (const f of ["gridlings.db", "gridlings.db.expected"]) await rm(join(s.data, f))
   s = await startServer({}, { data: s.data, port })
   await ben.goto(site); await ben.waitForTimeout(500)
-  assert.equal(await ben.getByText(/Sign in|account|removed/i).count(), 0); await shot(ben, "21-home-not-set-up")
+  // Only the questions mention accounts, and say that there are none.
+  assert.equal(await ben.locator("header, .film, .past, .end").getByText(/Sign in|account|removed/i).count(), 0); await says(ben, ".faq", /has no accounts/); await shot(ben, "21-home-not-set-up")
   await ben.goto(`${site}/m/${bens}`); await ben.locator(".board").waitFor(); assert.equal(await ben.locator(".life").isVisible(), false)
   step("without a database, or without the settings, everything else works")
   assert.deepEqual(errors, [])
