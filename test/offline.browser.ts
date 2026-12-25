@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net"
 import { join, resolve } from "node:path"
 import { chromium, type BrowserContext, type Page } from "playwright"
 import { fromFile } from "../shared/doc.ts"
+import { fr } from "../shared/lang/fr/app.ts"
 import { fromPicture } from "../shared/picture.ts"
 import { settings, startGitHub } from "./github.ts"
 import { startServer, tempDir } from "./harness.ts"
@@ -240,7 +241,8 @@ try {
   await opened.goto(site + "/"); await opened.waitForURL("**/fr"); assert.equal(await opened.locator(".install").isVisible(), false)
   await away(); await opened.goto(site + "/"); await opened.waitForURL("**/fr"); await says(opened, ".offline-bar", /hors ligne/); assert.equal(await opened.locator("html").getAttribute("lang"), "fr")
   // A language that is not on this device must not lock anybody out of the start page.
-  await opened.locator('.languages a[lang="es"]').click(); await opened.waitForURL("**/es"); await opened.getByRole("heading", { level: 1 }).waitFor()
+  await opened.locator('.languages a[lang="es"]').click(); await until("it says so", async () => (await opened.locator(".offline-bar").textContent()) === fr["language.offline"]); assert.equal(new URL(opened.url()).pathname, "/fr")
+  await opened.evaluate(() => localStorage.setItem("gridlings.lang", '"es"'))
   await opened.goto(site + "/"); await says(opened, ".offline-bar", /./); await opened.locator('[data-start="knight"]').waitFor(); assert.equal(new URL(opened.url()).pathname, "/")
   await back()
   step("the app can be installed when the browser says so, and opens in the language of the person")

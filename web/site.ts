@@ -151,9 +151,12 @@ export const signInButton = (back: string) => el("a", { className: "primary", hr
 export function page(app: HTMLElement, title: string, ...kids: (Node | string | null | false | undefined)[]) {
   document.body.className = "home page"
   document.title = `${title} · Gridlings`
+  // Whoever has just changed the language is at that choice, also after what stood here while the page was loading.
+  const choosing = !!app.querySelector(".language select:focus")
   app.replaceChildren(
     el("header", { className: "page-head" }, wordmark(), el("h1", { tabIndex: -1 }, title)),
     ...kids.filter((k): k is Node | string => !!k), foot())
+  if (choosing) app.querySelector<HTMLElement>(".language select")!.focus()
 }
 /** Asks before something that cannot be undone. The harmless answer has the focus. `no`: what it says where “Cancel” could mean something else. */
 export function confirm(title: string, answer: string | { yes: string; no: string }, ...body: (Node | string)[]): Promise<boolean> {

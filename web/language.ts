@@ -45,7 +45,7 @@ export async function settle() {
   if (written === "guide") return
   // Without a connection only the languages used before are there.
   await fetchTexts(lang).catch(async (e) => {
-    for (const other of LANGS) if (await fetchTexts(other).then(() => true, () => false)) { document.documentElement.lang = other; return speak(other) }
+    for (const other of [browsers() ?? "en", ...LANGS]) if (await fetchTexts(other).then(() => true, () => false)) { document.documentElement.lang = other; return speak(other) }
     throw e
   })
 }
@@ -84,6 +84,17 @@ export function languageChoice() {
 /** On pages that the server wrote: a link to another language is a choice, and one of them may offer the language that the browser prefers. */
 export function greet() {
   const wanted = browsers()
-  for (const a of document.querySelectorAll<HTMLAnchorElement>(".languages a, a.offer")) a.addEventListener("click", () => choose(a.hreflang as Lang))
+  for (const a of document.querySelectorAll<HTMLAnchorElement>(".languages a, a.offer")) a.addEventListener("click", (e) => {
+    const lang = a.hreflang as Lang, bar = document.querySelector(".offline-bar")
+    if (!bar?.textContent || e.ctrlKey || e.metaKey || e.shiftKey) return choose(lang)
+    // Without a connection only the languages used before are there. Another one would lead to a page without the copies.
+    e.preventDefault()
+    void (async () => {
+      const here = await caches.match(a.pathname, { ignoreVary: true }).catch(() => undefined)
+      if (!here && !(await reachable())) return void (bar.textContent = t("language.offline"))
+      choose(lang)
+      location.href = a.href
+    })()
+  })
   if (!chosen() && wanted) document.querySelector(`a.offer[hreflang="${wanted}"]`)?.removeAttribute("hidden")
 }
