@@ -1,6 +1,6 @@
 import { el } from "./dom.ts"
 import { loadGallery, notIn, saveAll } from "./gallery.ts"
-import type { Info } from "./plan.ts"
+import type { PlanInfo } from "../shared/plans.ts"
 import { ask, cameBack, confirm, page, Refused, sayNow, site } from "./site.ts"
 
 /** `says`: what was just done here */
@@ -13,7 +13,7 @@ export async function openAccount(app: HTMLElement, says = "") {
   const { account, terms, shop } = s!, { id, minis, unlimited } = account!
   // Only where plans are or were sold
   const plans = shop ? await import("./plan.ts") : null
-  let plan: Info | null = null, noPlan = ""
+  let plan: PlanInfo | null = null, noPlan = ""
   try { plan = plans && (await plans.loadPlan()) } catch (e) { noPlan = `Your plan cannot be shown right now. ${(e as Error).message}` }
   const paid = plan?.contract && !plan.granted
 
@@ -52,9 +52,9 @@ export async function openAccount(app: HTMLElement, says = "") {
       el("div", {}, el("dt", {}, "Minis"), used),
       el("div", {}, el("dt", {}, "Account ID"), el("dd", {}, el("code", {}, id)))),
     el("p", {}, paid ? "Your minis stay as long as your plan runs." : unlimited ? "Your minis stay as long as you want." : `Each mini in your gallery is free for ${terms.freeDays} days from the day you keep it. Then it is read-only for ${terms.lockedDays} days, and after that it is deleted. Save your minis as files if you want to have them for longer.`),
-    el("p", {}, `We know your account only by the number GitHub gave it, not by your name or email address${shop ? ", unless you buy a plan: then we also store the email address you give us for it" : ""}. Tell the owner of this site your account ID if you need help.`),
+    el("p", {}, `We know your account only by the number GitHub gave it, not by your name or email address${shop ? ", unless you order a plan: then we also store the email address and country you enter" : ""}. Tell the owner of this site your account ID if you need help.`),
     noPlan && el("p", { role: "alert" }, noPlan),
-    plan && plans!.planSection(plan, terms.lockedDays, status, (text) => openAccount(app, text)),
+    plan && plans!.planSection(plan, terms, status, (text) => openAccount(app, text)),
     el("div", { className: "tools-row" }, el("a", { className: "primary", href: "/gallery" }, "Your gallery"),
       el("button", { type: "button", className: "secondary", onclick: leave(false) }, "Sign out"), el("button", { type: "button", className: "secondary", onclick: leave(true) }, "Sign out everywhere")),
     el("section", { "aria-labelledby": "end" }, el("h2", { id: "end" }, "Delete your account"),

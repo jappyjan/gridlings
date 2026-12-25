@@ -1,25 +1,25 @@
 // The part of the account page about the plan somebody bought. Nothing of it is there for anybody else.
 import { euro, every, planName, type Contract, type PlanInfo } from "../shared/plans.ts"
 import { el } from "./dom.ts"
-import { emailField, press, priced } from "./shop.ts"
+import type { Site } from "../shared/protocol.ts"
+import { afterwards, emailField, press, priced } from "./shop.ts"
 import { ask, confirm, onDate } from "./site.ts"
 
-export type Info = PlanInfo & { whenDeleted: number }
-export const loadPlan = () => ask<Info>("GET", "/api/plan")
+export const loadPlan = () => ask<PlanInfo>("GET", "/api/plan")
 const file = (href: string, text: string, label: string) => el("a", { href, download: "", "aria-label": label }, text)
 
 /** What the end of the account means for a plan, for the question before it. */
-export const whenDeleted = (i: Info | null): string => !i?.contract ? "" : `Your paid plan ends at once and cannot be restored.${i.contract.plan === "lifetime" ? " You lose lifetime." : " Your saved card is removed."} ${
+export const whenDeleted = (i: PlanInfo | null): string => !i?.contract ? "" : `Your paid plan ends at once and cannot be restored.${i.contract.plan === "lifetime" ? " You lose lifetime." : " Your saved card is removed."} ${
   i.whenDeleted ? (i.contract.withdrawUntil ? `This counts as a withdrawal: you get back ${euro(i.whenDeleted)}.` : `You get back ${euro(i.whenDeleted)} for the days that are left.`) : "Nothing is paid back."} Save your receipts first.`
 
 const history = (c: Contract) => c.payments.length > 0 && el("table", { className: "payments", "aria-label": `Payments for ${c.id}` },
   el("thead", {}, el("tr", {}, ...["Date", "For", "Amount", "Receipt"].map((t) => el("th", { scope: "col" }, t)))),
   el("tbody", {}, ...c.payments.map((p) => el("tr", {}, el("td", {}, onDate(p.at)), el("td", {}, p.twice ? "Paid twice" : `${planName(c.plan)}${p.from && p.until ? `, ${onDate(p.from)} to ${onDate(p.until)}` : ""}`),
-    el("td", { className: "amount" }, euro(p.amount), p.refunded > 0 && el("div", {}, `${euro(p.refunded)} refunded`)),
+    el("td", { className: "amount" }, euro(p.amount), p.refunded > (p.onItsWay ?? 0) && el("div", {}, `${euro(p.refunded - (p.onItsWay ?? 0))} refunded`), !!p.onItsWay && el("div", {}, `${euro(p.onItsWay)} on its way back`)),
     el("td", {}, file(`/api/plan/receipt/${p.id}`, "Download", `Download the receipt of ${onDate(p.at)}, ${euro(p.amount)}`))))))
 
 /** `act` runs what a button does and shows what goes wrong, `again` shows the page anew and says something. */
-export function planSection(info: Info, lockedDays: number, status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {
+export function planSection(info: PlanInfo, terms: Site["terms"], status: HTMLElement, again: (text: string) => Promise<void>): HTMLElement | null {
   const c = info.contract, ended = info.ended.filter((e) => e.payments.length)
   if (!c && !ended.length) return null
   const button = (text: string, title: string, yes: string, body: string[], path: string, done: (answer: any) => string, sent: object = {}) => {
@@ -30,7 +30,7 @@ export function planSection(info: Info, lockedDays: number, status: HTMLElement,
     return b
   }
   const fact = (k: string, ...v: (Node | string | false)[]) => el("div", {}, el("dt", {}, k), el("dd", {}, ...v))
-  const kids: (Node | false | undefined)[] = []
+  const kids: (Node | false | undefined)[] = [], left = info.granted ? [] : [afterwards(terms)]
   if (c) {
     const renews = !!c.next, change: HTMLButtonElement = el("button", { type: "button", className: "quiet", "aria-expanded": "false" }, "Change")
     const address = emailField(c.email), save = el("button", { type: "submit", className: "secondary" }, "Save address")
@@ -50,14 +50,15 @@ export function planSection(info: Info, lockedDays: number, status: HTMLElement,
         fact("Contract number", el("code", {}, c.id)),
         fact("Email address", c.email, " ", change)),
       edit,
-      c.next?.failed && el("p", { className: "urgent" }, "The last charge did not go through. Your plan goes on for now. If your card has changed, save the new one."),
-      !!c.wanted && el("p", {}, `You cancelled for ${onDate(c.wanted)}. Until then it renews. If you cancel again, it ends when the paid period is over.`),
-      !!c.endsAt && el("p", {}, "Nothing is charged any more. After your plan has ended, all your minis can still be changed for the usual free time."),
+      c.next?.failed && el("p", { className: "urgent" }, "The last charge did not go through. Your plan goes on for now. If your card has changed, save the new one. We then charge it at once."),
+      !!c.wanted && el("p", {}, `You cancelled for ${onDate(c.wanted)}. It renews until that day is covered, and ends when that period is over. If you cancel again, it ends when the period you have paid for now is over.`),
+      !!c.endsAt && el("p", {}, `Nothing is charged any more. ${info.granted ? "" : afterwards(terms)} You can buy a plan again once this one has ended, or lifetime at any time.`),
       c.plan === "lifetime" && el("p", {}, "Your minis stay for as long as Gridlings is operated. Nothing renews."),
       el("div", { className: "acts" },
-        renews && button("Cancel subscription", "Cancel your subscription?", "Cancel subscription", ["It ends when the period you have paid for is over. Until then everything stays as it is. Nothing is charged any more, and your saved card is removed at SumUp."], "/api/plan/cancel", (a: { endsAt: number }) => `Your subscription is cancelled and ends on ${onDate(a.endsAt)}. We are sending a confirmation.`),
-        c.endNow !== undefined && c.endNow > 0 && button(`End now and get ${euro(c.endNow)} back`, "End your subscription now?", "End now", [`It ends at once. You get back ${euro(c.endNow)} for the days that are left, to the card you paid with.`], "/api/plan/end-now", (a: { refund: number }) => `Your subscription has ended. You get back ${euro(a.refund)}.`),
-        !!c.withdrawUntil && button("Withdraw and get everything back", "Withdraw from the contract?", "Withdraw", [`You can do this until ${onDate(c.withdrawUntil)}. Your plan ends at once, and you get back everything you paid for it, to the card you used.`, `The usual free limits apply again. Minis that are over them are read-only, and are deleted ${lockedDays} days later at the earliest.`], "/api/plan/withdraw", (a: { refund: number }) => `You have withdrawn from the contract and get back ${euro(a.refund)}. We are sending a confirmation.`, { contract: c.id }),
+        renews && button("Cancel subscription", "Cancel your subscription?", "Cancel subscription", [c.next!.failed ? "The period you have paid for is over, so your subscription ends at once. You owe nothing." : `It ends on ${onDate(c.next!.at)}, when the period you have paid for is over. Until then everything stays as it is.`, "Nothing is charged any more, and your saved card is removed at SumUp.", ...left], "/api/plan/cancel", (a: { endsAt: number }) => `Your subscription is cancelled ${a.endsAt > Date.now() ? `and ends on ${onDate(a.endsAt)}` : "and has ended"}. We are sending a confirmation.`),
+        c.endNow !== undefined && c.endNow > 0 && button(`End now and get ${euro(c.endNow)} back`, "End your subscription now?", "End now", [`It ends at once. You get back ${euro(c.endNow)} for the days that are left, to the means of payment you used.`, ...left], "/api/plan/end-now", (a: { refund: number }) => `Your subscription has ended. You get back ${euro(a.refund)}.`),
+        !!c.withdrawUntil && button("Withdraw and get everything back", "Withdraw from the contract?", "Confirm withdrawal", [`You can do this until ${onDate(c.withdrawUntil)}. Your plan ends at once, and you get back everything you paid for it, to the means of payment you used.`, ...(info.restores ? [`Your subscription then goes on until ${onDate(info.restores)}, for the days that were left. It does not renew.`]
+          : info.granted ? [] : [`The usual free limits apply again. Minis that are over them are read-only, and are deleted ${terms.lockedDays} days later at the earliest.`])], "/api/plan/withdraw", (a: { refund: number }) => `You have withdrawn from the contract and get back ${euro(a.refund)}. We are sending a confirmation.`, { contract: c.id }),
         renews && el("a", { className: "secondary", href: "/checkout?card" }, "Use another card"),
         c.plan !== "lifetime" && info.lifetime && el("a", { className: "secondary", href: "/checkout?plan=lifetime" }, `Buy lifetime for ${euro(info.lifetime.amount)}`)),
       el("h3", {}, "Payments"), history(c) || el("p", {}, "None yet."),

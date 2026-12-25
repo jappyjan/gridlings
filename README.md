@@ -194,7 +194,8 @@ with accounts on. If one is missing, nothing is on sale and the log says at the 
 
 1. Make a backup and check that it is complete. The first start with this version changes the database, and keeps a copy of how it was.
 2. Read `shared/terms.ts` and the part about plans in `web/legal.ts`, and have them checked. They are drafts, not legal advice.
-3. Create a new API key in the developer settings of your SumUp account, and a mailbox for sending.
+3. Create a new API key in the developer settings of your SumUp account, and a mailbox for sending. With `smtp://` the mail server must offer
+   encryption, unless it runs on the same computer. For one that cannot, add `?requireTLS=false` to `SMTP_URL`.
 4. Set the variables with `PAYMENTS=1` alone. Buy lifetime yourself, look at the mails, and withdraw on `/account`: SumUp must show the refund.
 5. Then set `SUBSCRIPTIONS=1`.
 
@@ -216,7 +217,8 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
   do not work are tried again, and you get a mail.
   A refund that you make by hand at SumUp is seen before the server refunds anything itself.
 - **Public forms:** `/cancel` and `/withdraw` work without signing in, and are linked on every page. They act if number and email address
-  match. If not, you get a mail with what was typed: **look at it, and answer the person.**
+  match. If not, or if it cannot be done by itself (a late withdrawal, lifetime, a good cause), you get a mail with what was typed: **look at it, and answer the person.**
+- **Mail** waits in the database until the mail server takes it. After 30 days it is given up, and the log says how many.
 - **Afterwards:** when a subscription ends, all minis start over with `FREE_DAYS`. After a withdrawal or a charge that the bank took back they do not, but nothing is
   deleted before `LOCKED_DAYS`.
 

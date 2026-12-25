@@ -1,6 +1,6 @@
 // Drafts, for the owner of the site to review. They describe what the program does: change
 // them together with it. Who runs the site comes from the settings, never from here.
-import { WITHDRAW_DAYS } from "../shared/plans.ts"
+import { KEEP_YEARS, WITHDRAW_DAYS } from "../shared/plans.ts"
 import type { Site } from "../shared/protocol.ts"
 import { asText, terms, type Section } from "../shared/terms.ts"
 import { el } from "./dom.ts"
@@ -18,13 +18,12 @@ export async function openImprint(app: HTMLElement) {
   page(app, "Imprint", el("div", { className: "text" }, part("Who runs this site", operator(s))))
 }
 
-const section = (s: Section) => part(s.title, ...s.body.map((b) => (typeof b === "string" ? p(b) : list(...b))))
+const section = (s: Section) => { const e = part(s.title, ...s.body.map(p)); if (s.id) e.id = s.id; return e }
 
 export async function openTerms(app: HTMLElement) {
   const s = await site()
   if (!s?.shop) return page(app, "Terms", el("p", { role: "alert" }, s ? "Nothing is sold on this site." : "This page could not be loaded. Check your connection and reload it."))
   const all = terms({ operator: s.operator, terms: s.terms }), parts = all.map(section)
-  parts[all.findIndex((x) => x.title === "Right of withdrawal")]!.id = "withdrawal"
   page(app, "Terms for paid plans", el("div", { className: "text terms-text" },
     p("These terms apply if you buy a plan. Drawing, sharing and exporting are free and need no contract."), ...parts,
     el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(asText(all), "gridlings-terms.txt", "text/plain") }, "Save as text"))))
@@ -57,7 +56,7 @@ export async function openPrivacy(app: HTMLElement) {
       ...(accounts ? [p("Cookies are set only when you sign in: one for the way to GitHub and back, for ten minutes, and one that keeps you signed in for up to 30 days. Neither is used for anything else.")] : [])),
     ...(accounts ? [
       part("If you sign in",
-        p("You sign in with GitHub. GitHub (GitHub, Inc., USA) learns that you sign in here; its own privacy statement applies there. It tells us who you are, and we keep only the number of your GitHub account. We do not store your name, user name, email address, picture or GitHub's access token." + (shop ? " Only if you buy a plan do we store an email address: the one you enter there." : "")),
+        p("You sign in with GitHub. GitHub (GitHub, Inc., USA) learns that you sign in here; its own privacy statement applies there. It tells us who you are, and we keep only the number of your GitHub account. We do not store your name, user name, email address, picture or GitHub's access token." + (shop ? " Only if you order a plan do we store an email address: the one you enter there." : "")),
         p("We store:"),
         list("a random account ID and the number of your GitHub account", "when the account was created, and which limits apply to it", "which minis are yours and since when", "for each sign-in, a scrambled form of the cookie and when it runs out"),
         p("Nobody else is shown which minis are yours. People in a drawing only see that somebody keeps it."),
@@ -68,14 +67,14 @@ export async function openPrivacy(app: HTMLElement) {
           "for a subscription, a code with which SumUp can charge your saved card again. It is of no use to anybody else"),
         p("The payment is handled by SumUp, a payment company in the EU. Its form is loaded only on the page where you pay, and your card details go from there straight to SumUp, never to our server. SumUp then learns your internet address and card details, and from us the amount, the contract number and, for a subscription, a random customer number. It may set cookies in its form, and is responsible for this itself: its own privacy statement applies. When a subscription ends or is cancelled, we have SumUp remove the saved card."),
         p("We write to you only about your plan: confirmations, receipts, reminders and answers. A mail service delivers these mails for us and sees your address and their content. There is no advertising in them."),
-        p("If you use the forms to cancel or withdraw, we use what you enter to answer you. We confirm it to the address you give. If it does not match a contract, or you gave a reason, it is also sent to the owner of this site by mail."),
+        p("If you use the forms to cancel or withdraw, we use what you enter to answer you. We confirm it to the address you give. If it cannot be carried out by itself, or you gave a reason, it is also sent to the owner of this site by mail."),
         p(`Legal basis: the contract with you (Art. 6(1)(b) GDPR), and our duties to keep accounts and to take back a contract within ${WITHDRAW_DAYS} days (Art. 6(1)(c) GDPR).`))] : []),
       part("How long things stay",
         list(`A mini nobody keeps is removed ${t.anonymousHours} hours after its last change, with its history and earlier versions.`,
           `A mini in an account can be changed for ${t.freeDays} days, is then read-only for ${t.lockedDays} days, and is then deleted with its history and earlier versions. An account may have other limits.`,
           "We remember for 90 days that a mini was removed: only the codes in its links, the reason and the time, so that its links can say so.",
           "Your account stays until you delete it. You can do that yourself on the account page. It deletes the account, the number of your GitHub account, all sign-ins and all your minis at once.",
-          ...(shop ? ["What the law makes us keep about a purchase stays for 8 years after the end of the year in which the contract ended, also if you delete your account: the contract number, plan, country, prices, payments and refunds with their dates and numbers. Your email address, the confirmation and the link to your account are deleted with the account."] : []),
+          ...(shop ? ["An order that is never paid is deleted 30 days after it was closed, with the country and the email address.", `What the law makes us keep about a purchase stays for ${KEEP_YEARS} years after the end of the year in which the contract ended, also if you delete your account: the contract number, plan, country, prices, payments and refunds with their dates and numbers. Your email address, the confirmation and the link to your account are deleted with the account.`] : []),
           `Backups are made against loss of data. What was deleted stays in them for up to ${t.backupDays} days.`)),
     ] : [
       part("How long things stay", p(`Minis stay until the owner of this site removes them. Backups are made against loss of data and are kept for up to ${t.backupDays} days.`)),

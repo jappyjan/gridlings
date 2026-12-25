@@ -5,7 +5,7 @@ import type { Site } from "../shared/protocol.ts"
 import { el } from "./dom.ts"
 import { page } from "./site.ts"
 
-const FULL = new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "long" })
+const FULL = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short", hourCycle: "h23" })
 /** With the time zone: this may have to prove something. */
 export const exactly = (at: number) => FULL.format(at)
 export const priced = (plan: Plan, amount: number) => `${planName(plan)}, ${euro(amount)}${every(plan)}`
@@ -50,6 +50,8 @@ export function press(button: HTMLButtonElement, status: HTMLElement, f: () => P
     button.ariaDisabled = null
   }
 }
+/** What becomes of the minis once a subscription is over */
+export const afterwards = (t: Site["terms"]) => `After that, all your minis can be changed for another ${t.freeDays} days. They are then read-only for ${t.lockedDays} days, and are then deleted. You can save them as files at any time.`
 /** Instead of a page that needs something on sale. False if all is well. */
 export function closed(app: HTMLElement, title: string, s: Site | null): boolean {
   if (s?.shop) return false

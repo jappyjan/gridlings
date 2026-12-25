@@ -5,7 +5,7 @@ import { LIFETIME, NO_VAT } from "../shared/terms.ts"
 import { el } from "./dom.ts"
 import { notIn } from "./gallery.ts"
 import { allRight, closed, emailField, field, press } from "./shop.ts"
-import { ask, cameBack, page, sayNow, signInLink, site } from "./site.ts"
+import { ask, cameBack, onDate, page, sayNow, site } from "./site.ts"
 
 type Widget = { mount(o: Record<string, unknown>): { unmount?(): void } }
 declare global { interface Window { SumUpCard?: Widget } }
@@ -47,6 +47,7 @@ const typed = { country: "", email: "" }
 function form(app: HTMLElement, price: number, plan: Plan, info: PlanInfo, status: HTMLElement) {
   const title = "Order a plan", other = el("p", {}, el("a", { href: "/pricing" }, "Choose another plan"))
   const no = info.granted ? "Your account is unlimited already. You do not need a plan." : info.contract?.plan === "lifetime" ? "You have lifetime already."
+    : info.contract?.endsAt && plan !== "lifetime" ? `Your subscription is cancelled and ends on ${onDate(info.contract.endsAt)}. You can buy a plan again after that, or lifetime at any time.`
     : info.contract && plan !== "lifetime" ? "You have a subscription already. To change to the other one, cancel it and buy again when it has ended." : plan === "lifetime" && !info.lifetime ? "Lifetime cannot be bought right now. Write to the owner of this site." : ""
   if (no) return page(app, title, status, el("p", {}, no), el("a", { className: "primary", href: "/account" }, "Your account"))
   const { amount, credit } = plan === "lifetime" ? info.lifetime! : { amount: price, credit: 0 }
@@ -91,7 +92,12 @@ function follow(app: HTMLElement, first: Order, focus = false) {
     // Without loading the page again, so what was typed is still there. The one form can only be used once.
     history.replaceState(null, "", retry)
     typed.email ||= first.email
-    try { const [s, info] = await Promise.all([site(), ask<PlanInfo>("GET", "/api/plan")]); form(app, s!.shop!.prices[first.plan]!, first.plan, info, el("p", { role: "status", className: "status" })) } catch { location.href = retry }
+    try {
+      const [s, info] = await Promise.all([site(), ask<PlanInfo>("GET", "/api/plan")]), price = s!.shop!.prices[first.plan]
+      if (!price) throw new Error("not on sale any more")
+      form(app, price, first.plan, info, el("p", { role: "status", className: "status" }))
+      app.querySelector("h1")!.focus()
+    } catch { location.href = retry }
   }
   const failed = (title: string, text: string) => [title, el("p", {}, text), el("button", { type: "button", className: "primary", onclick: () => void again() }, "Try again")] as const
   run(app, first, focus, () => ask<Order>("POST", `/api/orders/${first.id}/check`), (o) => {
@@ -102,30 +108,32 @@ function follow(app: HTMLElement, first: Order, focus = false) {
       case "unsaved": return failed("Your card was not saved", "Nothing was charged. A subscription needs a saved card: “Save for future payments” must be on in the form.")
       case "failed": return failed("The payment did not go through", "Nothing was charged. Your bank declined it, or it was cancelled. Try again, maybe with another card.")
       case "over": return failed("This order is closed", "It was not finished in time, or you started another one. Nothing was charged.")
-      case "refunded": return ["You get this payment back", el("p", {}, "You had a plan already when it arrived, so you do not need it. We are giving back all of it, to the card you used. This can take a few days."), el("a", { className: "primary", href: "/account" }, "Your account")]
+      case "ended": return ["This plan has ended", el("p", {}, "Your receipts and what was paid back are on your account page."), el("a", { className: "primary", href: "/account" }, "Your account"), el("a", { href: "/pricing" }, "See the plans")]
+      case "refunded": return ["You get this payment back", el("p", {}, "It does not count, because you had a plan already when it arrived, or because the order was closed. We are giving back all of it, to the means of payment you used. This can take a few days."), el("a", { className: "primary", href: "/account" }, "Your account")]
       default: return null
     }
   })
 }
 
 async function anotherCard(app: HTMLElement, title: string, returned: boolean) {
+  const { contract } = await ask<PlanInfo>("GET", "/api/plan"), due = contract?.next?.failed ? euro(contract.next.amount) : ""
   const check = () => ask<Order>("POST", "/api/plan/card/check"), go = (first: Order, focus = false) => run(app, first, focus, check, (o) => {
-    if (o.state === "active") return ["Your new card is saved", el("p", {}, "From now on we charge this one. The old one is being removed at SumUp."), el("a", { className: "primary", href: "/account" }, "Your account")]
+    if (o.state === "active") return ["Your new card is saved", el("p", {}, `${due ? `We are charging the ${due} that is due to this card now.` : "From now on we charge this one."} The old one is being removed at SumUp.`), el("a", { className: "primary", href: "/account" }, "Your account")]
     if (o.state === "unsaved" || o.state === "over") return ["The card was not saved", el("p", {}, "Your card so far stays. “Save for future payments” must be on in the form."), el("a", { className: "primary", href: "/checkout?card" }, "Try again"), el("a", { href: "/account" }, "Your account")]
     return null
-  })
+  }, due ? `Saving the card charges nothing. Right after it, we charge the ${due} that is due.` : "Nothing is charged now.")
   if (returned) return go(await check())
-  if (!(await ask<PlanInfo>("GET", "/api/plan")).contract?.next) return page(app, title, el("p", {}, "You have no subscription that renews, so you need no other card."), el("a", { className: "primary", href: "/account" }, "Your account"))
+  if (!contract?.next) return page(app, title, el("p", {}, "You have no subscription that renews, so you need no other card."), el("a", { className: "primary", href: "/account" }, "Your account"))
   const status = el("p", { role: "status", className: "status" }), button: HTMLButtonElement = el("button", { type: "button", className: "primary" }, "Enter another card")
   button.onclick = press(button, status, async () => go(await ask<Order>("POST", "/api/plan/card"), true))
-  page(app, title, el("p", {}, "Your subscription is charged to the card that is saved at SumUp. You can save another one instead. Nothing is charged for this."), status, el("div", { className: "tools-row" }, button, el("a", { href: "/account" }, "Your account")))
+  page(app, title, el("p", {}, "Your subscription is charged to the card that is saved at SumUp. You can save another one instead. ", due ? `Your last payment did not go through. As soon as the new card is saved, we charge the ${due} that is due to it.` : "Nothing is charged for this."), status, el("div", { className: "tools-row" }, button, el("a", { href: "/account" }, "Your account")))
 }
 
 const UNSURE = "We cannot ask SumUp right now whether you have paid already. If you have, wait here: this page goes on by itself."
 type Ending = readonly [string, ...HTMLElement[]] | null
-function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promise<Order>, ending: (o: Order) => Ending) {
+function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promise<Order>, ending: (o: Order) => Ending, about?: string) {
   const began = Date.now(), said = el("p", { role: "status", className: "status" })
-  let shown = "", widget: ReturnType<Widget["mount"]> | undefined, timer = 0, asking = false, sent = false, over = false
+  let shown = "", widget: ReturnType<Widget["mount"]> | undefined, timer = 0, asking = false, sent = false, over = false, trouble = false
 
   const show = (title: string, focused: boolean, ...kids: (Node | string | false)[]) => {
     try { widget?.unmount?.() } catch { /* it is gone with the page anyway */ }
@@ -151,13 +159,13 @@ function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promis
       return show("One more step at your bank", focused, el("p", {}, "Your card is saved. Your bank wants you to confirm the first payment. You come back here afterwards."),
         el("form", { action: url, method }, ...Object.entries(fields).map(([name, value]) => el("input", { type: "hidden", name, value })), el("button", { type: "submit", className: "primary" }, "Continue to your bank")), said)
     }
-    show("Your payment is still being checked", focused, el("p", { role: "status" }, "This usually takes a few seconds. This page updates itself. You can also close it: your plan starts as soon as the payment has arrived, and we write to you then. If it does not arrive, nothing is charged."))
+    show("Your payment is still being checked", focused, el("p", { role: "status" }, "This usually takes a few seconds. This page updates itself. You can also close it: your plan starts as soon as the payment has arrived, and we write to you then. If it does not arrive, nothing is charged."), said)
   }
   async function pay(o: Order, focused: boolean) {
     const saves = o.state === "save", box = el("div", { id: "sumup-card" })
     show(saves ? "Save your card" : "Pay", focused,
       saves ? el("p", { className: "heed" }, "“Save for future payments” must be on in this form. Without a saved card there can be no subscription.") : false,
-      saves ? el("p", {}, location.search.startsWith("?card") ? "Nothing is charged now." : `Saving the card charges nothing. Right after it, we charge the first ${euro(o.amount)}. Your bank may ask you twice to confirm.`) : el("p", {}, `You pay ${euro(o.amount)}, once.`),
+      saves ? el("p", {}, about ?? `Saving the card charges nothing. Right after it, we charge the first ${euro(o.amount)}. Your bank may ask you twice to confirm.`) : el("p", {}, `You pay ${euro(o.amount)}, once.`),
       said, box, el("p", { className: "about" }, "This form is from SumUp, who handles the payment. Your card details go straight there."))
     try {
       await load(o.form!.script)
@@ -168,18 +176,23 @@ function run(app: HTMLElement, first: Order, focus: boolean, check: () => Promis
         if (type === "auth-screen") { sent = true; said.textContent = "Confirm it with your bank." }
         else if (type === "sent") { sent = true; said.textContent = "Checking…" }
         else if (type === "success") { sent = true; said.textContent = "Checking…"; void look() }
-        else { said.textContent = "That did not work. Check what you entered, or use another card. Nothing was charged."; void look() }
+        else { said.textContent = "That did not work. Check what you entered, or use another card. We are checking that nothing was charged."; void look() }
       } })
     } catch {
       box.hidden = true
-      said.replaceChildren("The payment form could not be loaded. Your browser or an extension may block it. Nothing was charged. ", el("button", { type: "button", className: "secondary", onclick: () => location.reload() }, "Try again"))
+      // Whoever has paid already must not hear that nothing was charged.
+      said.replaceChildren(o.unsure ? "We cannot reach SumUp right now. If you have paid already, do not pay again. Wait here: this page goes on by itself. " : "The payment form could not be loaded. Your browser or an extension may block it. ", el("button", { type: "button", className: "secondary", onclick: () => location.reload() }, "Try again"))
     }
   }
   async function look() {
     if (asking || over || !app.querySelector(".pay")) return
     clearTimeout(timer)
     asking = true
-    try { draw(await check(), true) } catch (e) { if (shown.startsWith("checking")) said.textContent = (e as Error).message }
+    try {
+      const o = await check()
+      if (trouble) { trouble = false; said.textContent = sent && o.form ? "Checking…" : "" }
+      draw(o, true)
+    } catch (e) { if (shown.startsWith("checking") || sent) { trouble = true; said.textContent = (e as Error).message } }
     asking = false
     later()
   }

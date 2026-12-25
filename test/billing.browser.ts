@@ -67,7 +67,7 @@ try {
   assert.match(anna.url(), /\/checkout\?order=GL-/)
   // Without the tick there is no subscription, and no charge.
   await save(anna, false); await heading(anna, "Your card was not saved"); assert.equal(sumup.charges.length, 0)
-  await anna.getByRole("button", { name: "Try again" }).click(); assert.equal(await anna.getByLabel("Email address").inputValue(), MAIL); assert.equal(await country.inputValue(), "DE")
+  await anna.getByRole("button", { name: "Try again" }).click(); await heading(anna, "Order a plan"); await until("the focus is on the new page", () => anna.evaluate(() => document.activeElement?.tagName === "H1")); assert.equal(await anna.getByLabel("Email address").inputValue(), MAIL); assert.equal(await country.inputValue(), "DE")
   step("a form that is not complete, a country that is not listed and a card that is not saved cost nothing")
 
   // An own mini that ran out of time is open in another tab. It can be changed as soon as the plan starts.
@@ -102,7 +102,7 @@ try {
   await anna.getByLabel("Country where you live").selectOption("DE"); await anna.getByRole("button", { name: "Order with obligation to pay" }).click(); await heading(anna, "Pay"); await shot(anna, "checkout-pay")
   await anna.getByRole("button", { name: "Pay with a card that is declined" }).click(); await heading(anna, "The payment did not go through"); await shot(anna, "checkout-declined")
   await anna.getByRole("button", { name: "Try again" }).click(); await anna.getByRole("button", { name: "Order with obligation to pay" }).click(); await heading(anna, "Pay"); await anna.getByRole("button", { name: "Pay", exact: true }).click(); await heading(anna, "Your plan is active")
-  await anna.goto(`${site}/account`); await plan.getByRole("button", { name: "Withdraw and get everything back" }).click(); await anna.getByRole("dialog").getByRole("button", { name: "Withdraw" }).click()
+  await anna.goto(`${site}/account`); await plan.getByRole("button", { name: "Withdraw and get everything back" }).click(); await anna.getByRole("dialog").getByText("Your subscription then goes on until").waitFor(); assert.doesNotMatch(await anna.getByRole("dialog").innerText(), /read-only/); await shot(anna, "account-withdraw-lifetime"); await anna.getByRole("dialog").getByRole("button", { name: "Confirm withdrawal" }).click()
   await until("withdrawn", async () => /get back €24/.test(await anna.locator("main, #app").first().innerText())); await until("the subscription is back", async () => /Ends on/.test(await plan.innerText()))
   await until("refunded", () => sumup.charges.at(-1)!.back[0] === 2400); await shot(anna, "account-after-withdrawal")
   step("lifetime instead of a subscription, and back")
@@ -144,12 +144,31 @@ try {
     // Everything has a name for screen readers.
     assert.deepEqual(await phone.evaluate(() => [...document.querySelectorAll<HTMLInputElement>("input, select, textarea")].filter((i) => !i.labels?.length && !i.ariaLabel).map((i) => i.outerHTML)), [])
   }
-  await phone.goto(`${site}/account`); await phone.getByRole("button", { name: /Withdraw and/ }).click(); await phone.getByRole("dialog").getByRole("button", { name: "Withdraw" }).click(); await until("withdrawn", async () => /get back €10/.test(await phone.locator("#app").innerText()))
+  await phone.goto(`${site}/account`); await phone.getByRole("button", { name: /Withdraw and/ }).click(); await phone.getByRole("dialog").getByRole("button", { name: "Confirm withdrawal" }).click(); await until("withdrawn", async () => /get back €10/.test(await phone.locator("#app").innerText()))
   await phone.goto(`${site}/checkout?plan=lifetime`); await phone.getByLabel("Email address").waitFor(); await fits(phone); await shot(phone, "phone-checkout")
   step("everything fits a phone")
 
   assert.deepEqual(errors, [])
+  // Who has paid never reads that nothing was charged, also if neither the server nor the page can reach SumUp.
+  const dora = await page(await context()); await dora.goto(`${site}/account`); await dora.getByRole("link", { name: "Sign in with GitHub" }).click(); await signIn(dora, 102); await order(dora, "lifetime", "dora@example.org"); await heading(dora, "Pay")
+  const doras = dora.url(); await dora.goto("about:blank"); sumup.pay([...sumup.checkouts.values()].at(-1)!.id); sumup.down = true
+  await dora.route("**/sdk.js", (r) => r.abort()); await dora.goto(doras); await dora.getByText("do not pay again").waitFor(); assert.doesNotMatch(await dora.locator("#app").innerText(), /Nothing was charged/i); await shot(dora, "checkout-unsure")
+  sumup.down = false; await dora.unroute("**/sdk.js"); await dora.reload(); await heading(dora, "Your plan is active")
+  await dora.goto(`${site}/account`); await dora.getByRole("button", { name: /Withdraw and/ }).click(); await dora.getByRole("dialog").getByRole("button", { name: "Confirm withdrawal" }).click(); await until("dora has it back", () => sumup.charges.at(-1)!.back[0] === 2500)
+  await dora.goto(doras); await heading(dora, "This plan has ended"); errors.length = 0 // the form that was blocked on purpose
+  step("somebody who paid is not told that nothing was charged, and an old link does not say that a plan runs")
+
   assert.equal(sumup.charges.filter((c) => c.amount === c.back.reduce((a, b) => a + b, 0)).length, sumup.charges.length, "every purchase of this test went back in full")
+
+  // A renewal is declined: every page says what is due and when.
+  await order(dora, "month", "dora@example.org"); await heading(dora, "Save your card"); await save(dora); await heading(dora, "Your plan is active")
+  sumup.decline = true; sql("UPDATE contracts SET paid_until = ? WHERE state = 'active' AND email = 'dora@example.org'", Date.now() - 1000); await s.advance(61_000)
+  await until("it was declined", () => sql("SELECT failing_since f FROM contracts WHERE state = 'active' AND email = 'dora@example.org'")[0].f)
+  await dora.goto(`${site}/account`); await dora.getByText("We then charge it at once").waitFor(); await shot(dora, "account-declined")
+  await dora.getByRole("button", { name: "Cancel subscription" }).click(); await dora.getByRole("dialog").getByText("ends at once. You owe nothing").waitFor(); await shot(dora, "account-declined-cancel"); await dora.getByRole("dialog").getByRole("button", { name: "Keep subscription" }).click()
+  await dora.getByRole("link", { name: "Use another card" }).click(); await dora.getByText("we charge the €1 that is due to it").waitFor(); await shot(dora, "card-due"); assert.doesNotMatch(await dora.locator("#app").innerText(), /Nothing is charged/); sumup.decline = false
+  await dora.getByRole("button", { name: "Enter another card" }).click(); await dora.getByText("Right after it, we charge the €1 that is due").waitFor(); const had = sumup.charges.length; await save(dora); await heading(dora, "Your new card is saved"); await dora.getByText("We are charging the €1 that is due").waitFor(); await until("charged", () => sumup.charges.length === had + 1)
+  step("after a declined renewal, the pages say that a new card is charged at once")
   assert.doesNotMatch(s.log.join(""), /@example|sup_sk|failed, will try/)
 } catch (e) {
   for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) { console.error(i, p.url(), (await p.locator("body").innerText().catch(() => "")).slice(0, 500)); }
