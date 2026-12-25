@@ -5,6 +5,7 @@
 import * as THREE from "three"
 import { BASE_THICKNESS, build, layout, type Body } from "../shared/solid.ts"
 import type { Doc } from "../shared/doc.ts"
+import type { Room } from "./home.ts"
 import { mesh, stage } from "./preview.ts"
 
 export const LAST = 4, TALLER = 3
@@ -100,9 +101,19 @@ function film(d: Doc) {
     put(actors, i)
     const box = new THREE.Box3()
     for (const a of actors) if (a.o.visible) box.expandByObject(a.o)
-    return { centre: box.getCenter(V()), r: box.getBoundingSphere(new THREE.Sphere()).radius * (i === 2 ? 1.2 : 0.94) }
+    const { min, max } = box, centre = box.getCenter(V())
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => V(n & 1 ? max.x : min.x, n & 2 ? max.y : min.y, n & 4 ? max.z : min.z).sub(centre))
+    return { centre, corners, r: box.getBoundingSphere(new THREE.Sphere()).radius * (i === 2 ? 1.2 : 0.94) }
   })
-  return { scene, cam, see(t: number) {
+  /** From how far away look i just fits */
+  const far = (i: number, close: boolean) => {
+    const up = Math.tan((cam.fov / 2) * (Math.PI / 180)), { r, corners } = looks[i]!
+    // The flat drawing keeps its size: it takes over from the one on the page.
+    if (!close || !i) return r / Math.sin(Math.atan(up * Math.min(1, cam.aspect)))
+    const z = from[i]!, x = V(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x)
+    return (i === 2 ? 1.17 : 1.06) * Math.max(...corners.map((c) => c.dot(z) + Math.max(Math.abs(c.dot(x)) / cam.aspect, Math.abs(c.dot(y))) / up))
+  }
+  return { scene, cam, see(t: number, close = false) {
     put(actors, t)
     // Squeezed flat, the colours lie so close together that their shadows shimmer.
     key.shadow.intensity = smootherstep(t, 0.05, 0.4)
@@ -110,39 +121,42 @@ function film(d: Doc) {
     table.visible = table.material.opacity > 0
     const i = Math.min(LAST - 1, Math.floor(t)), f = smootherstep(t - i, 0, 1), a = looks[i]!, b = looks[i + 1]!
     // While parts are in the air the camera steps back a little.
-    const r = lerp(a.r, b.r, f) * (1 + (i === 2 ? 0.22 : i === 1 ? 0.12 : 0) * Math.sin(Math.PI * (t - i)) ** 2)
-    const half = (cam.fov / 2) * (Math.PI / 180), tight = Math.min(half, Math.atan(Math.tan(half) * cam.aspect)), centre = a.centre.clone().lerp(b.centre, f)
-    cam.position.copy(from[i]!).lerp(from[i + 1]!, f).normalize().multiplyScalar(r / Math.sin(tight)).add(centre)
+    const back = lerp(far(i, close), far(i + 1, close), f) * (1 + (i === 2 ? 0.22 : i === 1 ? 0.12 : 0) * Math.sin(Math.PI * (t - i)) ** 2)
+    const centre = a.centre.clone().lerp(b.centre, f)
+    cam.position.copy(from[i]!).lerp(from[i + 1]!, f).normalize().multiplyScalar(back).add(centre)
     cam.lookAt(centre)
   } }
 }
 
-/** Shows the film in this canvas, always at the moment that `wanted` names. `left` is how much of the width belongs to the text. */
-export function play(d: Doc, canvas: HTMLCanvasElement, wanted: () => number, left: () => number, still: () => boolean) {
+/** Shows the film in this canvas, always at the moment that `wanted` names. `room` is where the figure stands meanwhile. */
+export function play(d: Doc, canvas: HTMLCanvasElement, wanted: () => number, room: (t: number) => Room, still: () => boolean) {
   const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }), { scene, cam, see } = film(d)
   gl.shadowMap.enabled = gl.localClippingEnabled = true
   gl.setPixelRatio(Math.min(devicePixelRatio, 2))
   let now = still() ? wanted() : 0, last = 0, running = false
+  const show = () => {
+    const r = room(now)
+    cam.aspect = r.w / r.h
+    // The figure stands in its room, but parts that fly past are not cut off there.
+    cam.setViewOffset(r.w, r.h, -r.x, -r.y, canvas.clientWidth, canvas.clientHeight)
+    see(now, r.close)
+    gl.render(scene, cam)
+  }
   const tick = (time: number) => {
     const to = wanted()
     // Follows softly, and as fast on every screen. A frame can be older than the scrolling that asked for it.
     now = still() || Math.abs(to - now) < 0.0005 ? to : now + (to - now) * (1 - Math.exp(-THREE.MathUtils.clamp(time - last, 0, 50) / 110))
     last = time
-    see(now)
-    gl.render(scene, cam)
+    show()
     if (now !== to) requestAnimationFrame(tick); else running = false
   }
   const wake = () => { if (!running) { running = true; last = performance.now(); requestAnimationFrame(tick) } }
   addEventListener("scroll", wake, { passive: true })
   new ResizeObserver(() => {
-    const { clientWidth: w, clientHeight: h } = canvas, from = left()
+    const { clientWidth: w, clientHeight: h } = canvas
     if (!w || !h) return
     gl.setSize(w, h, false)
-    cam.aspect = (w - from) / h
-    // The figure stands beside the text, but parts that fly past are not cut off there.
-    cam.setViewOffset(w - from, h, -from, 0, w, h)
-    see(now)
-    gl.render(scene, cam) // at once: the new size has emptied the canvas
+    show() // at once: the new size has emptied the canvas
     wake()
   }).observe(canvas)
 }
