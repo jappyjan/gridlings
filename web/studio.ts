@@ -273,8 +273,9 @@ export async function openStudio(app: HTMLElement, id: string) {
     const no = !live.online ? "You are offline. Try again once you are reconnected."
       : !live.settled ? "Your last changes are still being saved. Try again in a moment."
       : !/[^.]/.test(live.doc.cells) ? "Nothing is drawn yet, so there is nothing to print." : ""
+    // Also with a message: on a narrow screen the open menu would cover it.
+    menu.hidePopover?.()
     if (no) toast(no)
-    else menu.hidePopover?.()
     return !no
   }
   const refusal = async (r: Response | null, otherwise: string): Promise<string> => {

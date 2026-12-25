@@ -271,6 +271,7 @@ try {
   await openMenu(other.p)
   await other.p.getByRole("button", { name: "Open in Cura" }).click()
   await says(other.p, /Nothing is drawn yet/)
+  assert.ok(await other.p.locator(".menu").isHidden(), "the menu does not cover the message")
   assert.deepEqual(other.asked, [])
   await other.p.context().close()
   // In one go, so the server cannot have answered yet
