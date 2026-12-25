@@ -8,6 +8,11 @@ import { SLICERS, slicerLink, systemOf } from "../web/slicers.ts"
 import { startServer, until, visitor } from "./harness.ts"
 import { Browser, withServer } from "./visit.ts"
 
+const DAY = 86_400_000
+const unpack = async (file: string) => unzipSync(new Uint8Array(await (await fetch(file)).arrayBuffer()))
+/** The printer OrcaSlicer is told, if any */
+const printerIn = (files: Record<string, Uint8Array>) => { const f = files["Metadata/project_settings.config"]; return f && JSON.parse(new TextDecoder().decode(f)).printer_settings_id as string }
+
 test("every slicer gets the address it understands", () => {
   const file = "https://example.org/print/ab12/sir-pixel.3mf", U = "https%3A%2F%2Fexample.org%2Fprint%2Fab12%2Fsir-pixel.3mf"
   const all = (system: "mac" | "other") => SLICERS.map((s) => [s.name, slicerLink(s, file, system)])
@@ -49,7 +54,7 @@ test("a print link gives out one file for ten minutes, and nothing else", async 
     const mini = await s.create("knight"), me = visitor()
     const ask = (body: unknown, headers: Record<string, string> = me, id = mini) => fetch(`${s.url}/api/minis/${id}/print-link`, { method: "POST", body: JSON.stringify(body), headers })
     const link = async (body: unknown = {}) => { const r = await ask(body); assert.equal(r.status, 201); return ((await r.json()) as { file: string }).file }
-    const inside = async (file: string) => Object.keys(unzipSync(new Uint8Array(await (await fetch(file)).arrayBuffer())))
+    const inside = async (file: string) => Object.keys(await unpack(file))
     const settings = (names: string[]) => names.filter((n) => /^Metadata\/.*\.config$/.test(n)).length
 
     const file = await link(), name = file.split("/").at(-1)!
@@ -62,7 +67,10 @@ test("a print link gives out one file for ten minutes, and nothing else", async 
       await r.arrayBuffer()
     }
     assert.equal(settings(await inside(file)), 0)
-    assert.ok(settings(await inside(await link({ orca: "h2s" }))) > 0)
+    assert.match(printerIn(await unpack(await link({ orca: "h2s" })))!, /H2S/); assert.match(printerIn(await unpack(await link({ orca: "a1mini" })))!, /A1 mini/)
+    // Behind a proxy it is the address people see
+    const seen = await ask({}, { ...me, "x-forwarded-proto": "https", "x-forwarded-host": "pixels.example" })
+    assert.match(((await seen.json()) as { file: string }).file, /^https:\/\/pixels\.example\/print\//)
     for (const orca of ["nope", "__proto__", "toString", 1, null, ["h2s"], { toString: 1 }]) assert.equal(settings(await inside(await link({ orca }))), 0)
     assert.equal(settings(await inside(await link(null))), 0)
 
@@ -81,9 +89,16 @@ test("a print link gives out one file for ten minutes, and nothing else", async 
     assert.equal((await fetch(file)).status, 200)
     await s.advance(61_000)
     await gone(file)
-    // Guessing counts like any other wrong link
-    const guesses = await Promise.all(Array.from({ length: 40 }, () => fetch(invented, { headers: me }).then((r) => r.status)))
-    assert.ok(guesses.includes(429))
+    // Guessing is limited, but a slicer that keeps trying an old link does not lock anyone out of their minis
+    const eager = visitor(), many = (n: number, url: string, headers: Record<string, string>) => Promise.all(Array.from({ length: n }, () => fetch(url, { headers }).then((r) => r.text())))
+    assert.ok((await many(33, invented, eager)).some((t) => /Too many wrong links/.test(t)))
+    assert.equal((await fetch(`${s.url}/api/minis/${mini}`, { headers: eager })).status, 200)
+    // Making files is limited too
+    assert.ok((await many(40, await link(), visitor())).some((t) => /Too many requests/.test(t)))
+    // So many links for one visitor. Others can still have one of the same mini.
+    const busy = visitor(), answers = await Promise.all(Array.from({ length: LIMITS.visitorPrintLinks + 1 }, () => ask({}, busy)))
+    assert.deepEqual(answers.map((r) => r.status).filter((c) => c !== 201), [429]); assert.match(await answers.find((r) => r.status === 429)!.text(), /Too many print links/)
+    assert.equal((await ask({}, visitor())).status, 201)
   } finally { await s.stop() }
 })
 
@@ -99,4 +114,17 @@ test("whoever may only look can open the mini in a slicer, and a replaced link t
   assert.equal(r.status, 404); assert.match(text, /does not work any more/); assert.ok(!text.includes(id))
   assert.equal((await fetch(drawn)).status, 200)
   assert.equal((await eve.go("POST", `/api/minis/${view}/print-link`, {})).status, 404)
+}))
+
+test("a read-only mini can be opened in a slicer, a removed one cannot", () => withServer(async (s) => {
+  const anna = await new Browser(s).signIn(101), { id } = await anna.create("knight"), ask = () => anna.go("POST", `/api/minis/${id}/print-link`, {})
+  await s.advance(91 * DAY)
+  await anna.signIn(101)
+  assert.equal((await anna.life(id)).life.state, "locked")
+  const made = await ask()
+  assert.equal(made.status, 201); assert.equal((await fetch(made.body.file)).status, 200)
+  assert.equal((await anna.go("DELETE", `/api/gallery/${id}`)).status, 200)
+  const r = await fetch(made.body.file), text = await r.text()
+  assert.equal(r.status, 410); assert.match(r.headers.get("content-type")!, /text\/plain/); assert.match(text, /deleted by its owner/); assert.ok(!text.includes(id))
+  assert.equal((await ask()).status, 410)
 }))
