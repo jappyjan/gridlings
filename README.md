@@ -252,10 +252,13 @@ notice: their receipt comes from Gridlings, and nothing waits for Invoice Ninja.
 They hold the day, amount, plan, period, contract number, the buyer's country, SumUp's transaction and the note about § 19 UStG. **Not** the email address,
 the account or anything about the card. The privacy page mentions the copy while it is on. SumUp's fees and payouts are not copied.
 
-- Nothing is entered twice: the server looks for the number first. An entry that you delete there is not made again, unless you purge it, and one that you change is left alone.
-- If Invoice Ninja does not answer, it is tried again, at least every 6 hours. After 3 days you get one mail.
+- Nothing is entered twice: the server looks for the number first. An entry that you delete or change there is left alone. Only one that you
+  purge comes back, and only after you restore an older backup here.
+- If Invoice Ninja does not answer, it is tried again, at least every 6 hours. After 3 days you get a mail, and then one a month while it lasts.
 - Whether Invoice Ninja mails *you* about new invoices and payments is up to your own notification settings there.
-- The server deletes nothing there, also not when it deletes its own records after 8 years.
+- Leave the public notes of the customer empty: Invoice Ninja puts them in place of the note about § 19 UStG.
+- The server deletes nothing there. The privacy page says that the copies stay as long as the records here, 8 years after the end of the year in
+  which the contract ended, so delete them there after that.
 
 ### After restoring a backup
 
