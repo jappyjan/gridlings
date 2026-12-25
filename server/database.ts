@@ -106,8 +106,8 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
     ALTER TABLE refunds ADD COLUMN copied_at INTEGER;
     ALTER TABLE refunds ADD COLUMN copy_tries INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE refunds ADD COLUMN copy_at INTEGER NOT NULL DEFAULT 0;
-    CREATE INDEX payments_copy ON payments (copy_tries, copy_at) WHERE copied_at IS NULL AND amount > 0 AND state IN ('paid', 'extra');
-    CREATE INDEX refunds_copy ON refunds (copy_tries, copy_at) WHERE copied_at IS NULL AND state = 'done';
+    CREATE INDEX payments_copy ON payments (copy_at) WHERE copied_at IS NULL AND amount > 0 AND state IN ('paid', 'extra');
+    CREATE INDEX refunds_copy ON refunds (copy_at) WHERE copied_at IS NULL AND state = 'done';
   `),
 ]
 

@@ -90,7 +90,7 @@ export class InvoiceNinja {
 
 /** What waits, one after the other. `n`: which refund of its payment it is */
 type Waiting = { id: number; contract: string; plan: Plan; price: number; credit: number; country: string; provider: Provider; kind: string; state: string; reference: string; tx: string | null
-  at: number; amount: number; covers_from: number | null; covers_until: number | null; n: number; tries: number }
+  at: number; amount: number; covers_from: number | null; covers_until: number | null; n: number; tries: number; copy_at: number }
 const FAILING = "copies_failing_since", TOLD = "copies_told", TELL_MS = 3 * DAY, AGAIN_MS = 30 * DAY
 const later = (tries: number) => Date.now() + Math.min(6 * HOUR, 5 * MINUTE * 2 ** tries)
 
@@ -98,19 +98,20 @@ export class Copies {
   #accounts: Accounts
   #contracts: Contracts
   #ninja: InvoiceNinja
-  /** How often in a row nothing worked at all */
+  /** How often in a row it did not answer as it should, and until when it is left alone for that. Not stored: after a restart one more try does no harm. */
   #down = 0
+  #until = 0
   constructor(accounts: Accounts, contracts: Contracts, ninja: InvoiceNinja) { this.#accounts = accounts; this.#contracts = contracts; this.#ninja = ninja }
 
   #next(q: Q): { of: "payments" | "refunds"; w: Waiting } | undefined {
     const fields = "c.plan, c.price, c.credit, p.contract, p.country, p.provider, p.kind, p.state, p.reference, p.tx, p.covers_from, p.covers_until", now = Date.now()
-    const w = q(`SELECT p.id, ${fields}, p.paid_at AS at, p.amount, 0 AS n, p.copy_tries AS tries FROM payments p JOIN contracts c ON c.id = p.contract
-      WHERE p.copied_at IS NULL AND p.amount > 0 AND p.state IN ('paid', 'extra') AND p.copy_at <= ? ORDER BY p.copy_tries, p.copy_at, p.id LIMIT 1`).get(now) as Waiting | undefined
+    const w = q(`SELECT p.id, ${fields}, p.paid_at AS at, p.amount, p.copy_at, 0 AS n, p.copy_tries AS tries FROM payments p JOIN contracts c ON c.id = p.contract
+      WHERE p.copied_at IS NULL AND p.amount > 0 AND p.state IN ('paid', 'extra') AND p.copy_at <= ? ORDER BY p.copy_at, p.id LIMIT 1`).get(now) as Waiting | undefined
     // A refund follows its payment.
-    const r = q(`SELECT r.id, ${fields}, r.done_at AS at, r.amount, (SELECT count(*) FROM refunds o WHERE o.payment = r.payment AND o.id <= r.id) AS n, r.copy_tries AS tries FROM refunds r JOIN payments p ON p.id = r.payment JOIN contracts c ON c.id = p.contract
-      WHERE r.copied_at IS NULL AND r.state = 'done' AND r.copy_at <= ? AND p.copied_at IS NOT NULL ORDER BY r.copy_tries, r.copy_at, r.id LIMIT 1`).get(now) as Waiting | undefined
-    // Whatever was tried least goes first. An entry that never works must not keep the others from their turn.
-    return r && (!w || r.tries < w.tries) ? { of: "refunds", w: r } : w && { of: "payments", w }
+    const r = q(`SELECT r.id, ${fields}, r.done_at AS at, r.amount, r.copy_at, (SELECT count(*) FROM refunds o WHERE o.payment = r.payment AND o.id <= r.id) AS n, r.copy_tries AS tries FROM refunds r JOIN payments p ON p.id = r.payment JOIN contracts c ON c.id = p.contract
+      WHERE r.copied_at IS NULL AND r.state = 'done' AND r.copy_at <= ? AND p.copied_at IS NOT NULL ORDER BY r.copy_at, r.id LIMIT 1`).get(now) as Waiting | undefined
+    // Whatever did not work goes to the end of the line, so an entry that never works does not keep the others from their turn.
+    return r && (!w || r.copy_at < w.copy_at) ? { of: "refunds", w: r } : w && { of: "payments", w }
   }
   #entry(w: Waiting): Entry {
     const plan = `Gridlings, ${planName(w.plan).toLowerCase()}, contract ${w.contract}${w.covers_from && w.covers_until ? `, ${date(w.covers_from)} to ${date(w.covers_until)}` : ""}`
@@ -122,7 +123,7 @@ export class Copies {
 
   async run() {
     const accounts = this.#accounts
-    while (accounts.latest) {
+    while (accounts.latest && Date.now() >= this.#until) {
       const next = accounts.books((q) => this.#next(q))
       if (!next) break
       const { of, w } = next
@@ -135,12 +136,11 @@ export class Copies {
         complain(e.message, `${e.message}. ${this.#entry(w).number} is not copied yet, and is tried again.`)
         accounts.books((q) => {
           q(`UPDATE ${of} SET copy_tries = copy_tries + 1 WHERE id = ?`).run(w.id)
-          // Maybe nothing works at the moment, so the others wait as well.
-          if (e instanceof Unsure) for (const all of ["payments", "refunds"]) q(`UPDATE ${all} SET copy_at = max(copy_at, ?) WHERE copied_at IS NULL`).run(later(this.#down))
-          q(`UPDATE ${of} SET copy_at = ? WHERE id = ?`).run(later(e instanceof Unsure ? Math.max(w.tries, this.#down) : w.tries), w.id)
+          q(`UPDATE ${of} SET copy_at = ? WHERE id = ?`).run(later(w.tries), w.id)
           this.#failing(q, e.message, this.#entry(w).number)
         })
-        if (e instanceof Unsure) { this.#down++; return }
+        // Maybe nothing works at the moment, so the others wait as well.
+        if (e instanceof Unsure) this.#until = later(this.#down++)
       }
     }
     accounts.books((q) => { if (!["payments", "refunds"].some((t) => q(`SELECT 1 FROM ${t} WHERE copied_at IS NULL AND copy_tries > 0`).get())) q("DELETE FROM meta WHERE key IN (?, ?)").run(FAILING, TOLD) })

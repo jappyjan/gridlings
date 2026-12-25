@@ -232,3 +232,11 @@ test("the database that is live now is upgraded, and a copy of it stays", async 
 test("a price with cents that a computer cannot hold exactly", async () => {
   const { s, n } = await shop(true, { PRICE_LIFETIME: "19.99" }); s.price.lifetime = 1999; await s.buy(s.login(), "lifetime"); assert.equal(n.payments.length, 1); tidy(n)
 })
+
+test("after a long outage, an entry that never works does not keep back what waited", async () => {
+  const { s, n } = await shop(); n.down = true; const id = await s.buy(s.login(1), "lifetime"); for (let i = 0; i < 40; i++) await s.pass(6 * HOUR)
+  n.asked.length = 0; for (let i = 0; i < 48; i++) await s.pass(HOUR); assert.ok(n.asked.length <= 10, `${n.asked.length}`)
+  const bad = await s.buy(s.login(2), "lifetime"); n.breaks = `${bad}-F1-1`; n.down = false
+  for (let i = 0; i < 20; i++) await s.pass(HOUR)
+  assert.deepEqual(n.payments.map((p) => p.number), [`${id}-F1-1`])
+})
