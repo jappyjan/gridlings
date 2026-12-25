@@ -22,6 +22,11 @@ export const RETRY_DAYS = [3, 7, 14]
 /** Yearly subscribers are reminded so many days ahead. */
 export const REMIND_DAYS = 7
 
+/** Bookkeeping needs a contract for so many full years after the one it ended in. */
+export const KEEP_YEARS = 8
+/** After these ends of a contract, all minis start over with their free time. Not after getting the money back. */
+export const startsOver = (why: unknown) => why === "cancelled" || why === "unpaid"
+
 /** What was paid for the days that are left, rounded in favour of whoever paid. A day that has only begun counts as left. */
 export function unused(paid: number, from: number, until: number, now: number): number {
   const days = Math.round((until - from) / DAY), left = Math.min(days, Math.max(0, Math.ceil((until - now) / DAY)))
@@ -36,7 +41,7 @@ export function addMonths(from: number, months: number): number {
 
 // ---- what the pages are told ----
 
-export type Payment = { id: number; at: number; amount: number; refunded: number; from?: number; until?: number; twice?: boolean }
+export type Payment = { id: number; at: number; amount: number; refunded: number; /** Of that, what the provider has not confirmed yet */ onItsWay?: number; from?: number; until?: number; twice?: boolean }
 export type Contract = {
   id: string; plan: Plan; price: number; startedAt: number; email: string
   /** The next charge. `failed`: the last try did not work; the plan goes on meanwhile. */
@@ -50,16 +55,17 @@ export type Contract = {
   endNow?: number
   payments: Payment[]
 }
-/** GET /api/plan. `ended`: for their receipts. `lifetime`: what it costs this person now, if it is on sale for them. */
-export type PlanInfo = { granted: boolean; contract?: Contract; ended: Contract[]; lifetime?: { amount: number; credit: number } }
+/** GET /api/plan. `ended`: for their receipts. `lifetime`: what it costs this person now, if it is on sale for them.
+ * `whenDeleted`: what goes back if the account is deleted now. `restores`: until when the subscription from before lifetime goes on after a withdrawal. */
+export type PlanInfo = { granted: boolean; contract?: Contract; ended: Contract[]; lifetime?: { amount: number; credit: number }; whenDeleted: number; restores?: number }
 /** What a page has to do next for an order. */
 export type Order = {
   id: string; plan: Plan; amount: number; email: string
   /**
    * save: SumUp's form saves the card, nothing is charged yet. pay: its form takes the payment. confirm: the bank wants to ask.
-   * checking: not known yet. unsaved: the card was not saved. failed: declined. over: too late or given up. refunded: paid twice.
+   * checking: not known yet. unsaved: the card was not saved. failed: declined. over: too late or given up. refunded: paid twice. ended: it was a plan once.
    */
-  state: "save" | "pay" | "confirm" | "checking" | "active" | "unsaved" | "failed" | "over" | "refunded"
+  state: "save" | "pay" | "confirm" | "checking" | "active" | "unsaved" | "failed" | "over" | "refunded" | "ended"
   form?: Form
   /** The provider could not be asked just now, so somebody who has paid may see the form again. */
   unsure?: boolean

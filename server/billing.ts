@@ -1,12 +1,12 @@
 // Brings contracts.ts and the provider together: takes orders, and once a minute charges, refunds and looks at what is
 // still open. Whatever is done at the provider is written down before, so after a crash it is clear what to ask about.
 import { randomBytes } from "node:crypto"
-import { isPlan, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
+import { isPlan, WITHDRAW_DAYS, type Contract, type Order, type PlanInfo, type Prices } from "../shared/plans.ts"
 import type { Account, Accounts } from "./accounts.ts"
 import { cleanEmail, cleanNumber, Contracts, sameEmail, type Pay, type Q, type Row } from "./contracts.ts"
 import * as letters from "./letters.ts"
 import type { From } from "./letters.ts"
-import { complain, Refusal, strangers } from "./limits.ts"
+import { addresses, complain, noticeMail, Refusal, strangers } from "./limits.ts"
 import { Post } from "./post.ts"
 import type { Shop } from "./settings.ts"
 import { SumUp } from "./sumup.ts"
@@ -22,6 +22,18 @@ export const NOTIFY = "/api/sumup"
 type Refund = { id: number; payment: number; amount: number; state: "due" | "sent"; sent_at: number | null; tries: number }
 const later = (tries: number, least = 10 * MINUTE) => Date.now() + Math.min(DAY, least * 2 ** tries)
 
+/** A job that never runs twice at the same time. Whoever asks meanwhile gets another round. */
+class Rounds {
+  #job: () => Promise<void>
+  #running?: Promise<void>
+  #again = false
+  constructor(job: () => Promise<void>) { this.#job = job }
+  run(): Promise<void> {
+    if (this.#running) { this.#again = true; return this.#running }
+    return (this.#running = (async () => { do { this.#again = false; await this.#job() } while (this.#again) })().finally(() => { this.#running = undefined }))
+  }
+}
+
 export class Billing {
   readonly contracts: Contracts
   readonly shop: Shop
@@ -32,20 +44,21 @@ export class Billing {
   /** A plan began or ended: open minis may have become editable, or read-only. */
   #changed: () => void
   #seen = false
-  #running?: Promise<void>
-  #again = false
+  // Mail has nothing to do with the provider: neither waits for the other.
+  #money = new Rounds(() => this.#round())
+  #mail = new Rounds(() => this.#deliver())
   #turns = new Map<string, Promise<unknown>>()
   /** Where banks want to ask their customers. Not stored: it is of use for a few minutes only. */
   #steps = new Map<number, NonNullable<Order["step"]>>()
   #looked = new Map<number, number>()
 
-  constructor(accounts: Accounts, shop: Shop, changed: () => void, till?: Till) {
+  constructor(accounts: Accounts, shop: Shop, changed: () => void) {
     this.#accounts = accounts
     this.shop = shop
     this.#changed = changed
     this.#from = { url: accounts.config?.url ?? "", operator: accounts.operator }
     this.contracts = new Contracts(this.#from, shop.owner)
-    this.#till = till ?? (shop.sumup && new SumUp(shop.sumup))
+    this.#till = shop.sumup && new SumUp(shop.sumup)
     if (accounts.config && shop.smtp && shop.from) this.#post = new Post(accounts, shop.smtp, shop.from, accounts.config.url)
     if (shop.missing.length) console.error(`Paid plans are not on sale. Missing or wrong: ${shop.missing.join(", ")}.`)
   }
@@ -72,9 +85,8 @@ export class Billing {
 
   // ---- buying ----
 
-  /** What lifetime costs somebody with a subscription */
-  #lifetime(c: Row | undefined, now = Date.now()): PlanInfo["lifetime"] {
-    const price = this.shop.prices.lifetime
+  /** What lifetime costs somebody, who may have a subscription. `price`: without one */
+  #lifetime(price: number | undefined, c: Row | undefined, now = Date.now()): PlanInfo["lifetime"] {
     if (!price || !this.#till || c?.plan === "lifetime") return undefined
     const credit = c ? this.contracts.left(c, now) : 0
     return price - credit >= 100 ? { amount: price - credit, credit } : undefined
@@ -83,7 +95,8 @@ export class Billing {
   /** `seen`: the price on the page. Closes an earlier order of the same person first, so there is never more than one. */
   order(me: Account, wish: { plan?: unknown; country?: unknown; email?: unknown; amount?: unknown }): Promise<Order> {
     return this.#alone(`account ${me.id}`, async () => {
-      const { plan } = wish, email = cleanEmail(wish.email), till = this.#needTill()
+      const { plan } = wish, email = cleanEmail(wish.email)
+      this.#needTill()
       if (!this.selling) throw new Refusal(409, "Nothing is on sale at the moment.")
       const offer = offers(wish.country, this.shop.prices)
       if (!offer) throw new Refusal(403, "Paid plans are only available in the EU for now. You can go on using Gridlings for free.")
@@ -91,7 +104,10 @@ export class Billing {
       if (!isPlan(plan) || !price) throw new Refusal(409, "This plan is not on sale at the moment.")
       if (!email) throw new Refusal(400, "Enter an email address like name@example.com. We send the confirmation there.")
       const before = this.#books((q) => this.contracts.of(q, me.id, "open"))
-      if (before) await this.#alone(before.id, () => this.#abandon(before.id))
+      if (before) try { await this.#alone(before.id, () => this.#abandon(before.id)) } catch (e) {
+        this.#say(e)
+        throw new Refusal(503, "We cannot check your earlier order right now. If you have paid it, do not pay again. Otherwise try again in a few minutes.")
+      }
       const made = this.#books((q) => {
         const now = this.contracts.of(q, me.id, "active")
         if (this.contracts.granted(q, me.id)) throw new Refusal(409, "Your account is unlimited already, because the owner of this site lifted its limits. You do not need a plan.")
@@ -99,7 +115,7 @@ export class Billing {
         if (now && plan !== "lifetime") throw new Refusal(409, "You have a subscription already. To change to the other one, cancel it and buy again when it has ended.")
         if (now && this.contracts.payments(q, now.id).some((p) => p.kind === "renewal" && (p.state === "new" || p.state === "open"))) throw new Refusal(409, "Your subscription is being renewed right now. Try again in half an hour.")
         if (this.contracts.of(q, me.id, "open")) throw new Refusal(409, "Another order is open. Close it first, or try again in a few minutes.")
-        const total = plan === "lifetime" ? this.#lifetime(now) : { amount: price, credit: 0 }
+        const total = plan === "lifetime" ? this.#lifetime(price, now) : { amount: price, credit: 0 }
         if (!total) throw new Refusal(409, "Lifetime cannot be bought right now, because the time left in your subscription is worth as much. Write to the owner of this site.")
         if (wish.amount !== total.amount) throw new Refusal(409, "The price has changed. Reload the page and check it before you order.")
         const c = this.contracts.open(q, { account: me.id, provider: offer.provider, country: wish.country as string, email, plan, price, replaces: now, customer: `gridlings-${randomBytes(12).toString("hex")}` })
@@ -108,7 +124,6 @@ export class Billing {
       })
       return this.#alone(made.c.id, async () => {
         try {
-          if (plan !== "lifetime") await till.customer(made.c.customer!)
           await this.#prepare(made.p, made.c)
         } catch (e) {
           this.#say(e)
@@ -124,10 +139,12 @@ export class Billing {
   async #prepare(p: Pay, c: Row): Promise<Pay> {
     if (p.checkout) return p
     const { url } = this.#from, card = p.kind === "card", https = url.startsWith("https:")
+    // Known already does no harm, and after a crash nobody knows whether it is.
+    if (card) await this.#needTill().customer(c.customer!)
     const checkout = await this.#needTill().prepare({
       reference: p.reference, amount: p.amount, about: card ? `Gridlings ${c.id}: save card` : `Gridlings ${c.id}`, customer: c.plan === "lifetime" ? undefined : c.customer!, save: card,
       // By our own clock it is over earlier, so the provider's is only a safety net.
-      until: p.valid_until + HOUR, back: p.kind === "renewal" ? undefined : `${url}/checkout?${card && c.state === "active" ? "card" : `order=${c.id}`}`, notify: https ? url + NOTIFY : undefined,
+      until: Math.max(p.valid_until, Date.now()) + HOUR, back: p.kind === "renewal" ? undefined : `${url}/checkout?${card && c.state === "active" ? "card" : `order=${c.id}`}`, notify: https ? url + NOTIFY : undefined,
     })
     return this.#books((q) => { this.contracts.opened(q, p, checkout); return this.contracts.payment(q, p.id)! })
   }
@@ -149,15 +166,18 @@ export class Billing {
       if (open && this.#mayLook(open.id)) seen = await this.#settle(open.id).catch((e) => { this.#say(e); unsure = true; return undefined })
       c = mine()
       const last = this.#books((q) => this.contracts.payments(q, id)).at(-1)
-      if (c.state === "open" && c.card && last?.kind === "card" && last.state === "paid") await this.#chargeFirst(c).catch((e) => this.#say(e))
+      // The card is saved, and nothing was charged to it yet. Also if that did not work a moment ago.
+      const goesOn = last?.kind === "card" ? last.state === "paid" : last?.kind === "first" && !last.sent_at && (last.state === "new" || last.state === "open")
+      if (c.state === "open" && c.card && goesOn) await this.#chargeFirst(c, last!).catch((e) => this.#say(e))
       const o = this.#show(id, seen)
       return unsure && o.form ? { ...o, unsure } : o
     })
   }
-  async #chargeFirst(c: Row) {
-    let p = this.#books((q) => this.contracts.try(q, c, "first", 1, c.price - c.credit, BANK_MS))
+  async #chargeFirst(c: Row, last: Pay) {
+    let p = last.kind === "first" ? last : this.#books((q) => this.contracts.try(q, c, "first", 1, c.price - c.credit, BANK_MS))
     p = await this.#prepare(p, c)
-    if (!this.#books((q) => this.contracts.claim(q, p))) return
+    // The account may have been deleted meanwhile.
+    if (!this.#books((q) => this.contracts.get(q, c.id)!.state === "open" && this.contracts.claim(q, p))) return
     try {
       const step = await this.#needTill().charge(p.checkout!, c.customer!, c.card!, true)
       if (step) return void this.#steps.set(p.id, step)
@@ -171,8 +191,8 @@ export class Billing {
     if (c.state === "active") return order("active")
     if (p.state === "failed") return order(p.kind === "card" ? "unsaved" : "failed")
     if (c.why === "double") return order("refunded")
-    if (c.state === "ended") return order(c.started_at ? "active" : "over")
-    if (p.kind === "first" && p.sent_at) { const step = this.#steps.get(p.id); return step ? order("confirm", { step }) : order("checking") }
+    if (c.state === "ended") return order(c.started_at ? "ended" : "over")
+    if (p.kind === "first" && (p.sent_at || c.plan !== "lifetime")) { const step = this.#steps.get(p.id); return step ? order("confirm", { step }) : order("checking") }
     if (!p.checkout || p.state === "paid") return order("checking")
     if (seen === "failed") return order("failed")
     return order(p.kind === "card" ? "save" : "pay", { form: this.#needTill().form(p.checkout) })
@@ -220,7 +240,8 @@ export class Billing {
   info(me: Account): PlanInfo {
     return this.#books((q) => {
       const now = Date.now(), c = this.contracts.of(q, me.id, "active"), granted = this.contracts.granted(q, me.id)
-      return { granted, ...(c && { contract: this.contracts.view(q, c, now) }), ended: this.contracts.ended(q, me.id).map((e): Contract => this.contracts.view(q, e, now)), ...(!granted && { lifetime: this.#lifetime(c, now) }) }
+      return { granted, ...(c && { contract: this.contracts.view(q, c, now) }), ended: this.contracts.ended(q, me.id).map((e): Contract => this.contracts.view(q, e, now)), ...(!granted && { lifetime: this.#lifetime(this.shop.prices.lifetime, c, now) }),
+        whenDeleted: this.contracts.whenDeleted(q, me.id), ...(c && { restores: this.contracts.restores(q, c, now) }) }
     })
   }
   /** All of it happens at once in the database. The provider is told right after. */
@@ -240,19 +261,23 @@ export class Billing {
     if (!email) throw new Refusal(400, "Enter an email address like name@example.com.")
     return this.#act(me, (q, c) => {
       if (c.email === email) return email
-      this.contracts.send(q, c.email, letters.newAddress(this.#from, c))
+      // Each change writes to the address so far. Another spelling of the same one is no change.
+      if (!sameEmail(c.email, email)) {
+        if (!addresses.take(me.id)) throw new Refusal(429, "You have changed the address several times already. Try again in a few hours.")
+        this.contracts.send(q, c.email, letters.newAddress(this.#from, c))
+      }
       q("UPDATE contracts SET email = ? WHERE account = ?").run(email, me.id)
       return email
     })
   }
-  whenDeleted(me: Account) { return this.#books((q) => this.contracts.whenDeleted(q, me.id)) }
 
   /** The public forms. Nothing they return or throw tells whether there is such a contract. */
-  notice(n: { what: "cancellation" | "withdrawal"; contract: unknown; email: unknown; name?: string; cause?: string; wanted?: number }, mayWriteToStrangers: () => boolean): { at: number; contract: string } {
+  notice(n: { what: "cancellation" | "withdrawal"; contract: unknown; email: unknown; name?: string; cause?: string; wanted?: number; now?: boolean }, mayWriteToStrangers: () => boolean): { at: number; contract: string } {
     const email = cleanEmail(n.email), id = cleanNumber(n.contract), at = Date.now()
-    if (!email) throw new Refusal(400, "Enter the email address you gave us when you bought the plan, like name@example.com.")
+    if (!email) throw new Refusal(400, "Enter the email address that our mails about your plan go to, like name@example.com.")
     this.#books((q) => {
-      const found = this.contracts.get(q, id), c = found && sameEmail(found.email, email) ? found : undefined
+      // Nobody has paid for an order that never began, so anybody may have entered any address there.
+      const found = this.contracts.get(q, id), c = found?.started_at && sameEmail(found.email, email) ? found : undefined
       const own = `${n.name ? `\n\nName: ${n.name}` : ""}${n.cause ? `\n\nFor good cause: ${n.cause}` : ""}`
       const typed = [`Contract number: ${typeof n.contract === "string" ? n.contract.slice(0, 100) : ""}`, `Email address: ${email}`, `Received: ${letters.time(at)}`, ...(n.wanted ? [`Wanted for: ${letters.date(n.wanted)}`] : []), ...(n.name ? [`Name: ${n.name}`] : []), ...(n.cause ? [`Reason: ${n.cause}`] : [])].join("\n")
       const ask = (why: string) => this.contracts.tellOwner(q, `${n.what} to look at`, `Somebody sent a ${n.what} with the public form. ${why}`, typed)
@@ -263,15 +288,18 @@ export class Billing {
         if (mayWriteToStrangers()) this.contracts.send(q, email, letters.received(this.#from, n.what, at))
         return
       }
-      const leave = (about: string, why: string) => { ask(why); this.contracts.send(q, c.email, letters.receivedFor(this.#from, c, n.what, at, about, own)) }
+      // Sent again and again, it still counts, but does not fill anybody's mailbox.
+      const answers = noticeMail.take(c.id)
+      const leave = (about: string, why: string) => { if (!answers) return; ask(why); this.contracts.send(q, c.email, letters.receivedFor(this.#from, c, n.what, at, about, own)) }
       if (c.state !== "active") return leave("This contract has ended already, or never began. Somebody looks at your message and writes to you if there is more to do.", `Contract ${c.id} is not active (${c.why ?? c.state}). Nothing was done.`)
       if (n.what === "withdrawal") {
         if (this.contracts.mayWithdraw(c, at)) return void this.contracts.withdraw(q, c, false, own)
-        return leave("This happens by itself only within 14 days after you bought the plan. Somebody looks at your message and writes to you.", `The 14 days for contract ${c.id} are over. Nothing was done: please decide and answer.`)
+        return leave(`This happens by itself only within ${WITHDRAW_DAYS} days after you bought the plan. Somebody looks at your message and writes to you.`, `The ${WITHDRAW_DAYS} days for contract ${c.id} are over. Nothing was done: please decide and answer.`)
       }
       if (c.plan === "lifetime") return leave("Your lifetime plan is paid once and does not renew, so nothing will be charged. Somebody looks at your message and writes to you.", `Contract ${c.id} is lifetime. Nothing was done: please decide and answer.`)
-      this.contracts.cancel(q, c, n.wanted, own)
-      if (n.cause) ask(`It is for good cause. Contract ${c.id} was cancelled for the end of the paid period. Please decide whether it has to end earlier, and answer.`)
+      if (n.now && this.contracts.mayEndNow(c, at)) return void this.contracts.endNow(q, c, false, own)
+      const ends = this.contracts.cancel(q, c, n.wanted, own + (n.cause ? "\n\nSomebody looks at whether your contract has to end earlier because of it, and writes to you." : ""), answers)
+      if (n.cause && answers) ask(`It is for good cause. Contract ${c.id} ${ends ? `ends on ${letters.time(ends)}, with the paid period` : `renews until ${letters.date(n.wanted!)}, as the person asked`}. Please decide whether it has to end earlier, and answer.`)
     })
     this.#changed()
     this.kick()
@@ -305,15 +333,18 @@ export class Billing {
     if (p.state === "paid" || p.state === "extra") return "paid"
     const now = Date.now()
     try {
-      if (!p.checkout) {
-        // The provider was never asked, or its answer was lost. A renewal goes on from here.
-        if (p.kind === "renewal" && !stop && now < p.valid_until && c.state === "active" && !c.ends_at) return await this.#push(p, c)
-        p = await this.#prepare(p, c)
-      }
-      let look = await till.look(p.checkout!)
       const waits = p.kind === "renewal" ? c.state === "active" && !c.ends_at : p.kind === "card" && c.state === "active" ? !c.ends_at : c.state === "open"
       // A form shows "failed" after one card was declined, and the next one may still work.
       const over = stop || now >= p.valid_until || !waits
+      if (!p.checkout) {
+        // The provider was never asked, or its answer was lost. A renewal goes on from here.
+        if (p.kind === "renewal" && !over) return await this.#push(p, c)
+        // Nothing new is made for one that is over. Nobody could have paid it without us knowing its number.
+        const made = over ? await till.find(p.reference) : null
+        if (over && !made) { this.#books((q) => this.contracts.dropped(q, p.id)); return "expired" }
+        p = made ? this.#books((q) => { this.contracts.opened(q, p, made); return this.contracts.payment(q, p.id)! }) : await this.#prepare(p, c)
+      }
+      let look = await till.look(p.checkout!)
       if (look.state === "open" || (look.state === "failed" && !p.sent_at)) {
         if (p.kind === "renewal" && !p.sent_at && !over) return await this.#push(p, c)
         if (over) look = await till.close(p.checkout!)
@@ -327,7 +358,8 @@ export class Billing {
   #note(p: Pay, look: Look, over: boolean): Look["state"] {
     if (look.reference !== p.reference || look.amount !== p.amount || look.currency !== p.currency || !look.ours) {
       complain(`mismatch ${p.id}`, `The payment ${p.reference} does not match what the provider says about it. It is not counted.`)
-      this.#books((q) => {
+      // Pages and notifications may ask at any time. The owner hears of it once a day, when it is due.
+      if ((p.look_at ?? 0) <= Date.now()) this.#books((q) => {
         this.contracts.lookLater(q, p, DAY)
         this.contracts.tellOwner(q, `payment ${p.reference} does not match`, `The payment provider says something else about ${p.reference} than what was asked for. It is not counted, and looked at again tomorrow.`)
       })
@@ -356,23 +388,23 @@ export class Billing {
   // ---- once a minute, and right after something happened ----
 
   kick() { setImmediate(() => void this.work()).unref() }
-  /** Never twice at the same time. Whoever asks meanwhile gets another round. */
-  work(): Promise<void> {
-    if (this.#running) { this.#again = true; return this.#running }
-    return (this.#running = this.#round().finally(() => { this.#running = undefined }))
+  async work(): Promise<void> {
+    const mail = this.#mail.run()
+    await this.#money.run()
+    // And what was written meanwhile
+    await Promise.all([mail, this.#mail.run()])
   }
   async #round() {
     try {
-      do {
-        this.#again = false
-        // An older server that is about to stop leaves everything to the new one.
-        if (!this.here || !this.#accounts.latest) return
-        if (this.#books((q) => this.contracts.pass(q))) this.#changed()
-        // Mail has nothing to do with the provider: neither waits for the other.
-        await Promise.all([this.#atProvider(), this.#post?.deliver().catch((e) => this.#say(e))])
-        this.#books((q) => this.contracts.stuck(q))
-      } while (this.#again)
+      // An older server that is about to stop leaves everything to the new one.
+      if (!this.here || !this.#accounts.latest) return
+      if (this.#books((q) => this.contracts.pass(q))) this.#changed()
+      await this.#atProvider()
+      this.#books((q) => this.contracts.stuck(q))
     } catch (e) { this.#say(e) }
+  }
+  async #deliver() {
+    try { if (this.here && this.#accounts.latest) await this.#post?.deliver() } catch (e) { this.#say(e) }
   }
   async #atProvider() {
     const till = this.#till
@@ -392,7 +424,10 @@ export class Billing {
     const now = Date.now()
     await each(this.#books((q) => q("SELECT * FROM payments WHERE look_at <= ? ORDER BY look_at LIMIT 50").all(now) as Pay[]), (p) => this.#alone(p.contract, () => this.#settle(p.id)))
     await each(this.#books((q) => this.contracts.dueRenewals(q)), (c) => this.#alone(c.id, async () => {
-      const p = this.#books((q) => this.contracts.dueRenewals(q).some((d) => d.id === c.id) && this.contracts.try(q, c, "renewal", c.period + 1, c.price, RENEWAL_MS))
+      // Lifetime was ordered and not paid for hours. If it is paid after all, the renewal is not due any more.
+      const order = this.#books((q) => this.contracts.of(q, c.account!, "open"))
+      if (order) await this.#alone(order.id, () => this.#abandon(order.id))
+      const p = this.#books((q) => this.contracts.dueRenewals(q, c.id).length > 0 && !this.contracts.of(q, c.account!, "open") && this.contracts.try(q, c, "renewal", c.period + 1, c.price, RENEWAL_MS))
       if (p) try { await this.#push(p, this.#books((q) => this.contracts.get(q, c.id)!)) } catch (e) { this.#books((q) => this.contracts.lookLater(q, p, 5 * MINUTE)); throw e }
     }))
     await each(this.#books((q) => q("SELECT * FROM refunds WHERE state <> 'done' AND next_at <= ? ORDER BY next_at LIMIT 50").all(now) as Refund[]), (r) => this.#giveBack(till, r))
@@ -418,7 +453,8 @@ export class Billing {
         const wait = r.sent_at! + REFUND_MS - Date.now()
         if (wait > 0) return void this.#books((q) => q("UPDATE refunds SET next_at = ? WHERE id = ?").run(Date.now() + wait, r.id))
       }
-      this.#books((q) => q("UPDATE refunds SET state = 'sent', sent_at = ? WHERE id = ?").run(Date.now(), r.id))
+      // Another server may have started and done this while we asked.
+      if (!this.#accounts.latest || !this.#books((q) => q("UPDATE refunds SET state = 'sent', sent_at = ? WHERE id = ? AND state = ? AND sent_at IS ?").run(Date.now(), r.id, r.state, r.sent_at)).changes) return
       await till.refund(p.tx, r.amount === p.amount ? null : r.amount)
       done()
     } catch (e) {

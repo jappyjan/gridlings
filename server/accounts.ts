@@ -194,6 +194,7 @@ export class Accounts {
       const code = (e as { errcode?: number })?.errcode
       if (e instanceof Refusal || code === undefined) throw e
       // A rule of the tables stopped it, such as one plan at a time. The database itself is fine.
+      if ((code & 0xff) === 19) complain("rule", `A change to the paid plans was stopped, because it breaks a rule of the database: ${(e as Error).message}`)
       if ((code & 0xff) === 19) throw new Refusal(409, "Something else happened to your plan at the same moment. Reload the page and look before you try again.")
       this.#excuse(e)
       throw down()
@@ -308,7 +309,8 @@ export class Accounts {
         complain("not the latest", "Another server was started later on this data, so this one removes no minis. If the other one is gone, restart this one.")
         return []
       }
-      const old = this.#q("SELECT id FROM minis WHERE removing IS NULL AND ((owner IS NULL AND changed_at <= ?) OR kept_at <= ?)").all(now - TERMS.anonymous, now - TERMS.free - TERMS.locked)
+      // Those of unlimited accounts stay anyway.
+      const old = this.#q(`SELECT id FROM (SELECT m.id, ${PLAN} FROM minis m LEFT JOIN accounts a ON a.id = m.owner WHERE m.removing IS NULL AND ((m.owner IS NULL AND m.changed_at <= ?) OR m.kept_at <= ?)) WHERE plan IS NOT 'unlimited'`).all(now - TERMS.anonymous, now - TERMS.free - TERMS.locked)
       return (old as { id: string }[]).map((r) => r.id)
     })
   }
@@ -411,7 +413,7 @@ export class Accounts {
       : this.#q("DELETE FROM sessions WHERE hash = ?").run(hash(token)))
   }
   /** Returns the minis that go with it. `expected`: how many the person agreed to lose. `also`: what else ends with it. */
-  deleteAccount(who: Account, expected: unknown, also: (q: (sql: string) => StatementSync) => void = () => {}): string[] {
+  deleteAccount(who: Account, expected: unknown, also: (q: (sql: string) => StatementSync) => void): string[] {
     return this.#must(() => {
       const n = this.#count(who.id)
       if (n !== expected) throw new Refusal(409, `The number of your minis has changed: there are ${n} now. Check again, then confirm once more.`)

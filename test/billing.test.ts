@@ -1,5 +1,5 @@
 // Paid plans: every way money moves, and everything that must never happen. SumUp and the mail server are stand-ins, time is moved.
-import { clock, DAY, HOUR, MAIL, openShop, OWNER, type Shop } from "./shop.ts"
+import { clock, DAY, HOUR, openShop, OWNER, type Shop } from "./shop.ts"
 import assert from "node:assert/strict"
 import { rm } from "node:fs/promises"
 import { after, afterEach, beforeEach, test } from "node:test"
@@ -223,13 +223,14 @@ test("cancelling: until the end of the paid period, no charge after it, the card
   await s.buy(me, "month"); assert.equal(s.login().plan, "unlimited", "and it can be bought again")
 })
 
-test("cancelled while a renewal is under way: what still arrives goes back", async () => {
-  const s = await shop(), me = s.login(), id = await s.buy(me, "month")
-  at(new Date(s.contract(id).paid_until + HOUR).toISOString())
-  s.sumup.lose = /^PUT/ // charged, but nobody hears of it
-  s.sumup.down = false
-  const work = s.billing.work(); await new Promise((r) => setTimeout(r, 1)); s.billing.cancel(me); await work; await s.work(); await s.pass(HOUR)
-  assert.deepEqual(Object.values(s.kept).reduce((a, b) => a + b), 100); assert.equal(s.contract(id).state, "ended")
+test("cancelled while a renewal is under way: it is not charged, or what still arrives goes back", async () => {
+  for (const [at_, charged] of [[/^POST .*checkouts$/, 1], [/^PUT/, 2]] as const) {
+    const s = await shop(), me = s.login(), id = await s.buy(me, "month")
+    at(new Date(s.contract(id).paid_until + HOUR).toISOString())
+    s.sumup.during = { at: at_, job: () => s.billing.cancel(me) }
+    await s.work(); await s.pass(HOUR); await s.pass(HOUR)
+    assert.equal(s.sumup.during, null); assert.equal(s.sumup.charges.length, charged); assert.deepEqual(s.kept, charged === 2 ? { F1: 100, R2: 0 } : { F1: 100 }); assert.equal(s.contract(id).state, "ended")
+  }
 })
 
 test("a renewed year can be ended at once, and exactly the days left go back", async () => {
@@ -280,13 +281,13 @@ test("what the owner granted and what was paid never end each other", async () =
 test("deleting the account gives back what is due and leaves nothing that leads to a person", async () => {
   const s = await shop()
   const gone = (me: ReturnType<typeof s.login>) => { s.accounts.deleteAccount(me, s.accounts.count(me), (q) => s.billing.contracts.leave(q, me.id)); return s.work() }
-  const anna = s.login(), life = await s.buy(anna, "lifetime"); assert.equal(s.billing.whenDeleted(anna), 2500)
+  const anna = s.login(), life = await s.buy(anna, "lifetime"); assert.equal(s.billing.info(anna).whenDeleted, 2500)
   await gone(anna); assert.deepEqual(s.kept, { F1: 0 })
   const c = s.contract(life); assert.deepEqual([c.account, c.email, c.customer, c.card, c.confirmation], [null, null, null, null, null]); assert.deepEqual([c.country, c.provider, c.price], ["DE", "sumup", 2500]); assert.ok(s.rows("SELECT tx FROM payments")[0].tx)
   assert.match((await s.mails()).at(-1)!.text, /You deleted your account[\s\S]*€25\.00/); assert.equal(s.rows("SELECT * FROM mails").length, 0)
   // A subscription and lifetime, both within 14 days; and one in its second year; and an order that is still open
-  const ben = s.login(2); await s.buy(ben, "year"); await s.buy(ben, "lifetime", { amount: 1500 }); assert.equal(s.billing.whenDeleted(ben), 2500); await gone(ben)
-  const eve = s.login(3); await s.buy(eve, "year"); await s.pass(366 * DAY); await s.pass(100 * DAY); const due = s.billing.whenDeleted(eve); assert.ok(due > 700 && due < 740); await gone(eve)
+  const ben = s.login(2); await s.buy(ben, "year"); await s.buy(ben, "lifetime", { amount: 1500 }); assert.equal(s.billing.info(ben).whenDeleted, 2500); await gone(ben)
+  const eve = s.login(3); await s.buy(eve, "year"); await s.pass(366 * DAY); await s.pass(100 * DAY); const due = s.billing.info(eve).whenDeleted; assert.ok(due > 700 && due < 740); await gone(eve)
   const kim = s.login(4), o = await s.order(kim, "lifetime"); s.sumup.pay(o.form!.checkout); await gone(kim)
   assert.deepEqual(s.sumup.charges.map((x) => x.amount - (x.back[0] ?? 0)), [0, 0, 0, 1000, 1000 - due, 0])
   await s.pass(2 * HOUR); assert.equal(s.rows("SELECT count(*) n FROM contracts WHERE account IS NOT NULL OR email IS NOT NULL OR customer IS NOT NULL")[0].n, 0)

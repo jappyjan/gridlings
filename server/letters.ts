@@ -1,19 +1,21 @@
 // The mails about paid plans. Plain text, one function each. Whatever somebody typed goes only to an address that belongs to the contract.
-import { euro, every, planName, REMIND_DAYS, type Plan } from "../shared/plans.ts"
+import { euro, every, planName, REMIND_DAYS, WITHDRAW_DAYS, type Plan } from "../shared/plans.ts"
 import { asText, LIFETIME, NO_VAT, terms } from "../shared/terms.ts"
-import { TERMS, type Operator } from "./settings.ts"
+import { siteTerms, TERMS, type Operator } from "./settings.ts"
+import { PROVIDERS, type Provider } from "./till.ts"
 
 export type Letter = { subject: string; body: string }
 /** Who writes, and from which site */
 export type From = { url: string; operator?: Operator }
-export type Deal = { id: string; plan: Plan; price: number; credit: number }
+export type Deal = { id: string; provider: Provider; plan: Plan; price: number; credit: number }
 
 const DAY = 86_400_000
-const DATE = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }), TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" })
+// What counts for receipts and deadlines is the day where the seller is, and the shop is made for sellers in Germany.
+const day = { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Berlin" } as const
+const DATE = new Intl.DateTimeFormat("en-GB", day), TIME = new Intl.DateTimeFormat("en-GB", { ...day, hour: "2-digit", minute: "2-digit", timeZoneName: "short" })
 export const date = (at: number) => DATE.format(at)
-export const time = (at: number) => `${TIME.format(at)} (UTC)`
+export const time = (at: number) => TIME.format(at)
 export const euros = (cents: number) => `€${(cents / 100).toFixed(2)}`
-const facts = (f: From) => ({ operator: f.operator, terms: { minis: TERMS.most, freeDays: TERMS.free / DAY, lockedDays: TERMS.locked / DAY } })
 const letter = (f: From, subject: string, ...parts: (string | false | undefined | null)[]): Letter => ({
   subject: `Gridlings: ${subject}`,
   body: ["Hello,", ...parts.filter(Boolean), f.operator ? `${f.operator.name}\n${f.operator.address}\n${f.operator.contact}` : null].filter(Boolean).join("\n\n") + "\n",
@@ -22,15 +24,15 @@ const manage = (f: From) => `Your plan, your receipts and everything else about 
 const stop = (f: From) => `Cancel at any time: ${f.url}/cancel`
 
 export type Paid = { receipt: string; at: number; amount: number; tx: string | null; from: number | null; until: number | null }
-export function receipt(f: From, d: Deal, p: Paid, refunded = 0): string {
+export function receipt(f: From, d: Deal, p: Paid, refunded = 0, onItsWay = 0): string {
   return [
     `RECEIPT ${p.receipt}`, "",
     ...(f.operator ? [`${f.operator.name}\n${f.operator.address}\n${f.operator.contact}`, ""] : []),
     `Paid on:         ${date(p.at)}`, `Contract number: ${d.id}`,
     `For:             Gridlings, ${planName(d.plan).toLowerCase()}${p.from && p.until ? `, ${date(p.from)} to ${date(p.until)}` : ""}`,
     ...(d.credit ? [`Price:           ${euros(d.price)}`, `Unused time of your subscription: -${euros(d.credit)}`] : []),
-    `Total paid:      ${euros(p.amount)}`, ...(refunded ? [`Refunded:        ${euros(refunded)}`] : []),
-    ...(p.tx ? [`Paid with SumUp, transaction ${p.tx}`] : []), "", NO_VAT,
+    `Total paid:      ${euros(p.amount)}`, ...(refunded > onItsWay ? [`Refunded:        ${euros(refunded - onItsWay)}`] : []), ...(onItsWay ? [`Being refunded:  ${euros(onItsWay)}`] : []),
+    ...(p.tx ? [`Paid with ${PROVIDERS[d.provider]}, transaction ${p.tx}`] : []), "", NO_VAT,
   ].join("\n")
 }
 
@@ -40,8 +42,8 @@ export function confirmed(f: From, d: Deal, p: Paid, email: string): Letter {
   return letter(f, `your order ${d.id}`,
     "Thank you! Your payment has arrived and your plan is active. All your minis now stay for as long as it runs, and you can keep as many as you like.",
     [`Contract number: ${d.id}`, `Plan:            ${planName(d.plan)}, ${euro(d.price)}${every(d.plan)}`, `Ordered on:      ${date(p.at)}`, `Email address:   ${email}`].join("\n"),
-    renews, NO_VAT, manage(f), d.plan !== "lifetime" && stop(f), `Withdraw within 14 days and get everything back: ${f.url}/withdraw`,
-    "----------", receipt(f, d, p), "----------", "TERMS, WITHDRAWAL NOTICE AND FORM", asText(terms(facts(f))))
+    renews, NO_VAT, manage(f), d.plan !== "lifetime" && stop(f), `Withdraw within ${WITHDRAW_DAYS} days and get everything back: ${f.url}/withdraw`,
+    "----------", receipt(f, d, p), "----------", "TERMS, WITHDRAWAL NOTICE AND FORM", asText(terms({ operator: f.operator, terms: siteTerms() })))
 }
 export const renewed = (f: From, d: Deal, p: Paid, ends: boolean) => letter(f, `receipt for ${d.id}`,
   `Your ${planName(d.plan).toLowerCase()} was renewed until ${date(p.until!)}.`, ends && "As you asked, it ends then and does not renew again.", !ends && `The next charge of ${euro(d.price)} is on ${date(p.until!)}.`,
@@ -60,16 +62,18 @@ function after(f: From, now: number, fresh: boolean, granted: boolean): string {
   return fresh ? `All your minis can be changed until ${date(now + TERMS.free)}. Then they are read-only until ${date(now + TERMS.free + TERMS.locked)}, and after that they are deleted.\n\n${save}`
     : `The usual free limits apply again: a mini can be changed for ${TERMS.free / DAY} days from the day you kept it. Those that are over this time are read-only now. None of them is deleted before ${date(now + TERMS.locked)}.\n\n${save}`
 }
-export const cancelled = (f: From, d: Deal, at: number, ends: number, own = "") => letter(f, `your cancellation of ${d.id}`,
-  `We received your cancellation on ${time(at)}.${own}`, `Your ${planName(d.plan).toLowerCase()} ends on ${time(ends)}. Until then everything stays as it is. Nothing is charged any more, and your saved card is being removed at SumUp.`, manage(f))
+const afterwards = () => `After that, all your minis can be changed for another ${TERMS.free / DAY} days. They are then read-only for ${TERMS.locked / DAY} days, and are then deleted. You can save them as files at any time.`
+export const cancelled = (f: From, d: Deal, at: number, ends: number, now: boolean, granted: boolean, own = "") => letter(f, `your cancellation of ${d.id}`,
+  `We received your cancellation on ${time(at)}.${own}`, `Your ${planName(d.plan).toLowerCase()} ${ends > at ? `ends on ${time(ends)}. Until then everything stays as it is.` : "ends now, because the period you have paid for is over. You owe us nothing."} Nothing is charged any more, and your saved card is being removed at ${PROVIDERS[d.provider]}.`,
+  !granted && afterwards(), now && `If you do not want to wait: you can also end it at once, and get back the price of the days that are left. Do it on your account page, or cancel again with “At once”: ${f.url}/cancel`, manage(f))
 export const cancelledFor = (f: From, d: Deal, at: number, wanted: number, until: number, own = "") => letter(f, `your cancellation of ${d.id}`,
   `We received your cancellation for ${date(wanted)} on ${time(at)}.${own}`,
   `You asked for a day after the end of the period you have paid, ${date(until)}. So your subscription renews for ${euro(d.price)}${every(d.plan)} until that day is reached, and ends at the end of that period.`,
   `If you want it to end earlier, cancel again for the earliest day: ${f.url}/cancel`)
-export const over = (f: From, d: Deal, now: number, why: "cancelled" | "unpaid" | "now", refund: number, granted: boolean) => letter(f, `your subscription ${d.id} has ended`,
-  why === "unpaid" ? "We could not charge your card, also not in the last try. So your subscription has ended. You owe us nothing."
+export const over = (f: From, d: Deal, now: number, why: "cancelled" | "unpaid" | "now", refund: number, granted: boolean, own = "") => letter(f, `your subscription ${d.id} has ended`,
+  why === "now" && `We received your cancellation on ${time(now)}.${own}`, why === "unpaid" ? "We could not charge your card, also not in the last try. So your subscription has ended. You owe us nothing."
     : `Your ${planName(d.plan).toLowerCase()} has ended${why === "now" ? ", as you asked" : ""}. Nothing is charged any more.`,
-  refund > 0 && `We are giving back ${euros(refund)} for the days that were left, to the card you paid with. This can take a few days.`,
+  refund > 0 && `We are giving back ${euros(refund)} for the days that were left, to the means of payment you used. This can take a few days.`,
   after(f, now, true, granted), `Your receipts stay on your account page: ${f.url}/account`)
 export const withdrawn = (f: From, d: Deal, at: number, refund: number, restored: number | null, granted: boolean, own = "") => letter(f, `your withdrawal from ${d.id}`,
   `We received your withdrawal from contract ${d.id} on ${time(at)}.${own}`, `The contract has ended. We are giving back everything you paid for it, ${euros(refund)}, to the means of payment you used. This can take a few days.`,
@@ -79,8 +83,8 @@ export const chargedBack = (f: From, d: Deal, now: number, granted: boolean) => 
 export const accountDeleted = (f: From, d: Deal, at: number, refund: number) => letter(f, `your plan ${d.id} has ended`,
   `You deleted your account on ${time(at)}, and your plan ${d.id} ended with it. Nothing is charged any more.`, refund > 0 && `We are giving back ${euros(refund)} to the means of payment you used. This can take a few days.`)
 export const paidTwice = (f: From, d: Deal, refund: number) => letter(f, "you get a payment back",
-  `We received a payment of ${euros(refund)} for ${d.id} that was not needed, for example because you had a plan already. We are giving all of it back to the means of payment you used. This can take a few days.`)
-export const cardChanged = (f: From, d: Deal) => letter(f, "your new card", `From now on we charge your new card for ${d.id}. The old one is being removed at SumUp.`, "If this was not you, please write to us.")
+  `We received a payment of ${euros(refund)} for ${d.id} that does not count, because you had a plan already, or because the order was closed. We are giving all of it back to the means of payment you used. This can take a few days.`)
+export const cardChanged = (f: From, d: Deal, due: boolean) => letter(f, "your new card", `From now on we charge your new card for ${d.id}.${due ? ` That includes the ${euro(d.price)} that did not go through before: we charge it now.` : ""} The old one is being removed at ${PROVIDERS[d.provider]}.`, "If this was not you, please write to us.")
 export const newAddress = (f: From, d: Deal) => letter(f, "your email address was changed", `Mail about your plan ${d.id} goes to another address from now on. If this was not you, please write to us.`)
 
 /** To whoever filled in a public form, whether or not there is such a contract. Nothing they typed is repeated. */

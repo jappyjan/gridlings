@@ -4,8 +4,6 @@ import type { Accounts } from "./accounts.ts"
 import { complain } from "./limits.ts"
 
 const MINUTE = 60_000, DAY = 86_400_000
-/** After this nobody waits for it any more. */
-const GIVE_UP_MS = 30 * DAY
 
 type Mail = { id: number; recipient: string; subject: string; body: string; created_at: number; tries: number }
 
@@ -18,17 +16,17 @@ export class Post {
     this.#accounts = accounts
     this.#from = from
     this.#host = new URL(site).hostname
-    // Options in the address win over these.
-    this.#way = createTransport({ url, connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 30_000 } as Parameters<typeof createTransport>[0])
+    const { protocol, hostname } = new URL(url)
+    // Options in the address win over these. Without encryption, no address and password leave this computer unless the owner says so there.
+    this.#way = createTransport({ url, requireTLS: protocol === "smtp:" && !["localhost", "127.0.0.1", "[::1]"].includes(hostname), connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 30_000 } as Parameters<typeof createTransport>[0])
   }
+  /** Everything that is due, also what is written meanwhile */
   async deliver() {
-    const { accounts, now } = { accounts: this.#accounts, now: Date.now() }
-    const mails = accounts.books((q) => {
-      q("DELETE FROM mails WHERE created_at < ?").run(now - GIVE_UP_MS)
-      return q("SELECT * FROM mails WHERE next_at <= ? ORDER BY id LIMIT 20").all(now) as Mail[]
-    })
-    for (const m of mails) {
+    const accounts = this.#accounts
+    for (;;) {
       if (!accounts.latest) return
+      const m = accounts.books((q) => q("SELECT * FROM mails WHERE next_at <= ? ORDER BY id LIMIT 1").get(Date.now()) as Mail | undefined)
+      if (!m) return
       try {
         // The same ID for every try: should a mail go out twice, mailboxes can tell.
         await this.#way.sendMail({ from: this.#from, to: m.recipient, subject: m.subject, text: m.body, messageId: `<${m.id}.${m.created_at}@${this.#host}>` })

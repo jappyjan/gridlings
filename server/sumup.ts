@@ -53,10 +53,15 @@ export class SumUp implements Till {
       return body.id as string
     }
     // It is there already: the answer to an earlier request was lost, or the database is older than it.
-    const { body: list } = await this.#ask("GET", `/v0.1/checkouts?checkout_reference=${part(p.reference)}`)
-    const same = (Array.isArray(list) ? list : []).find((c) => c?.checkout_reference === p.reference)
-    if (typeof same?.id !== "string") throw new Unsure("SumUp knows a payment but does not show it")
-    return same.id as string
+    const same = await this.find(p.reference)
+    if (!same) throw new Unsure("SumUp knows a payment but does not show it")
+    return same
+  }
+  async find(reference: string) {
+    const { body: list } = await this.#ask("GET", `/v0.1/checkouts?checkout_reference=${part(reference)}`)
+    if (!Array.isArray(list)) throw new Unsure("SumUp did not say whether it knows a payment")
+    const same = list.find((c) => c?.checkout_reference === reference)
+    return typeof same?.id === "string" ? (same.id as string) : null
   }
 
   #read(c: any): Look {

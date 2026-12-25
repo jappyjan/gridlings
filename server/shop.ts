@@ -16,7 +16,7 @@ const line = (v: unknown, most: number) => typed(v, most).replace(/\s+/g, " ")
 
 /** False if it is not for us. Without anything ever sold, nothing is. */
 export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account): Promise<boolean> {
-  const { billing, accounts, req, res, who, url, path, readJson, send } = ask, does = `${req.method} ${path}`
+  const { billing, accounts, req, res, who, path, readJson, send } = ask, does = `${req.method} ${path}`
   if (!/^\/api\/(plan|orders|cancel|withdraw)(\/|$)/.test(path) || !billing.here) return false
   const limited = (cost: number) => { if (!work.take(who, cost)) throw new Refusal(429, tooMany(who)) }
   const file = (text: string, name: string) => void res.writeHead(200, {
@@ -37,10 +37,10 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
       wanted = Date.parse(`${typed(b.until, 10)}T00:00:00Z`)
       if (!(wanted > Date.now() - DAY && wanted < Date.now() + 1100 * DAY)) throw new Refusal(400, "Enter an end date from today on, within the next three years, or choose the earliest possible one.")
     }
-    if (!cleanEmail(b.email)) throw new Refusal(400, "Enter the email address you gave us when you bought the plan, like name@example.com.")
+    if (!cleanEmail(b.email)) throw new Refusal(400, "Enter the email address that our mails about your plan go to, like name@example.com.")
     // Only forms that are complete count: typing errors must not keep anybody from cancelling.
     if (!notices.take(who)) throw new Refusal(429, `Too many messages from your address (${who}). Try again in ten minutes, or write to the owner of this site by email: that counts just the same.`, 600)
-    const { at } = billing.notice({ what: cancels ? "cancellation" : "withdrawal", contract, email: b.email, ...(cancels ? { cause, wanted } : { name }) },
+    const { at } = billing.notice({ what: cancels ? "cancellation" : "withdrawal", contract, email: b.email, ...(cancels ? { cause, wanted, now: b.now === true } : { name }) },
       () => strangersMail.take(String(b.email).trim().toLowerCase()))
     // The same for everybody. Whether there is such a contract is only told by mail, to the address that belongs to it.
     send(200, { at, contract, email: typed(b.email, 254) })
@@ -50,7 +50,7 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
   // ---- signed in ----
 
   const me = mustBeSignedIn(ask)
-  if (does === "GET /api/plan") { limited(1); send(200, { ...billing.info(me), whenDeleted: billing.whenDeleted(me) }); return true }
+  if (does === "GET /api/plan") { limited(1); send(200, billing.info(me)); return true }
   const download = /^\/api\/plan\/(receipt|contract)\/([\w-]{1,40})$/.exec(path)
   if (download && req.method === "GET") {
     limited(1)

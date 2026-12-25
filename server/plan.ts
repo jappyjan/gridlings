@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { startsOver } from "../shared/plans.ts"
 import { FILE, STEPS } from "./database.ts"
 
 const file = join(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), FILE)
@@ -25,7 +26,7 @@ if (plan === "charged-back") {
   const { changes } = db.prepare("UPDATE accounts SET plan = ?1, free_since = CASE WHEN ?1 = 'free' AND plan <> 'free' THEN ?2 ELSE free_since END WHERE id = ?3 AND plan <> ?1").run(plan, now, id)
   // After a subscription all minis start over with their free time. If one ended while this was granted, that is now.
   const last = db.prepare("SELECT why FROM contracts WHERE account = ? AND started_at IS NOT NULL ORDER BY state = 'active' DESC, ended_at DESC LIMIT 1").get(id)
-  if (plan === "free" && changes && (last?.why === "cancelled" || last?.why === "unpaid")) db.prepare("UPDATE minis SET kept_at = ? WHERE owner = ? AND kept_at IS NOT NULL").run(now, id)
+  if (plan === "free" && changes && startsOver(last?.why)) db.prepare("UPDATE minis SET kept_at = ? WHERE owner = ? AND kept_at IS NOT NULL").run(now, id)
 }
 const a = db.prepare("SELECT plan, (SELECT count(*) FROM minis WHERE owner = accounts.id) AS minis FROM accounts WHERE id = ?").get(id) as { plan: string; minis: number } | undefined
 const paid = db.prepare("SELECT id, plan, price, country, provider, paid_until, ends_at, failing_since FROM contracts WHERE account = ? AND state = 'active'").get(id) as { id: string; plan: string; price: number; country: string; provider: string; paid_until: number | null; ends_at: number | null; failing_since: number | null } | undefined

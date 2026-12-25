@@ -40,7 +40,11 @@ const PAGES = new Set(["/", "/gallery", "/account", "/privacy", "/imprint"])
 const SHOP_PAGES = new Set(["/pricing", "/checkout", "/terms", "/cancel", "/withdraw"])
 const isPage = (path: string) => PAGES.has(path) || (SHOP_PAGES.has(path) && billing.here)
 /** The form of the payment provider is loaded on one page only, and nothing else of theirs anywhere. */
-const forCheckout = () => { const from = billing.shop.sumup ? ` ${sources(billing.shop.sumup)}` : ""; return `default-src 'self'; script-src 'self'${from}; style-src 'self' 'unsafe-inline'${from}; font-src 'self'${from}; img-src 'self' data: blob:${from}; connect-src 'self'${from}; frame-src 'self'${from}; frame-ancestors 'self'` }
+const policy = (checkout: boolean) => {
+  if (!checkout) return "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'"
+  const from = billing.shop.sumup ? ` ${sources(billing.shop.sumup)}` : ""
+  return `default-src 'self'; script-src 'self'${from}; style-src 'self' 'unsafe-inline'${from}; font-src 'self'${from}; img-src 'self' data: blob:${from}; connect-src 'self'${from}; frame-src 'self'${from}; frame-ancestors 'self'`
+}
 
 async function readJson(req: IncomingMessage, most: number): Promise<any> {
   if (Number(req.headers["content-length"]) > most) throw new Refusal(413, "Request too large.")
@@ -71,7 +75,7 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
     // The link of a mini is its key: keep it out of search engines and other sites' logs.
     "referrer-policy": "same-origin",
     ...(priv && { "x-robots-tag": "noindex" }),
-    "content-security-policy": checkout ? forCheckout() : "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'",
+    "content-security-policy": policy(checkout),
   })
   // Closes the file and the connection, also if the visitor leaves halfway or reading fails.
   pipeline(file.createReadStream(), res, () => {})

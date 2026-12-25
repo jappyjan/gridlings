@@ -13,6 +13,8 @@ export async function startSumUp(port = 0) {
   /** What goes wrong. lose: it is done, but the answer never arrives. down: nothing is done. */
   const s = {
     url: "", checkouts, customers, cards, charges, asked, down: false, decline: false, bank: false, refuseRefunds: false,
+    /** Runs in the middle of a request, once: whatever happens at that very moment */
+    during: null as null | { at: RegExp; job: () => unknown }, mandate: "active", /** How a refund shows, and in which of the two lists */ events: "both" as "both" | "detail" | "none", failedRefunds: 0,
     lose: null as RegExp | null, wrong: {} as Partial<Checkout>,
     /** As the form does it once somebody has filled it in */
     pay(checkout: string, how: { save?: boolean; decline?: boolean } = {}) {
@@ -28,7 +30,7 @@ export async function startSumUp(port = 0) {
   }
   const charge = (c: Checkout, type: string) => { c.status = "PAID"; c.tx = randomUUID(); charges.push({ id: c.tx, reference: c.checkout_reference, amount: Math.round(c.amount * 100), type, back: [] }) }
   const show = (c: Checkout) => ({
-    ...c, token: undefined, tx: undefined, ...s.wrong, ...(c.token && { payment_instrument: { token: c.token }, mandate: { type: "recurrent", status: "active", merchant_code: MERCHANT } }),
+    ...c, token: undefined, tx: undefined, ...s.wrong, ...(c.token && { payment_instrument: { token: c.token }, mandate: { type: "recurrent", status: s.mandate, merchant_code: MERCHANT } }),
     transactions: c.tx ? [{ id: c.tx, transaction_code: "T1", amount: c.amount, currency: c.currency, status: "SUCCESSFUL" }] : [], ...(c.tx && { transaction_id: c.tx }),
   })
   const form = `window.SumUpCard = { mount(o) {
@@ -50,6 +52,7 @@ export async function startSumUp(port = 0) {
     if (path === "/bank") return void res.writeHead(200, { "content-type": "text/html" }).end(`<h1>Stand-in for the bank</h1><p><a href="/bank/yes?id=${new URLSearchParams(text).get("id")}">Approve</a></p>`)
     if (path === "/bank/yes") { const c = checkouts.get(url.searchParams.get("id")!)!; charge(c, "ECOM"); return void res.writeHead(302, { location: `${c.redirect_url}&checkout_id=${c.id}` }).end() }
     asked.push(does)
+    if (s.during?.at.test(does)) { const { job } = s.during; s.during = null; await job() }
     if (s.down) return json(503, { message: "down" })
     if (req.headers.authorization !== `Bearer ${KEY}`) return json(401, { status: 401, title: "Unauthorized" })
     const body = text ? JSON.parse(text) : {}
@@ -57,6 +60,7 @@ export async function startSumUp(port = 0) {
     if (does === "POST /v0.1/checkouts") {
       if (!body.checkout_reference || body.checkout_reference.length > 64 || typeof body.amount !== "number" || body.merchant_code !== MERCHANT || (body.purpose && !customers.has(body.customer_id))) return json(400, { error_code: "MISSING" })
       if ([...checkouts.values()].some((c) => c.checkout_reference === body.checkout_reference)) return json(409, { error_code: "DUPLICATED_CHECKOUT" })
+      if (Date.parse(body.valid_until) <= Date.now()) return json(400, { error_code: "INVALID", param: "valid_until" })
       const c: Checkout = { purpose: "CHECKOUT", ...body, id: randomUUID(), status: "PENDING" }
       checkouts.set(c.id, c)
       return json(201, show(c))
@@ -68,7 +72,7 @@ export async function startSumUp(port = 0) {
     if (c && req.method === "PUT") {
       const card = cards.get(body.token)
       if (c.status !== "PENDING") return json(409, { error_code: "CHECKOUT_PROCESSED" })
-      if (!card?.active || card.customer !== body.customer_id || c.customer_id !== body.customer_id) return json(400, { error_code: "INVALID", param: "token" })
+      if (!card?.active || card.customer !== body.customer_id || c.customer_id !== body.customer_id || body.credentials_on_file?.usage !== "recurring") return json(400, { error_code: "INVALID", param: "token" })
       if (s.bank && body.credentials_on_file?.initiator === "customer") return json(202, { next_step: { url: `${s.url}/bank`, method: "POST", redirect_url: c.redirect_url, mechanism: ["iframe", "browser"], payload: { id: c.id } } })
       if (s.decline) { c.status = "FAILED"; return json(200, show(c)) }
       charge(c, body.credentials_on_file?.initiator === "merchant" ? "RECURRING" : "ECOM")
@@ -83,7 +87,14 @@ export async function startSumUp(port = 0) {
       return json(201, {})
     }
     // It stays SUCCESSFUL. Only the events tell of a refund.
-    if (does === "GET /v2.1/merchants/MTEST1/transactions" && paid) return json(200, { id: paid.id, amount: paid.amount / 100, status: "SUCCESSFUL", events: [{ type: "PAYOUT", status: "PENDING", amount: paid.amount / 100 }, ...paid.back.map((n) => ({ type: "REFUND", status: "REFUNDED", amount: n / 100 }))] })
+    if (does === "GET /v2.1/merchants/MTEST1/transactions" && paid) {
+      const refunds = [...paid.back.map((n) => ({ status: "REFUNDED", amount: n / 100 })), ...Array.from({ length: s.failedRefunds }, () => ({ status: "FAILED", amount: paid.amount / 100 }))]
+      return json(200, {
+        id: paid.id, amount: paid.amount / 100, status: "SUCCESSFUL",
+        ...(s.events === "both" && { events: [{ type: "PAYOUT", status: "PENDING", amount: paid.amount / 100 }, ...refunds.map((r) => ({ type: "REFUND", ...r }))] }),
+        ...(s.events !== "none" && { transaction_events: refunds.map((r) => ({ event_type: "REFUND", ...r })) }),
+      })
+    }
     const card = /^\/v0\.1\/customers\/([^/]+)\/payment-instruments\/([^/]+)$/.exec(path)
     if (card && req.method === "DELETE") { const k = cards.get(card[2]!); if (!k || k.customer !== card[1]) return json(404, { error_code: "NOT_FOUND" }); k.active = false; res.writeHead(204).end(); return }
     json(404, { error_code: "NOT_FOUND" })

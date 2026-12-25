@@ -1,6 +1,8 @@
 // Paid plans over HTTP, with a real server: what is there when nothing is sold, who may do what, and what the webhook can(not) do.
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { after, before, test } from "node:test"
 import { until } from "./harness.ts"
 import { selling } from "./shop.ts"
@@ -48,8 +50,9 @@ test("orders need an account, our own page, a country in the EU and the right pr
 test("the webhook is only a hint, whatever it says", async () => withShop(async (s) => {
   const b = await new Browser(s).signIn(1), o = (await order(b)).body, hook = (body: unknown) => fetch(`${s.url}/api/sumup`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) })
   const hint = { event_type: "CHECKOUT_STATUS_CHANGED", id: o.form.checkout }, plan = async () => (await b.go("GET", "/api/plan")).body.contract
+  const asked = sumup.asked.length
   for (const body of [hint, { ...hint, status: "PAID" }, { ...hint, id: "x" }, { id: 5 }, "{", "", "x".repeat(9000)]) assert.equal((await hook(body)).status, 204)
-  await new Promise((r) => setTimeout(r, 1200)); assert.equal(await plan(), undefined)
+  await new Promise((r) => setTimeout(r, 1200)); assert.equal(await plan(), undefined); assert.ok(sumup.asked.length > asked, "it did look")
   // The wrong amount, currency, merchant or order is no payment for this one.
   for (const wrong of [{ status: "PAID", amount: 1 }, { status: "PAID", currency: "HUF" }, { status: "PAID", merchant_code: "OTHER" }, { status: "PAID", checkout_reference: "GL-X" }] as const) { sumup.wrong = wrong; await hook(hint); await new Promise((r) => setTimeout(r, 1100)); assert.equal(await plan(), undefined, JSON.stringify(wrong)) }
   sumup.wrong = {}
@@ -82,6 +85,24 @@ test("the public forms answer everybody the same, and not too often", async () =
   // Nothing typed looks like another line of the mail to the owner
   const eve = await new Browser(s).go("POST", "/api/withdraw", { name: "Eve\nEmail address: anna@example.org", contract: "GL-1\nReceived: never", email: "eve@example.net" }); assert.equal(eve.body.contract, "GL-1 Received: never")
   let n = 0; while (n < 100 && (await b.go("POST", "/api/cancel", { contract: id, email: MAIL })).status !== 429) n++; assert.ok(n > 0 && n < 30, `${n}`)
+}))
+
+test("a subscription is cancelled over HTTP, and in a renewed year ended at once with money back", async () => withShop(async (s) => {
+  const b = await new Browser(s).signIn(1), o = (await order(b, "year", 1000)).body; sumup.pay(o.form.checkout, { save: true })
+  await until("active", async () => (await b.go("POST", `/api/orders/${o.id}/check`)).body.state === "active")
+  assert.equal((await b.go("POST", "/api/plan/end-now", {})).status, 409)
+  const { next } = (await b.go("GET", "/api/plan")).body.contract, r = await b.go("POST", "/api/plan/cancel", {}); assert.equal(r.status, 200); assert.equal(r.body.endsAt, next.at)
+  const { contract } = (await b.go("GET", "/api/plan")).body; assert.equal(contract.endsAt, next.at); assert.equal((await b.go("GET", "/api/site")).body.account.unlimited, true); assert.equal(sumup.charges.at(-1)!.back.length, 0)
+  const db = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }); db.exec("UPDATE contracts SET period = 2; UPDATE payments SET period = 2 WHERE kind = 'first'"); db.close()
+  const end = await b.go("POST", "/api/plan/end-now", {}); assert.deepEqual(end.body, { refund: 1000 }); assert.equal((await b.go("GET", "/api/plan")).body.contract, undefined); await until("the refund", () => sumup.charges.at(-1)!.back[0] === 1000)
+}))
+
+test("orders and mail to strangers have a limit", async () => withShop(async (s) => {
+  const b = await new Browser(s).signIn(1), seen: number[] = []; for (let i = 0; i < 14; i++) seen.push((await order(b, "lifetime", 1)).status)
+  assert.ok(seen.slice(0, 12).every((c) => c === 409)); assert.equal(seen[13], 429)
+  for (let i = 0; i < 4; i++) assert.equal((await new Browser(s).go("POST", "/api/withdraw", { name: "A", contract: "GL-AAAAA-BBBBB", email: "stranger@example.net" })).status, 200)
+  const about = (to: string) => smtp.mails.filter((m) => m.to === to && (to !== "owner@example.org" || m.text.includes("stranger@example.net"))).length
+  await until("the mails to the owner", () => about("owner@example.org") === 4); assert.equal(about("stranger@example.net"), 2)
 }))
 
 test("agents are told nothing about plans, and get no tool for them", async () => withShop(async (s) => {

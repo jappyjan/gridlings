@@ -160,7 +160,7 @@ test("public forms: they act only if number and address match, and never tell wh
   assert.equal(s.contract(id).cancelled_at, null)
   const eves = await s.mails("eve@example.net"), annas = await s.mails()
   assert.equal(eves.length, 1); assert.equal(annas.length, 1)
-  for (const m of [...eves, ...annas]) { assert.doesNotMatch(m.raw + m.text, /PILLS|GL-/); assert.match(m.text, /We received a (cancellation|withdrawal) with this email address on .* \(UTC\)/) }
+  for (const m of [...eves, ...annas]) { assert.doesNotMatch(m.raw + m.text, /PILLS|GL-/); assert.match(m.text, /We received a (cancellation|withdrawal) with this email address on .* CES?T/) }
   assert.equal((await s.mails(OWNER)).filter((m) => /PILLS/.test(m.text)).length, 2)
   // Right, however it is typed
   await say("cancellation", ` ${id.toLowerCase().replaceAll("-", " ")} `, "Anna@Example.org", { cause: "It was down for a week" })

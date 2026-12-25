@@ -57,6 +57,12 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
       confirmation TEXT                   -- what was agreed, as it was sent
     ) STRICT;
     CREATE INDEX contracts_account ON contracts (account, state);
+    -- What the timer looks for every minute
+    CREATE INDEX contracts_due ON contracts (paid_until) WHERE state = 'active';
+    CREATE INDEX contracts_ends ON contracts (ends_at) WHERE state = 'active';
+    CREATE INDEX contracts_disputed ON contracts (disputed_at) WHERE state = 'active' AND disputed_at IS NOT NULL;
+    CREATE INDEX contracts_ended ON contracts (ended_at) WHERE state = 'ended';
+    CREATE INDEX contracts_nobodys ON contracts (id) WHERE account IS NULL AND customer IS NOT NULL;
     -- Two tabs, two servers, two clicks: one order and one plan at a time.
     CREATE UNIQUE INDEX contracts_open ON contracts (account) WHERE state = 'open';
     CREATE UNIQUE INDEX contracts_active ON contracts (account) WHERE state = 'active';

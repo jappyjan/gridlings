@@ -1,7 +1,9 @@
 // What billing.ts needs from whoever takes the payments. Only sumup.ts knows how SumUp does it.
-import { EU, type Form, type Order, type Plan, type Prices } from "../shared/plans.ts"
+import { EU, type Form, type Order, type Prices } from "../shared/plans.ts"
 
 export type Provider = "sumup"
+/** As buyers know it */
+export const PROVIDERS: Record<Provider, string> = { sumup: "SumUp" }
 
 /** Which plans are on sale in a country, and who takes the payment. The one place that decides it. */
 export function offers(country: unknown, prices: Prices): { provider: Provider; prices: Prices } | null {
@@ -28,6 +30,8 @@ export type Look = {
 export interface Till {
   /** `reference` is unique for ever: asking again with the same one leads to the same payment, never to a second one. */
   prepare(p: { reference: string; amount: number; about: string; customer?: string; save?: boolean; until: number; back?: string; notify?: string }): Promise<string>
+  /** The payment with this reference, if it was ever made. Makes none. */
+  find(reference: string): Promise<string | null>
   look(checkout: string): Promise<Look>
   /** After this it can no longer be paid, unless the answer says that it already was. */
   close(checkout: string): Promise<Look>

@@ -151,6 +151,10 @@ export const notices = new Budget(5, 1 / 600)
 export const strangers = new Budget(100, 1 / 120)
 /** And the mails to one address that belongs to no contract */
 export const strangersMail = new Budget(2, 1 / 43_200)
+/** The answers to the forms for one contract, whoever sends them */
+export const noticeMail = new Budget(5, 1 / 43_200)
+/** Changes of the address for the mails about a plan, for each account */
+export const addresses = new Budget(5, 1 / 14_400)
 /** Agent names a visitor has not used lately */
 const names = new Budget(30, 1 / 20)
 /** Bytes sent to everyone because of what a visitor does */
