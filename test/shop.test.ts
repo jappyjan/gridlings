@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { after, before, test } from "node:test"
+import { SHOP } from "../shared/lang/shop.ts"
+import { LANGS, sayIn, type Lang, type Said } from "../shared/say.ts"
 import { until } from "./harness.ts"
 import { selling } from "./shop.ts"
 import { startSmtp, type FakeSmtp } from "./smtp.ts"
@@ -37,6 +39,17 @@ test("only the page with the payment form may load anything from the provider", 
   // Back to the chosen plan after signing in, and nowhere else
   assert.equal((await b.leave("/checkout?plan=year")).pathname, "/login/oauth/authorize")
   for (const back of ["/checkout?plan=week", "/checkout?order=a&x=//evil.example", "/checkout?plan=year&x=1"]) assert.equal((await b.go("GET", `/auth/github?back=${encodeURIComponent(back)}`)).status, 400, back)
+}))
+
+test("the pages about plans speak the language of the person, are not for search engines, and are sent compressed", async () => withShop(async (s) => {
+  const get = (p: string, lang: Lang) => fetch(s.url + p, { headers: { "accept-language": lang, "accept-encoding": "br" } }), map = await (await fetch(s.url + "/sitemap.xml")).text()
+  for (const lang of LANGS) for (const p of PAGES) {
+    const r = await get(p, lang), text = await r.text(); assert.equal(r.status, 200, p); assert.equal(r.headers.get("content-encoding"), "br", p)
+    assert.match(text, new RegExp(`<html lang="${lang}"`), p); assert.match(r.headers.get("x-robots-tag") ?? "", /noindex/, p); assert.doesNotMatch(text, /rel="(canonical|alternate)"/, p); assert.ok(!map.includes(p), p)
+    assert.match(r.headers.get("cache-control")!, /no-(cache|store)/, p)
+  }
+  for (const lang of LANGS) { const start = await (await get(lang === "en" ? "/" : `/${lang}`, lang)).text(); for (const p of ["/pricing", "/terms", "/cancel", "/withdraw"]) assert.match(start, new RegExp(`href="${p}"`), `${lang} ${p}`) }
+  for (const p of ["/de/pricing", "/fr/terms"]) assert.equal((await get(p, "en")).status, 404, p)
 }))
 
 test("orders need an account, our own page, a country in the EU and the right price", async () => withShop(async (s) => {
@@ -122,3 +135,15 @@ test("a plan bought earlier is still there after a restart with sales switched o
     }, { ...selling(sumup.url, smtp.url), PAYMENTS: "" }, s.data)
   })
 })
+
+test("what the server refuses can be read in every language, and no answer about a plan is stored", async () => withShop(async (s) => {
+  const b = await new Browser(s).signIn(1), no = [
+    await order(b, "lifetime", 100), await order(b, "x"), await order(b, "lifetime", 2500, "nobody"), await b.go("POST", "/api/orders", { plan: "year", amount: 1000, country: "US", email: MAIL }), await b.go("POST", "/api/orders/GL-AAAAA-BBBBB/check"),
+    await b.go("POST", "/api/plan/cancel", {}), await b.go("POST", "/api/plan/end-now", {}), await b.go("POST", "/api/withdraw", {}), await b.go("POST", "/api/cancel", { type: "cause", contract: "GL-A", email: MAIL }), await b.go("GET", "/api/plan/receipt/7"),
+  ]
+  for (const r of no) {
+    const { error, say } = r.body as { error: string; say: Said }; assert.ok(r.status >= 400 && say, JSON.stringify(r.body)); assert.equal(sayIn("en", say), error)
+    assert.equal(new Set(LANGS.map((l) => sayIn(l, say))).size, 4, error); assert.ok(LANGS.every((l) => say[0] in SHOP[l] || !say[0].startsWith("shopNo.")))
+  }
+  await buy(b); for (const p of ["/api/plan", "/api/site"]) assert.match((await b.go("GET", p)).headers.get("cache-control") ?? "", /no-store/, p)
+}))
