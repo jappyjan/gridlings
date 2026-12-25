@@ -36,7 +36,7 @@ export function addMonths(from: number, months: number): number {
 
 // ---- what the pages are told ----
 
-export type Payment = { id: number; at: number; amount: number; refunded: number; what: string }
+export type Payment = { id: number; at: number; amount: number; refunded: number; from?: number; until?: number; twice?: boolean }
 export type Contract = {
   id: string; plan: Plan; price: number; startedAt: number; email: string
   /** The next charge. `failed`: the last try did not work; the plan goes on meanwhile. */

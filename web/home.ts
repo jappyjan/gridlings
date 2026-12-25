@@ -3,7 +3,7 @@ import { fromFile, LARGEST_FILE } from "../shared/doc.ts"
 import { el, pathOf, recent } from "./dom.ts"
 import type { Life } from "../shared/protocol.ts"
 import { portraits } from "./preview.ts"
-import { ask, cameBack, foot, goTo, intent, sayNow, signInLink, site, when, type Started } from "./site.ts"
+import { ask, cameBack, foot, goTo, intent, plansHint, sayNow, sells, signInLink, site, when, type Started } from "./site.ts"
 
 async function start(button: HTMLButtonElement, status: HTMLElement, path: string, body: () => Promise<unknown>) {
   button.ariaDisabled = "true"
@@ -89,6 +89,7 @@ export function openHome(app: HTMLElement) {
     account.replaceChildren(...(s.account ? [el("a", { href: "/gallery" }, "Your gallery"), el("a", { href: "/account" }, "Your account")] : [el("a", { href: signInLink("/") }, "Sign in with GitHub")]))
     keeping.textContent = s.account && !s.account.unlimited && s.account.minis >= s.terms.minis ? `Your gallery is full (${s.account.minis} of ${s.terms.minis}). New minis are removed ${s.terms.anonymousHours} hours after their last change, unless you make room and keep them.`
       : s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it. You can also save it as a file and open it again later.`
+    if (sells(s) && s.account && !s.account.unlimited && s.account.minis >= s.terms.minis) keeping.append(" ", ...plansHint())
     if (!past.length) return
     const found = await ask<Record<string, Parameters<typeof fate>[0]>>("GET", `/api/minis?ids=${past.map((r) => r.id).join(",")}`).catch(() => null)
     for (const r of past) {

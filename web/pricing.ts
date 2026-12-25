@@ -1,0 +1,45 @@
+import { euro, every, planName, WITHDRAW_DAYS, type Plan, type PlanInfo } from "../shared/plans.ts"
+import { LIFETIME, NO_VAT } from "../shared/terms.ts"
+import { el } from "./dom.ts"
+import { closed } from "./shop.ts"
+import { ask, cameBack, page, sayNow, sells, signInLink, site } from "./site.ts"
+
+export async function openPricing(app: HTMLElement) {
+  const title = "Pricing", told = cameBack(), status = el("p", { role: "status", className: "status" })
+  page(app, title, el("p", {}, "Loading the plans…"))
+  const s = await site()
+  if (closed(app, title, s)) return
+  const { terms: t, account, shop } = s!, { month, year, lifetime } = shop!.prices
+  sayNow(status, told)
+  const info = account ? await ask<PlanInfo>("GET", "/api/plan").catch(() => null) : null, has = info?.contract
+  const mayBuy = (plan: Plan) => !info || (!info.granted && (!has || (plan === "lifetime" && !!info.lifetime)))
+  const choose = (plan: Plan, text: string) => {
+    if (!mayBuy(plan) || s!.accounts !== "on") return null
+    const to = `/checkout?plan=${plan}`
+    return el("a", { className: "secondary", href: account ? to : signInLink(to) }, text)
+  }
+  const price = (cents: number, after: string) => el("p", { className: "price" }, euro(cents), el("span", {}, after))
+  const choice = (plan: "month" | "year", cents: number) => el("div", { className: "option" }, price(cents, every(plan)), choose(plan, plan === "month" ? "Choose monthly" : "Choose yearly"))
+  const credit = has ? (info?.lifetime?.credit ?? 0) : 0
+  const now = info?.granted ? "Your account is unlimited already. You do not need a plan." : has ? `You have a plan: ${planName(has.plan).toLowerCase()}.` : ""
+
+  page(app, title, status,
+    el("p", { className: "lead" }, "Drawing, sharing, 3D files for your printer and saving minis as files are free for everybody. You pay only if you want to keep more minis in your gallery, or keep them there for longer."),
+    now && el("p", {}, now, " ", el("a", { href: "/account" }, "Your account")),
+    !sells(s) && el("p", {}, "Nothing is on sale at the moment."),
+    el("div", { className: "offers" },
+      el("section", { "aria-labelledby": "free" }, el("h2", { id: "free" }, "Free"), price(0, ""),
+        el("ul", { className: "points" }, el("li", {}, `${t.minis} minis in your gallery`), el("li", {}, `Each can be changed for ${t.freeDays} days, and then looked at and exported for ${t.lockedDays} more`), el("li", {}, "Everything else without a limit"))),
+      !!(month || year) && el("section", { "aria-labelledby": "subscription" }, el("h2", { id: "subscription" }, "Subscription"),
+        el("ul", { className: "points" }, el("li", {}, "As many minis as you want, for as long as the subscription runs"), el("li", {}, "Renews until you cancel. You can cancel at any time, and it ends when the paid period is over")),
+        !!month && choice("month", month), !!year && choice("year", year)),
+      !!lifetime && el("section", { "aria-labelledby": "lifetime" }, el("h2", { id: "lifetime" }, "Lifetime"),
+        el("ul", { className: "points" }, el("li", {}, "As many minis as you want"), el("li", {}, "You pay once, and nothing renews"), el("li", {}, LIFETIME)),
+        el("div", { className: "option" }, price(credit ? info!.lifetime!.amount : lifetime, every("lifetime")), choose("lifetime", "Choose lifetime")),
+        credit > 0 && el("p", {}, `${euro(credit)} for the days left in your subscription are taken off the price of ${euro(lifetime)}.`))),
+    sells(s) && el("ul", { className: "points" },
+      el("li", {}, `Money back within ${WITHDRAW_DAYS} days, all of it, without a question.`),
+      el("li", {}, `These are total prices. ${NO_VAT}`),
+      el("li", {}, "Paid plans are available in the EU for now. The free version works everywhere."),
+      !account && el("li", {}, "You need an account here. You sign in with GitHub first, and then come back to the plan you chose.")))
+}

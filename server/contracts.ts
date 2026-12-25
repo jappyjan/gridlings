@@ -2,7 +2,7 @@
 // transaction of the database, so a contract, its payments, refunds and mails always change together.
 import { randomInt } from "node:crypto"
 import type { StatementSync } from "node:sqlite"
-import { addMonths, planName, REMIND_DAYS, RETRY_DAYS, unused, WITHDRAW_DAYS, type Contract, type Plan } from "../shared/plans.ts"
+import { addMonths, REMIND_DAYS, RETRY_DAYS, unused, WITHDRAW_DAYS, type Contract, type Plan } from "../shared/plans.ts"
 import * as letters from "./letters.ts"
 import type { From, Letter } from "./letters.ts"
 import { Refusal } from "./limits.ts"
@@ -73,7 +73,7 @@ export class Contracts {
       ...(this.mayEndNow(c, now) && { endNow: this.left(c, now) }),
       payments: this.payments(q, c.id).filter((p) => p.amount > 0 && (p.state === "paid" || p.state === "extra")).map((p) => ({
         id: p.id, at: p.paid_at!, amount: p.amount, refunded: this.refunded(q, p.id),
-        what: p.state === "extra" ? "Paid twice" : p.covers_from && p.covers_until ? `${planName(c.plan)}, ${letters.date(p.covers_from)} to ${letters.date(p.covers_until)}` : planName(c.plan),
+        ...(p.covers_from && p.covers_until && { from: p.covers_from, until: p.covers_until }), ...(p.state === "extra" && { twice: true }),
       })).reverse(),
     }
   }
