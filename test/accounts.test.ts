@@ -273,6 +273,8 @@ test("anonymous minis go 24 hours after their last change, but not under anyone'
 
 test("the free period: read-only after 90 days, deleted 30 days later, unless the plan is lifted", () => withServer(async (s) => {
   const anna = await new Browser(s).signIn(101), { id } = await anna.create("knight")
+  // A mini that is being saved also has a .tmp for a moment
+  const finished = async () => (await files(s, id)).filter((f) => !f.endsWith(".tmp")).length
   await s.advance(89 * DAY)
   await anna.signIn(101)
   const c = await s.join(id)
@@ -298,13 +300,13 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   c.send(draw(4))
   await until("drawing works again", () => c.of("edit").length === 2)
   await s.advance(200 * DAY)
-  assert.equal((await files(s, id)).length, 2)
+  assert.equal(await finished(), 2)
   // Back to free: read-only at once, but there is time left to export
   assert.match(await plan(account, "free"), /free/)
   assert.ok(Math.abs(row(s, "SELECT free_since FROM accounts")[0].free_since - Date.now() - s.ahead) < 60_000, "the script says since when")
   await until("locked again", () => c.of("life").at(-1)?.life?.state === "locked")
   await s.advance(29 * DAY)
-  assert.equal((await files(s, id)).length, 2)
+  assert.equal(await finished(), 2)
   // Someone only looking does not hold it up
   await s.advance(2 * DAY)
   await until("the viewer is told", () => c.closed)

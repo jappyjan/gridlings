@@ -2,17 +2,18 @@ import { open } from "node:fs/promises"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { extname, join, normalize } from "node:path"
 import { pipeline } from "node:stream"
-import { BadEdit, blank } from "../shared/doc.ts"
+import { BadEdit, blank, type Doc } from "../shared/doc.ts"
 import { STARTERS } from "../shared/starters.ts"
-import { fileName, ORCA_PRINTERS } from "../shared/threemf.ts"
+import { fileName, orcaPrinter } from "../shared/threemf.ts"
 import { Accounts } from "./accounts.ts"
 import { Addresses } from "./address.ts"
 import { handleApi, start } from "./api.ts"
 import { Billing, NOTIFY } from "./billing.ts"
 import { Heavy } from "./heavy.ts"
-import { complain, creations, LIMITS, lookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
+import { complain, creations, LIMITS, lookups, printLookups, Refusal, requests, tooMany, tooManyMinis, work } from "./limits.ts"
 import { isId, isView } from "./links.ts"
 import { serveLive } from "./live.ts"
+import { PrintLinks } from "./print-links.ts"
 import { handleMcp, refuseMessages } from "./mcp.ts"
 import { removeInTime } from "./removal.ts"
 import { Rooms } from "./rooms.ts"
@@ -27,7 +28,7 @@ const DIST = join(import.meta.dirname, "../dist")
 const storage = new Storage(process.env.DATA_DIR ?? join(import.meta.dirname, "../data"), LIMITS.storage)
 const accounts = new Accounts(storage.dir, signIn(process.env), isId), rooms = new Rooms(storage, accounts)
 const billing = new Billing(accounts, shop(process.env, !!accounts.config), () => rooms.tellLives())
-const addresses = new Addresses(process.env), heavy = new Heavy()
+const addresses = new Addresses(process.env), heavy = new Heavy(), printLinks = new PrintLinks()
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
@@ -83,6 +84,15 @@ async function sendFile(res: ServerResponse, path: string, priv = false, status 
   return true
 }
 
+async function sendPrint(res: ServerResponse, who: string, doc: Doc, orca?: string) {
+  const data = await heavy.file(who, doc, orca)
+  if (!data) throw new Refusal(404, "Nothing is drawn yet.")
+  res.writeHead(200, {
+    "content-type": "model/3mf", "content-length": data.length, "cache-control": "no-store", "x-content-type-options": "nosniff",
+    "content-disposition": `attachment; filename="${fileName(doc)}"`,
+  }).end(data)
+}
+
 async function route(req: IncomingMessage, res: ServerResponse) {
   if (!addresses.allowed(req)) throw new Refusal(403, "Open this site under its own address.")
   let url: URL, path: string
@@ -108,7 +118,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (checkout) void billing.notified(checkout).catch((e) => complain("notified", "Could not look at a payment:", e))
     return void res.writeHead(204).end()
   }
-  const ask = { rooms, accounts, billing, addresses, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
+  const ask = { rooms, accounts, billing, addresses, printLinks, req, res, who, url, path, readJson: (most: number) => readJson(req, most), send: (code: number, v: unknown) => send(res, code, v) }
   if (path === "/api/minis" && req.method === "POST") {
     if (addresses.foreign(req)) throw new Refusal(403, "Do this on the page itself.")
     await rooms.mayCreate()
@@ -121,13 +131,18 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (!work.take(who, 6)) throw new Refusal(429, tooMany(who))
     const found = await lookups.find(who, () => rooms.enter(file[1]!))
     if (!found) return send(res, 404, { error: "No such mini." })
-    const orca = url.searchParams.get("orca") ?? "", { doc } = found.room
-    const data = await heavy.file(who, doc, Object.hasOwn(ORCA_PRINTERS, orca) ? orca : undefined)
-    if (!data) return send(res, 404, { error: "Nothing is drawn yet." })
-    return void res.writeHead(200, {
-      "content-type": "model/3mf", "content-length": data.length, "cache-control": "no-store",
-      "content-disposition": `attachment; filename="${fileName(doc)}"`,
-    }).end(data)
+    return sendPrint(res, who, found.room.doc, orcaPrinter(url.searchParams.get("orca")))
+  }
+  // The name at the end is for the slicer. The mini may have a new one by now.
+  const print = /^\/print\/([^/]+)\/[^/]+\.3mf$/.exec(path)
+  if (print) {
+    res.setHeader("cache-control", "no-store")
+    const made = await printLookups.find(who, async () => printLinks.find(print[1]!))
+    // Old links cost nothing, or a slicer that keeps trying one would use up the downloads too.
+    if (made && !work.take(who, 6)) throw new Refusal(429, tooMany(who))
+    const found = made && (await rooms.enter(made.link))
+    if (!found) throw new Refusal(404, "This link does not work any more. Open the print file from the mini again.")
+    return sendPrint(res, who, found.room.doc, made!.orca)
   }
   if (path.startsWith("/api/")) return (await handleApi(ask)) ? undefined : send(res, 404, { error: "Not found." })
   const page = /^\/([mv])\/(.*)$/s.exec(path), link = page?.[2] ?? ""
@@ -161,7 +176,7 @@ const http = createServer({ headersTimeout: 15_000, requestTimeout: 30_000, conn
     const status = e instanceof Refusal ? e.status : refused ? 400 : 500, error = refused ? e.message : "The server has a problem. Try again in a few minutes."
     if (e instanceof Refusal && (status === 429 || status === 503)) res.setHeader("retry-after", String(e.retryAfter))
     // A page shows the text itself, not JSON.
-    if (/^\/(m|v|auth)\//.test(req.url ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(error)
+    if (/^\/(m|v|auth|print)\//.test(req.url ?? "")) return void res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" }).end(error)
     send(res, status, { error })
   })
 })

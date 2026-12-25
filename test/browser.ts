@@ -214,7 +214,7 @@ try {
 
   // File
   await anna.getByRole("button", { name: "Download 3MF" }).click()
-  const [file] = await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: /Bambu Studio/ }).click()])
+  const [file] = await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: /^Bambu Studio and others/ }).click()])
   assert.equal(file.suggestedFilename(), "ghost.3mf")
   assert.ok(unzipSync(await readFile(await file.path()))["3D/3dmodel.model"])
   const made = await call("export_3mf")
@@ -224,10 +224,118 @@ try {
 
   await anna.route("**/mini.3mf*", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"The server is very busy. Try again in a minute."}' }))
   await anna.getByRole("button", { name: "Download 3MF" }).click()
-  await anna.getByRole("button", { name: /Bambu Studio/ }).click()
+  await anna.getByRole("button", { name: /^Bambu Studio and others/ }).click()
   await until("the page says why there is no file", async () => /very busy/.test((await anna.locator("[role=status]").allTextContents()).join(" ")))
   await anna.unroute("**/mini.3mf*")
   step("a refused download is not called downloaded")
+
+  // Opening in a slicer. The browser is asked to go to its address, which leads nowhere here.
+  const names = ["Bambu Studio", "OrcaSlicer", "Creality Print", "ElegooSlicer", "Snapmaker Orca", "QIDI Studio", "Cura"]
+  const computer = async (userAgent: string, address = link) => {
+    const p = await (await browser.newContext({ viewport: { width: 1280, height: 600 }, userAgent })).newPage(), asked: string[] = []
+    p.on("pageerror", (e) => errors.push(e.message))
+    await p.addInitScript(() => localStorage.setItem("gridlings.name", '"Someone"'))
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send("Page.enable")
+    cdp.on("Page.frameRequestedNavigation", (e) => { if (!/^(https?|blob):/.test(e.url)) asked.push(e.url) })
+    let sockets = 0
+    p.on("websocket", () => sockets++)
+    await p.goto(address)
+    await p.locator(".board").waitFor()
+    return { p, asked, sockets: () => sockets }
+  }
+  const says = (p: Page, text: RegExp) => until(`the page says ${text}`, async () => text.test((await p.locator(".toast").textContent())!))
+  const mac = await computer("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"), windows = await computer("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+  const TRUST = (name: string) => ` If ${name} asks whether you trust this site, choose Yes to continue.`
+  const hints: Record<string, string> = { "Bambu Studio": TRUST("Bambu Studio") + " Then click Next, Complete All, Confirm to match the filaments.", "QIDI Studio": TRUST("QIDI Studio") }
+  const unpacked = async (asked: string) => unzipSync(new Uint8Array(await (await fetch(decodeURIComponent(asked.split(/:\/\/(?:open\?file=)?/)[1]!))).arrayBuffer()))
+  const openMenu = (p: Page) => p.getByRole("button", { name: "Download 3MF" }).click()
+  await openMenu(mac.p)
+  const group = mac.p.getByRole("group", { name: "Open in", exact: true })
+  assert.deepEqual(await group.getByRole("button").allTextContents(), names.map((n) => `Open in ${n}`))
+  assert.ok(await mac.p.locator(".menu").evaluate((m) => { const b = m.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && m.scrollHeight > m.clientHeight }), "the menu fits a small window and scrolls")
+  await shot(mac.p, "open-in-small-window")
+  await mac.p.locator("#orca-printer").selectOption("h2s")
+  await mac.p.keyboard.press("Escape")
+  const live = await mac.p.evaluate(() => performance.timeOrigin), connections = mac.sockets()
+  for (const [i, name] of names.entries()) {
+    await openMenu(mac.p)
+    await group.getByRole("button", { name: `Open in ${name}`, exact: true }).focus()
+    await mac.p.keyboard.press("Enter")
+    const message = `Asked your browser to open ${name}.${hints[name] ?? ""} If nothing happens, install ${name} or use the normal download.`
+    await until(`the page says "${message}"`, async () => (await mac.p.locator(".toast").textContent()) === message)
+    await until(`${name} is asked for`, async () => mac.asked.length === i + 1)
+    const [, scheme, address] = /^([\w-]+):\/\/(?:open\?file=)?(.+)$/.exec(mac.asked[i]!)!, file = decodeURIComponent(address!)
+    assert.equal(scheme, ["bambustudioopen", "orcaslicer", "crealityprintlink", "elegooslicer", "snapmaker-orca", "qidistudioopen", "cura"][i])
+    assert.match(file, /^http:\/\/localhost:\d+\/print\/\w+\/ghost\.3mf$/); assert.ok(!file.includes(mini))
+    const settings = (await unpacked(mac.asked[i]!))["Metadata/project_settings.config"]
+    if (name === "OrcaSlicer") assert.match(JSON.parse(new TextDecoder().decode(settings)).printer_settings_id, /H2S/, "the printer chosen in the menu")
+    else assert.equal(settings, undefined)
+  }
+  await openMenu(windows.p)
+  await windows.p.getByRole("button", { name: "Open in Bambu Studio" }).click()
+  await until("Bambu Studio is asked for", async () => windows.asked.length === 1)
+  assert.match(windows.asked[0]!, /^bambustudio:\/\/open\?file=http%3A%2F%2F/)
+  await shot(windows.p, "open-in-asked")
+  await windows.p.context().close()
+  assert.equal(await mac.p.evaluate(() => performance.timeOrigin), live, "the page stays"); assert.equal(mac.p.url(), link)
+  await call("set_mini", { name: "Spook" })
+  await until("the page is still connected", async () => (await mac.p.locator("#title").inputValue()) === "Spook")
+  assert.equal(mac.sockets(), connections, "and was all the time")
+  await call("set_mini", { name: "Ghost" })
+  await until("the old name is back", async () => (await mac.p.locator("#title").inputValue()) === "Ghost")
+
+  // The second click of a double click lands on the board
+  await mac.p.setViewportSize({ width: 760, height: 860 })
+  await openMenu(mac.p)
+  const cura = (await group.getByRole("button", { name: "Open in Cura" }).boundingBox())!, spot = [cura.x + 20, cura.y + cura.height / 2] as const
+  const rows = async () => (await call("get_mini")).rows.join(), untouchedRows = await rows()
+  await mac.p.mouse.dblclick(...spot)
+  await until("Cura is asked for once more", async () => mac.asked.length === names.length + 1)
+  assert.ok(await mac.p.evaluate(([x, y]) => document.elementFromPoint(x, y)!.matches(".board"), spot), "the board is below the menu")
+  await mac.p.waitForTimeout(600)
+  assert.equal(await rows(), untouchedRows, "a double click draws nothing")
+  await openMenu(mac.p)
+  await group.getByRole("button", { name: "Open in Cura" }).click()
+  await mac.p.locator("#download").click({ timeout: 2000 })
+  assert.ok(await mac.p.locator(".menu").isVisible(), "a click elsewhere right after it counts")
+  await mac.p.keyboard.press("Escape")
+  await until("Cura is asked for again", async () => mac.asked.length === names.length + 2)
+  await mac.p.setViewportSize({ width: 1280, height: 600 })
+
+  const so = mac.asked.length, press = async () => { await openMenu(mac.p); await group.getByRole("button", { name: "Open in Cura" }).click() }
+  await mac.p.route("**/print-link", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"error":"The server is very busy. Try again in a minute."}' }))
+  await press(); await says(mac.p, /very busy/)
+  await mac.p.unroute("**/print-link")
+  await mac.p.route("**/print-link", (r) => r.abort())
+  await press(); await says(mac.p, /link could not be made/)
+  await mac.p.unroute("**/print-link")
+  const bare = await call("create_mini", { mini: undefined }), other = await computer("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+  await other.p.goto(bare.link)
+  await openMenu(other.p)
+  await other.p.getByRole("button", { name: "Open in Cura" }).click()
+  await says(other.p, /Nothing is drawn yet/)
+  assert.ok(await other.p.locator(".menu").isHidden(), "the menu does not cover the message")
+  assert.deepEqual(other.asked, [])
+  await other.p.context().close()
+  // In one go, so the server cannot have answered yet
+  await mac.p.evaluate(() => {
+    for (const key of ["ArrowRight", " "]) document.querySelector(".board")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }))
+    ;[...document.querySelectorAll<HTMLElement>(".open-in button")].at(-1)!.click()
+  })
+  await says(mac.p, /still being saved/)
+  // The drawing goes back to what the next steps expect
+  await mac.p.getByRole("button", { name: "Undo my last change" }).click()
+  await until("the pixel is gone", async () => (await call("get_mini")).rows.every((r: string) => r === third.repeat(size[0]!)))
+  server.kill("SIGTERM")
+  await new Promise((ok) => server.once("exit", ok))
+  await until("the page is offline", async () => /Offline/.test((await mac.p.locator(".offline").textContent())!))
+  await press(); await says(mac.p, /You are offline/)
+  server = await serve()
+  for (const p of [mac.p, anna]) await until("the page is back", async () => (await p.locator(".offline").textContent()) === "")
+  assert.equal(mac.asked.length, so, "nothing is opened without a file")
+  await mac.p.context().close()
+  step("a mini opens in seven slicers, and the page stays")
 
   // What people are told when something is in the way
   const told = (p: Page, text: RegExp) => until(`the page says ${text}`, async () => text.test((await p.locator("[role=status]").allTextContents()).join(" ")))
@@ -430,8 +538,16 @@ try {
   await until("live", async () => (await cleo.locator("h1").textContent()) === "Ghost again")
   await call("set_mini", { name: "Ghost" })
   await cleo.getByRole("button", { name: "Download 3MF" }).click()
-  const [same] = await Promise.all([cleo.waitForEvent("download"), cleo.getByRole("button", { name: /Bambu Studio/ }).click()])
+  const [same] = await Promise.all([cleo.waitForEvent("download"), cleo.getByRole("button", { name: /^Bambu Studio and others/ }).click()])
   assert.ok(unzipSync(await readFile(await same.path()))["3D/3dmodel.model"])
+  const visiting = await computer("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", cleo.url())
+  await openMenu(visiting.p)
+  assert.deepEqual(await visiting.p.getByRole("group", { name: "Open in", exact: true }).getByRole("button").allTextContents(), names.map((n) => `Open in ${n}`))
+  await visiting.p.getByRole("button", { name: "Open in Cura" }).click()
+  await until("a slicer opens it too", async () => visiting.asked.length === 1)
+  assert.ok(!visiting.asked[0]!.includes(mini) && !visiting.asked[0]!.includes(cleo.url().split("/").at(-1)!), "without a link of the mini")
+  assert.ok((await unpacked(visiting.asked[0]!))["3D/3dmodel.model"])
+  await visiting.p.context().close()
   await cleo.waitForTimeout(5000); await shot(cleo, "view"); await shot(small, "view-phone")
   await small.evaluate(() => scrollTo(0, 700)); await small.waitForTimeout(200); await shot(small, "view-phone-below")
   await cleo.getByRole("button", { name: "Enlarge the 3D preview" }).click(); await cleo.waitForTimeout(300); await shot(cleo, "view-enlarged")
@@ -489,7 +605,7 @@ try {
   step("the page tells its secret to the server only, and only when it says hello")
 
   // Fingers draw and press, they do not zoom or select
-  const finger = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
+  const finger = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: "Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 Mobile" })).newPage()
   finger.on("pageerror", (e) => errors.push(e.message))
   await finger.addInitScript(() => localStorage.setItem("gridlings.name", '"Finn"'))
   await finger.goto(link)
@@ -512,6 +628,10 @@ try {
   await finger.locator(".board").tap()
   await until("a tap draws", async () => (await drawing()) !== untouched)
   assert.ok(await finger.evaluate(() => !document.activeElement!.matches("#title")), "a tap on the board leaves the text field")
+  await finger.locator("#download").tap()
+  assert.ok(await finger.getByRole("button", { name: "Save as file" }).isVisible())
+  assert.equal(await finger.getByRole("button", { name: /^Open in/ }).count(), 0, "slicers are programs for computers")
+  await finger.keyboard.press("Escape")
   step("touch draws without zooming in or selecting anything")
 
   // Two fingers zoom and move the drawing, and never draw

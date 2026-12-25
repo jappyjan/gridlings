@@ -7,6 +7,7 @@ import { Live } from "./live.ts"
 import { askName, nameDialog } from "./name.ts"
 import { Preview, type Pose } from "./preview.ts"
 import { legalLinks, saveAsFile, site } from "./site.ts"
+import { BAMBU_STEPS, SLICERS, slicerLink, systemOf, type Slicer } from "./slicers.ts"
 import type { Stage } from "./stage.ts"
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
@@ -83,7 +84,14 @@ export function showAll(stage: Stage) {
 export function toaster() {
   const say = el("p", { role: "status", className: "toast" })
   let quiet = 0
-  return { say, toast(text: string) { say.textContent = text; say.classList.add("on"); clearTimeout(quiet); quiet = window.setTimeout(() => say.classList.remove("on"), 4500) } }
+  /** `stay`: if the person is in another program by then, it waits until they are back. */
+  const hide = (ms: number, stay: boolean) => {
+    clearTimeout(quiet)
+    const mine = (quiet = window.setTimeout(() => { if (!stay || document.hasFocus()) say.classList.remove("on") }, ms))
+    // The time starts again when they are back, unless there is another message by then.
+    if (stay) addEventListener("focus", () => { if (quiet === mine && say.classList.contains("on")) hide(ms, stay) }, { once: true })
+  }
+  return { say, toast(text: string, ms?: number) { say.textContent = text; say.classList.add("on"); hide(ms ?? 4500, !!ms) } }
 }
 
 /** The mini in 3D, and what is known about the print */
@@ -121,30 +129,64 @@ export function printBox() {
 }
 
 /** The menu under "Download 3MF". `id` is the link this page was opened with. */
-export function downloadMenu(id: string, live: Live, toast: (t: string) => void, save?: () => void) {
-  const get = async (orca?: string) => {
-    if (!live.online) return toast("You are offline. Download again once you are reconnected.")
-    if (!live.settled) return toast("Your last changes are still being saved. Try again in a moment.")
-    if (!/[^.]/.test(live.doc.cells)) return toast("Nothing is drawn yet, so there is nothing to print.")
+export function downloadMenu(id: string, live: Live, toast: (t: string, ms?: number) => void, save?: () => void) {
+  /** Says what is in the way of a print file. */
+  const printable = () => {
+    const no = !live.online ? "You are offline. Try again once you are reconnected."
+      : !live.settled ? "Your last changes are still being saved. Try again in a moment."
+      : !/[^.]/.test(live.doc.cells) ? "Nothing is drawn yet, so there is nothing to print." : ""
+    // Also with a message: on a narrow screen the open menu would cover it.
     menu.hidePopover?.()
+    if (no) toast(no)
+    return !no
+  }
+  const refusal = async (r: Response | null, otherwise: string): Promise<string> => {
+    const answer = r && !r.ok ? await r.json().catch(() => null) : null
+    return typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : otherwise
+  }
+  const get = async (orca?: string) => {
+    if (!printable()) return
     toast("Making the file.")
     const r = await fetch(`/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`).catch(() => null), file = r?.ok ? await r.blob().catch(() => null) : null
-    if (!file) {
-      const answer = r && !r.ok ? await r.json().catch(() => null) : null
-      return toast(typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : "The download failed. Check your connection and try again.")
-    }
+    if (!file) return toast(await refusal(r, "The download failed. Check your connection and try again."))
     const href = URL.createObjectURL(file)
     el("a", { href, download: /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "mini.3mf" }).click()
     setTimeout(() => URL.revokeObjectURL(href), 60_000)
-    toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : "Downloaded. In Bambu Studio, click Next, Complete All, Confirm to match the filaments.")
+    toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : `Downloaded. In Bambu Studio, ${BAMBU_STEPS}`)
+  }
+  const system = systemOf(navigator, matchMedia("(any-hover: hover)").matches)
+  const openIn = async (slicer: Slicer) => {
+    if (!printable()) return
+    toast(`Making a link for ${slicer.name}.`)
+    // A slicer must not start long after the click, when nobody expects it any more. Browsers may refuse that too.
+    const r = await fetch(`/api/minis/${id}/print-link`, { method: "POST", body: JSON.stringify(slicer.printer ? { orca: printer.value } : {}), signal: AbortSignal.timeout(5000) }).catch(() => null)
+    const file: unknown = r?.ok ? (await r.json().catch(() => null))?.file : null
+    if (typeof file !== "string") return toast(await refusal(r, "The link could not be made. Check your connection and try again."), 10_000)
+    el("a", { href: slicerLink(slicer, file, system) }).click()
+    // Whether a program opened is something no browser tells.
+    toast(`Asked your browser to open ${slicer.name}. ${slicer.hint ? slicer.hint + " " : ""}If nothing happens, install ${slicer.name} or use the normal download.`, 15_000)
   }
   const printer = el("select", { id: "orca-printer", onchange: () => prefs.set("orca", printer.value) }, ...Object.entries(ORCA_PRINTERS).map(([k, p]) => el("option", { value: k }, p.name)))
   printer.value = prefs.get("orca", "a1mini")
   const menu = el("div", { id: "more-files", popover: "auto", className: "menu" },
-    el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
-    el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
-    el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer),
+    el("div", { role: "group", "aria-labelledby": "download-for" },
+      el("h2", { id: "download-for" }, "Download for"),
+      el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
+      el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
+      el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer)),
+    system !== "mobile" && el("div", { role: "group", "aria-labelledby": "open-in", "aria-describedby": "open-in-how", className: "open-in" },
+      el("h2", { id: "open-in" }, "Open in"), el("p", { id: "open-in-how" }, "Without downloading first. OrcaSlicer uses the printer chosen above."),
+      ...SLICERS.map((s) => el("button", { type: "button", onclick: () => openIn(s) }, `Open in ${s.name}`))),
     save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, "Save as file"), el("span", {}, "A picture of the drawing, with everything needed to go on with it. Open it on the start page.")))
+  // A button closes the menu, so the second click of a double click would hit what is below, and draw on the board.
+  // Clicks elsewhere are meant, and so are those by keyboard, which have no place.
+  menu.addEventListener("click", (first) => {
+    if (!first.detail || !(first.target as Element).closest("button")) return
+    const stop = (e: MouseEvent) => {
+      if (!menu.contains(e.target as Node) && Math.hypot(e.clientX - first.clientX, e.clientY - first.clientY) < 10) { e.preventDefault(); e.stopPropagation() }
+    }
+    for (const type of ["pointerdown", "click"] as const) { addEventListener(type, stop, true); setTimeout(() => removeEventListener(type, stop, true), 500) }
+  })
   return menu
 }
 export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download", el("span", { className: "wide" }, " 3MF"))
@@ -156,6 +198,6 @@ export function placeMenus(list: [string, HTMLElement][]) {
     const b = document.querySelector(sel)!.getBoundingClientRect(), m = box.getBoundingClientRect()
     box.style.inset = "auto"
     box.style.left = `${Math.max(8, Math.min(b.right - m.width, innerWidth - m.width - 8))}px`
-    box.style.top = `${b.bottom + m.height + 8 < innerHeight ? b.bottom + 6 : b.top - m.height - 6}px`
+    box.style.top = `${b.bottom + m.height + 8 < innerHeight ? b.bottom + 6 : Math.max(8, b.top - m.height - 6)}px`
   })
 }

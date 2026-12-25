@@ -28,6 +28,9 @@ export const LIMITS = {
   shelf: 32 * MB,
   /** Memory for the thread that makes them, in MB */
   workerHeapMb: 256,
+  /** Temporary links to print files, for slicers */
+  printLinks: 10_000,
+  printLinkMs: 10 * 60_000,
   /** HTTP connections in addition to the open pages */
   spareConnections: 3000,
 
@@ -53,6 +56,8 @@ export const LIMITS = {
   // ---- one visitor or connection ----
   visitorConnections: 60,
   visitorWaiting: 5,
+  /** Of the temporary links that still work */
+  visitorPrintLinks: 150,
   /** Requests being answered at the same time, also to someone who does not pick up the answer */
   visitorRequests: 200,
   clientUnsent: 4 * MB,
@@ -185,7 +190,7 @@ export function mayUseName(who: string, name: string): boolean {
   return true
 }
 
-/** One limit on wrong links for every way in, so nobody can try them out one after the other. */
+/** One limit on wrong links for every way into a mini, so nobody can try them out one after the other. */
 export class Lookups {
   #wrong = new Budget(30, 1 / 10)
   #busy = new Map<string, { running: number; queue: { go: () => void; fail: (e: Error) => void }[] }>()
@@ -219,6 +224,8 @@ export class Lookups {
   }
 }
 export const lookups = new Lookups()
+/** The temporary links for slicers. A slicer that tries an old one again must not lock its person out of their minis. */
+export const printLookups = new Lookups()
 
 const logged = new Map<string, number>()
 /** At most once a minute for the same `about`, so nobody can flood the log. */

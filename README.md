@@ -332,6 +332,22 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
   The halves stay the same, so only clips and base have to be printed again.
 - Bambu Studio: Next, Complete All, Confirm. OrcaSlicer: pick your printer before downloading.
 
+### Open in a slicer
+
+On a computer, the *Download* menu can also open the print file directly in Bambu Studio, OrcaSlicer, Creality Print, ElegooSlicer,
+Snapmaker Orca, QIDI Studio and Cura. OrcaSlicer gets the file for the printer chosen in the menu, the others get the standard file.
+This also works with a view-only link.
+The addresses come from the slicers' source. Checked in the program itself: OrcaSlicer 2.5 on macOS opens the file. Bambu Studio 2.9 is
+started by the link; the steps after that and the other slicers are not checked yet.
+Whether a slicer is installed is something a browser does not tell. If nothing happens, use the normal download.
+
+- The slicer fetches the file from a temporary link, `/print/<code>/<name>.3mf`. It works for 10 minutes, as often as needed and
+  without signing in, and gives out only this file, with the drawing as it is by then. It does not contain the link of the mini,
+  because slicers log such addresses, and it ends early if the owner replaces the link it was made with.
+  The links are kept in memory, so a restart ends them. Their limits are in `server/limits.ts`.
+- The slicer must be able to reach the site: `127.0.0.1` works only on the same computer.
+- PrusaSlicer is missing because it only opens files from printables.com and thingiverse.com. Download the file for it.
+
 ## Code
 
 | | |
@@ -349,6 +365,7 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
 | `server/accounts.ts`, `server/database.ts` | who owns what and how long it stays, and the file it is in |
 | `server/removal.ts`, `server/rooms.ts` | removing minis, and never one in use |
+| `server/print-links.ts`, `web/slicers.ts` | temporary links to a print file, and the slicers that open them |
 | `server/signin.ts`, `server/api.ts` | GitHub sign-in, and what the pages ask for |
 | `server/settings.ts`, `server/plan.ts` | the settings for accounts, and the plan of one account |
 | `server/contracts.ts`, `server/billing.ts` | what is agreed and paid, and doing it at the provider |
@@ -361,7 +378,7 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `web/studio.ts`, `web/view.ts` | the page for drawing and the one for looking |
 | `web/` | everything else in the browser |
 
-    pnpm test             # drawing, geometry, limits and backup; run `pnpm build` first
+    pnpm test             # drawing, geometry, limits, print links and backup; run `pnpm build` first
     pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
     pnpm test:sandbox     # paid plans against SumUp's sandbox, see "Try it"
 

@@ -27,6 +27,9 @@ export const ORCA_PRINTERS: Record<string, { name: string; process: string; fila
   h2s: { name: "Bambu Lab H2S", process: "H2S", filament: "H2S" },
 }
 
+/** `key` if there is such a printer. It may be anything somebody sent. */
+export const orcaPrinter = (key: unknown) => (typeof key === "string" && Object.hasOwn(ORCA_PRINTERS, key) ? key : undefined)
+
 /** `orca`: a key of ORCA_PRINTERS for a file with OrcaSlicer settings. */
 export function to3mf(d: Doc, orca?: string): Uint8Array<ArrayBuffer> | null {
   const model = build(d), printer = orca ? ORCA_PRINTERS[orca] : undefined
