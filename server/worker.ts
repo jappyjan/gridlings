@@ -13,7 +13,7 @@ parentPort!.on("message", ({ kind, doc, orca }: Job) => {
     // Nobody is shown more than a few loose pixels, and reports are remembered.
     parentPort!.postMessage({ ...r, loose: r.loose.slice(0, 40) })
   } else {
-    const made = kind === "picture" ? new Uint8Array(toPng(doc)) : to3mf(doc, orca)
+    const made = kind === "picture" ? toPng(doc) : to3mf(doc, orca)
     parentPort!.postMessage(made, made ? [made.buffer] : [])
   }
 })

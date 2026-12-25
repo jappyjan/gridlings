@@ -154,6 +154,8 @@ export const en = {
   "file.damaged": "This file is damaged. {why}",
   "file.large": "This file is too large to be a mini. Choose one that was saved with “Save as file”.",
   "file.unread": "The file could not be read. Try again.",
+  "file.noMini": "There is no mini in this picture. Choose one that was saved with “Save as file”. Messengers and picture editors often remove the mini from it, so use the original file.",
+  "file.badPicture": "The drawing in this picture is damaged.",
   "file.noDrawing": "There is no drawing in it.",
   "file.noPrint": "The print settings are missing.",
   "file.colours": "The colours must be a list of at most {n}.",
@@ -484,7 +486,7 @@ export const en = {
   "head.rename": "Rename",
   "head.renameMini": "Rename the mini",
   "head.share": "Share",
-  "head.saved": "Saved. Open the file on the start page to go on with it.",
+  "head.saved": "Saved as a picture. Open it on the start page to go on with it.",
   "people.box": "People here",
   "people.title": "Who is here",
   "people.count": "People here: {drawing} drawing, {watching} only looking",
@@ -548,7 +550,7 @@ export const en = {
   "get.bambuWhy": "Standard 3MF. You match the colours to your filaments while importing.",
   "get.orcaWhy": "Colours are already assigned for the printer below.",
   "get.printer": "Printer",
-  "get.fileWhy": "The drawing itself, not for printing. Open it again on the start page to go on.",
+  "get.fileWhy": "A picture of the drawing, with everything needed to go on with it. Open it on the start page.",
 
   // ---- sharing ----
   "share.title": "Share this mini",

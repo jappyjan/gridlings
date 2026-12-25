@@ -11,9 +11,15 @@ import { offlineBar, watchNet } from "./net.ts"
 import { ask, cameBack, goTo, intent, sayNow, signInLink, site, startPage, when, wordsOf, type Started } from "./site.ts"
 import { together } from "./together.ts"
 
+/** A picture with the drawing in it, or the drawing alone, as files were until December 2026. */
 async function readFile(file: File): Promise<string> {
-  if (file.size > LARGEST_FILE) throw new Error(t("file.large"))
-  const text = await file.text().catch(() => { throw new Error(t("file.unread")) })
+  const unread = () => { throw new Error(t("file.unread")) }, picture = file.type.startsWith("image/")
+  // Only few people open a file, so nobody else waits for this.
+  const { fromPicture, isPng, LARGEST_PICTURE } = await import("../shared/picture.ts").catch(unread)
+  if (file.size > (picture ? LARGEST_PICTURE : LARGEST_FILE)) throw new Error(t("file.large"))
+  const bytes = new Uint8Array(await file.arrayBuffer().catch(unread))
+  const text = isPng(bytes) ? fromPicture(bytes) : picture ? null : new TextDecoder().decode(bytes)
+  if (text === null) throw new Error(t("file.noMini"))
   let content: unknown
   try { content = JSON.parse(text) } catch { /* fromFile says it */ }
   fromFile(content)
@@ -150,7 +156,7 @@ export function openHome(app: HTMLElement) {
   for (const b of app.querySelectorAll<HTMLButtonElement>("[data-start]")) b.addEventListener("click", () => start(b, "/api/minis", async () => ({ start: b.dataset.start, lang: spoken() })))
   // Back from the drawing, some browsers show this page as it was left.
   addEventListener("pageshow", (e) => { if (e.persisted) for (const b of app.querySelectorAll<HTMLButtonElement>("button")) b.ariaDisabled = null })
-  const open = find<HTMLButtonElement>("#open-file"), chooser = el("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => {
+  const open = find<HTMLButtonElement>("#open-file"), chooser = el("input", { type: "file", accept: ".png,.json,image/png,application/json", hidden: true, onchange: () => {
     const file = chooser.files?.[0]
     chooser.value = "" // so the same file can be chosen again
     if (file) void start(open, "/api/minis/from-file", () => readFile(file))

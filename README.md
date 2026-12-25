@@ -146,8 +146,12 @@ It works while the server runs.
 
 ### Files
 
-*Save as file* gives a `.gridlings.json` with the drawing, its colours and print settings, without its history. *Open a file* on the
-start page makes a new mini from it. Neither needs an account. The gallery can save everything as one ZIP.
+*Save as file* gives a `.gridlings.png`: a normal picture of the drawing that also carries the drawing itself, its colours and print
+settings, without its history. *Open a file* on the start page makes a new mini from it. Neither needs an account. The gallery can
+save everything as one ZIP.
+
+The drawing is JSON in a `tEXt` chunk with the keyword `gridlings`. Programs that save the picture again, such as messengers, may
+drop it, so pass on the original file. The older `.gridlings.json` files hold the same JSON and still open.
 
 ### The database
 
@@ -317,6 +321,7 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
 | `shared/clip.ts` | the spring clips between two halves, and their sockets |
 | `shared/grip.ts` | the spring fingers in the base that hold the figure |
 | `shared/threemf.ts` | the 3MF file |
+| `shared/picture.ts` | a mini as a PNG that can be opened again |
 | `shared/tools.ts` | what agents can do |
 | `shared/say.ts`, `shared/lang/` | every text in four languages, and how numbers and dates are written |
 | `shared/places.ts` | the addresses of the public pages |

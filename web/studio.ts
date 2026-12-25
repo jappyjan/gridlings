@@ -5,6 +5,7 @@ import { bestLook, build, coreColour, filamentChanges, goesThrough, outlineColou
 import { resize } from "../shared/tools.ts"
 import { follow } from "./copies.ts"
 import { el, icon } from "./dom.ts"
+import { saveAsFile } from "./file.ts"
 import { leaving } from "./language.ts"
 import { newStroke, type Live } from "./live.ts"
 import { BACKS, BASES, connect, downloadButton, downloadMenu, placeMenus, printBox, showAll, tellOnce, toaster, whereText } from "./parts.ts"
@@ -13,7 +14,7 @@ import { shareDialog } from "./share.ts"
 import { Stage, type ToolName } from "./stage.ts"
 import { offerTools } from "./webmcp.ts"
 import { lifeBar } from "./life.ts"
-import { foot as links, from, saveAsFile, shownName, startLink, wordmark, wordsOf } from "./site.ts"
+import { foot as links, from, shownName, startLink, wordmark, wordsOf } from "./site.ts"
 import { versionsDialog } from "./versions.ts"
 
 /** The letters are the same in every language: they are where people have learned them in other drawing programs. */

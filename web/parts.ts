@@ -5,11 +5,12 @@ import { build, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
 import { copies } from "./copies.ts"
 import { el, icon, prefs, rich } from "./dom.ts"
+import { saveAsFile } from "./file.ts"
 import { Live } from "./live.ts"
 import { askName, nameDialog } from "./name.ts"
 import { openedOffline, reachable } from "./net.ts"
 import type { Pose, Preview } from "./preview.ts"
-import { foot, saveAsFile, serverSays, site, startLink, startPage, wordmark } from "./site.ts"
+import { foot, serverSays, site, startLink, startPage, wordmark } from "./site.ts"
 import type { Stage } from "./stage.ts"
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */

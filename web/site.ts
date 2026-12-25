@@ -1,5 +1,5 @@
-// What all pages share: asking the server, signing in, keeping minis, and minis as files.
-import { BadEdit, fileName, toFile, type Doc } from "../shared/doc.ts"
+// What all pages share: asking the server, signing in and keeping minis.
+import { BadEdit, type Doc } from "../shared/doc.ts"
 import { addressOf } from "../shared/places.ts"
 import type { Life, Site } from "../shared/protocol.ts"
 import { format, heard, spoken, t, tell, type Said } from "../shared/say.ts"
@@ -68,7 +68,7 @@ export function cameBack(): string | null {
   return how === "ok" ? "" : t(how === "cancelled" ? "signin.cancelled" : how === "busy" ? "signin.busy" : how === "unavailable" ? "keep.down" : "signin.failed")
 }
 
-// ---- new minis and files ----
+// ---- new minis ----
 
 export type Started = { id: string; keep?: string; starter?: string; why?: string; say?: Said }
 export function goTo({ id, keep, starter, why, say }: Started) {
@@ -77,13 +77,6 @@ export function goTo({ id, keep, starter, why, say }: Started) {
   if (why) note.leave(tell(heard(say) ?? why))
   location.href = `/m/${id}`
 }
-export function download(data: BlobPart, name: string, type: string) {
-  const href = URL.createObjectURL(new Blob([data], { type }))
-  el("a", { href, download: name }).click()
-  setTimeout(() => URL.revokeObjectURL(href), 60_000)
-}
-export const plainName = (d: Doc) => fileName(d).replace(/\.3mf$/, "")
-export const saveAsFile = (d: Doc) => download(toFile(d), `${plainName(d)}.gridlings.json`, "application/json")
 
 // ---- words ----
 

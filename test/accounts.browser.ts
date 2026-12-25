@@ -1,11 +1,13 @@
 // The pages around accounts in a real browser, with a stand-in for GitHub and a throwaway
 // data folder. Run `pnpm build` first. SHOTS=<folder> also saves screenshots.
 import assert from "node:assert/strict"
-import { readFile, utimes } from "node:fs/promises"
+import { readFile, utimes, writeFile as write } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { chromium, type BrowserContext, type Page } from "playwright"
 import { unzipSync } from "fflate"
+import { toFile } from "../shared/doc.ts"
+import { fromPicture } from "../shared/picture.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { settings, startGitHub } from "./github.ts"
 import { startServer } from "./harness.ts"
@@ -103,10 +105,12 @@ try {
   await until("Ben sees the new name", async () => (await ben.locator("#title").inputValue()) === "Sir Pixel")
   const [zip] = await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: "Save all as ZIP" }).click()])
   const inside = unzipSync(await readFile(await zip.path()))
-  assert.equal(Object.keys(inside).length, 3); assert.ok(inside["sir-pixel.gridlings.json"])
+  assert.equal(Object.keys(inside).length, 3); assert.ok(inside["sir-pixel.gridlings.png"])
   const [file] = await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: "Save Sir Pixel as a file" }).click()])
-  const saved = await file.path(), text = await readFile(saved, "utf8")
-  assert.equal(file.suggestedFilename(), "sir-pixel.gridlings.json"); assert.doesNotMatch(text, /Guest|entries|keep/)
+  const saved = { name: file.suggestedFilename(), mimeType: "image/png", buffer: await readFile(await file.path()) }, text = fromPicture(saved.buffer)!
+  assert.equal(saved.name, "sir-pixel.gridlings.png")
+  if (process.env.SHOTS) await write(join(process.env.SHOTS, saved.name), saved.buffer)
+ ; assert.doesNotMatch(text, /Guest|entries|keep/)
   step("the gallery shows, renames and saves")
 
   await anna.goto(`${site}/m/${locked}`)
@@ -132,7 +136,14 @@ try {
   await ben.getByRole("button", { name: "Open a file" }).click()
   await (await chooser).setFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from("{}") })
   await says(ben, ".status", /not a Gridlings file/)
+  // A picture without a mini in it: any screenshot
+  await ben.locator("input[type=file]").setInputFiles({ name: "x.png", mimeType: "image/png", buffer: await ben.screenshot() })
+  await says(ben, ".status", /no mini in this picture/)
   await shot(ben, "10-home-wrong-file")
+  // The files from before they were pictures
+  await ben.locator("input[type=file]").setInputFiles({ name: "old.gridlings.json", mimeType: "application/json", buffer: Buffer.from(toFile(STARTERS.goblin!)) })
+  await ben.waitForURL("**/m/**")
+  await ben.goto(site)
   await ben.locator("input[type=file]").setInputFiles(saved)
   await ben.waitForURL("**/m/**")
   assert.notEqual(ben.url(), link)
