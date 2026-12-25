@@ -25,10 +25,11 @@ export async function openTerms(app: HTMLElement) {
   if (!s?.shop) return page(app, "Terms", el("p", { role: "alert" }, s ? "Nothing is sold on this site." : "This page could not be loaded. Check your connection and reload it."))
   const all = terms({ operator: s.operator, terms: s.terms }), parts = all.map(section)
   page(app, "Terms for paid plans", el("div", { className: "text terms-text" },
-    p("These terms apply if you buy a plan. Drawing, sharing and exporting are free and need no contract."), ...parts,
+    p("These terms apply if you buy a plan. For private use, drawing, sharing and exporting are free and need no contract."), ...parts,
     el("p", {}, el("button", { type: "button", className: "secondary", onclick: () => download(asText(all), "gridlings-terms.txt", "text/plain") }, "Save as text"))))
-  if (location.hash !== "#withdrawal") return
-  const there = () => document.getElementById("withdrawal")!.scrollIntoView()
+  const wanted = all.find((x) => x.id && location.hash === `#${x.id}`)?.id
+  if (!wanted) return
+  const there = () => document.getElementById(wanted)!.scrollIntoView()
   there()
   // The text moves once its fonts have arrived.
   void document.fonts.ready.then(there)

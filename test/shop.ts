@@ -42,7 +42,7 @@ export async function openShop(more: Record<string, string> = {}) {
     /** Without a single run of the timer */
     skip(ms: number) { clock.ahead += ms },
     async restart(change: Record<string, string> = {}) { await s.rooms.close(); s.billing.close(); s.accounts.close(); Object.assign(env, change); Object.assign(s, serve()) },
-    price: { month: 100, year: 1000, lifetime: 2500 } as Record<Plan, number>,
+    price: { month: 100, year: 1000, lifetime: 2500, commercial: 2000 } as Record<Plan, number>,
     order: (me: Account, plan: Plan, more: object = {}): Promise<Order> => s.billing.order(me, { plan, country: "DE", email: MAIL, amount: s.price[plan], ...more }),
     async check(me: Account, id: string): Promise<Order> { await wait(0); clear(s.billing); return s.billing.check(me, id) },
     /** From the order to the running plan */

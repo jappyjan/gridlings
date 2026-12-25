@@ -75,7 +75,7 @@ test("a mail that is written while another one goes out is not taken for it", as
 })
 
 test("the contract is taken from the mail without losing or changing a part, whatever its wording is", () => {
-  for (const plan of ["month", "year", "lifetime"] as const) {
+  for (const plan of ["month", "year", "lifetime", "commercial"] as const) {
     const c = letters.agreement(deal.id, letters.withFiles(letters.confirmed(seller, { ...deal, plan }, { ...paid, from: at, until: at + 30 * DAY }, MAIL).body, "", [], []))
     assert.deepEqual(c.rows.map(([k]) => k), ["Contract number", "Plan", "Ordered on", "Email address"]); assert.deepEqual(c.seller, `${seller.operator.name}\n${seller.operator.address}\n${seller.operator.contact}`.split("\n"))
     assert.deepEqual(c.sections, terms({ operator: seller.operator, terms: siteTerms() }).map(({ title, body }) => ({ title, body }))); assert.ok(c.notes.every((t) => !/Hello|Thank you|\{\{/.test(t)))
@@ -97,7 +97,7 @@ test("while the server is too busy for PDFs the mail waits a little, but not for
 
 test("every word that was agreed is in the contract, for each plan", async () => {
   const flat = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase(), f = { url: "https://g.example", operator: { name: "Test Operator", address: "Street 1\nTown", contact: "x@example.org" } }, now = Date.UTC(2026, 11, 25)
-  for (const plan of ["month", "year", "lifetime"] as const) {
+  for (const plan of ["month", "year", "lifetime", "commercial"] as const) {
     const { body } = letters.confirmed(f, { id: "GL-ABCDE-FGHJK", provider: "sumup", plan, price: 2500, credit: plan === "lifetime" ? 834 : 0 }, { receipt: "R", at: now, amount: 1666, tx: "t", from: now, until: now + 30 * DAY }, MAIL)
     // Without the two lines at the end of each page
     const all = flat(pdfText(await asPdf(letters.agreement("GL-ABCDE-FGHJK", body))).map((p) => p.split("\n").slice(0, -2).join(" ")).join(" "))
