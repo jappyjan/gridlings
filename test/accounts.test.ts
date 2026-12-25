@@ -55,8 +55,7 @@ const withServer = async (f: (s: TestServer) => Promise<void>, more: Record<stri
   const s = await startServer((url) => ({ TRUST_PROXY: "1", ...settings(github, url), ...more }), { clock: true, data })
   try { await f(s) } finally { await s.stop() }
 }
-/** Only finished files: a mini that is being saved also has a .tmp for a moment. */
-const files = async (s: TestServer, id: string) => (await readdir(s.data)).filter((f) => f.startsWith(id) && !f.endsWith(".tmp")).sort()
+const files = async (s: TestServer, id: string) => (await readdir(s.data)).filter((f) => f.startsWith(id)).sort()
 const row = (s: TestServer, sql: string, ...args: string[]) => { const db = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }); try { return db.prepare(sql).all(...args) as any[] } finally { db.close() } }
 const draw = (n = 0) => ({ t: "edit", mid: `d${n}-${Math.random()}`, ops: [{ t: "px", cells: [[n % 16, n >> 4, "r"]] }], label: "Draw" })
 const cells = (d?: { cells: string }) => d?.cells
@@ -316,6 +315,8 @@ test("anonymous minis go 24 hours after their last change, but not under anyone'
 
 test("the free period: read-only after 90 days, deleted 30 days later, unless the plan is lifted", () => withServer(async (s) => {
   const anna = await new Browser(s).signIn(101), { id } = await anna.create("knight")
+  // A mini that is being saved also has a .tmp for a moment
+  const finished = async () => (await files(s, id)).filter((f) => !f.endsWith(".tmp")).length
   await s.advance(89 * DAY)
   await anna.signIn(101)
   const c = await s.join(id)
@@ -340,13 +341,13 @@ test("the free period: read-only after 90 days, deleted 30 days later, unless th
   c.send(draw(4))
   await until("drawing works again", () => c.of("edit").length === 2)
   await s.advance(200 * DAY)
-  assert.equal((await files(s, id)).length, 2)
+  assert.equal(await finished(), 2)
   // Back to free: read-only at once, but there is time left to export
   assert.match(await plan(account, "free"), /free/)
   assert.ok(Math.abs(row(s, "SELECT free_since FROM accounts")[0].free_since - Date.now() - s.ahead) < 60_000, "the script says since when")
   await until("locked again", () => c.of("life").at(-1)?.life?.state === "locked")
   await s.advance(29 * DAY)
-  assert.equal((await files(s, id)).length, 2)
+  assert.equal(await finished(), 2)
   // Someone only looking does not hold it up
   await s.advance(2 * DAY)
   await until("the viewer is told", () => c.closed)
