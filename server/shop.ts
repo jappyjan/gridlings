@@ -1,6 +1,6 @@
 // What the pages about paid plans ask for. The prices, the country and who somebody is are checked here and in
 // billing.ts, whatever the page showed.
-import { cleanNumber } from "./contracts.ts"
+import { cleanEmail, cleanNumber } from "./contracts.ts"
 import type { Account } from "./accounts.ts"
 import type { Ask } from "./api.ts"
 import { notices, orders, Refusal, strangersMail, tooMany, work } from "./limits.ts"
@@ -23,7 +23,7 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
   // ---- without signing in ----
 
   if (does === "POST /api/cancel" || does === "POST /api/withdraw") {
-    if (!notices.take(who)) throw new Refusal(429, `Too many messages from your address (${who}). Try again in ten minutes, or write to the owner of this site by email: that counts just the same.`, 600)
+    limited(1)
     const b = (await readJson(16_384)) ?? {}, cancels = does === "POST /api/cancel"
     if (!typed(b.contract, 100)) throw new Refusal(400, "Enter the contract number. It is in the mail that confirmed your order.")
     const name = typed(b.name, 200), cause = cancels && b.type === "cause" ? typed(b.reason, 4000) : ""
@@ -34,6 +34,9 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
       wanted = Date.parse(`${typed(b.until, 10)}T00:00:00Z`)
       if (!(wanted > Date.now() - DAY && wanted < Date.now() + 1100 * DAY)) throw new Refusal(400, "Enter an end date from today on, within the next three years, or choose the earliest possible one.")
     }
+    if (!cleanEmail(b.email)) throw new Refusal(400, "Enter the email address you gave us when you bought the plan, like name@example.com.")
+    // Only forms that are complete count: typing errors must not keep anybody from cancelling.
+    if (!notices.take(who)) throw new Refusal(429, `Too many messages from your address (${who}). Try again in ten minutes, or write to the owner of this site by email: that counts just the same.`, 600)
     const { at } = billing.notice({ what: cancels ? "cancellation" : "withdrawal", contract: b.contract, email: b.email, ...(cancels ? { cause, wanted } : { name }) },
       () => strangersMail.take(String(b.email).trim().toLowerCase()))
     // The same for everybody. Whether there is such a contract is only told by mail, to the address that belongs to it.

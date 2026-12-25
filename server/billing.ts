@@ -408,10 +408,11 @@ export class Billing {
     const done = () => this.#books((q) => q("UPDATE refunds SET state = 'done', done_at = ? WHERE id = ?").run(Date.now(), r.id))
     try {
       if (!p.tx) throw new Refused("The provider named no transaction for a payment to refund")
+      // Did it arrive after all, or did the owner do it by hand? Everything given back so far, without this one, is known here.
+      const others = this.#books((q) => q("SELECT coalesce(sum(amount), 0) n FROM refunds WHERE payment = ? AND state = 'done'").get(p.id)!.n as number)
+      // Before the first try there is nothing to wait for if the provider cannot say.
+      if (await till.refunded(p.tx).catch((e) => { if (r.state === "sent") throw e; return 0 }) >= others + r.amount) return void done()
       if (r.state === "sent") {
-        // Did it arrive after all? Everything given back so far, without this one, is known here.
-        const others = this.#books((q) => q("SELECT coalesce(sum(amount), 0) n FROM refunds WHERE payment = ? AND state = 'done'").get(p.id)!.n as number)
-        if (await till.refunded(p.tx) >= others + r.amount) return void done()
         const wait = r.sent_at! + REFUND_MS - Date.now()
         if (wait > 0) return void this.#books((q) => q("UPDATE refunds SET next_at = ? WHERE id = ?").run(Date.now() + wait, r.id))
       }

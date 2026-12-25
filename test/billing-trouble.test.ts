@@ -34,7 +34,7 @@ test("whichever answer is lost, a purchase and a renewal are charged once", asyn
     for (let i = 0; i < 5 && (await s.check(me, o!.id)).state !== "active"; i++);
     assert.equal(s.login().plan, "unlimited", what); await s.work(); assert.deepEqual(s.kept, { F1: 100 }, what)
     at(s.contract(o!.id).paid_until + HOUR); s.sumup.lose = lose
-    if (crash) { s.sumup.lose = null; const lost = s.sumup.lose = lose; void lost; await s.billing.work(); await s.restart() }
+    if (crash) { await s.billing.work(); await s.restart() }
     for (let i = 0; i < 12; i++) await s.pass(20 * 60_000)
     assert.deepEqual(s.kept, { F1: 100, R2: 100 }, what); assert.equal(s.contract(o!.id).period, 2, what)
   }
@@ -101,6 +101,12 @@ test("refunds: a lost answer is checked before it is tried again, and the owner 
   assert.match(subjects(await s.mails(OWNER)).join(), new RegExp(`a refund for ${id} does not work`))
   s.sumup.refuseRefunds = false; await s.pass(DAY); await s.pass(DAY)
   assert.deepEqual(s.sumup.charges.map((c) => c.back), [[], [back]])
+})
+
+test("what the owner gave back by hand is not given back again", async () => {
+  const s = await shop(), me = s.login(), id = await s.buy(me, "year")
+  s.sumup.charges[0]!.back.push(1000); s.billing.withdraw(me, id); for (let i = 0; i < 4; i++) await s.pass(HOUR)
+  assert.deepEqual(s.sumup.charges[0]!.back, [1000]); assert.equal(s.rows("SELECT state FROM refunds")[0].state, "done")
 })
 
 test("cards are removed in the end, also if the provider is away", async () => {
