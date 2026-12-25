@@ -338,7 +338,8 @@ Whether a slicer is installed is something a browser does not tell. If nothing h
 
 - The slicer fetches the file from a temporary link, `/print/<code>/<name>.3mf`. It works for 10 minutes, as often as needed and
   without signing in, and gives out only this file, with the drawing as it is by then. It does not contain the link of the mini,
-  because slicers log such addresses, and it ends early if the owner replaces the link it was made with. The links are kept in memory, so a restart ends them. Their limits are in `server/limits.ts`.
+  because slicers log such addresses, and it ends early if the owner replaces the link it was made with.
+  The links are kept in memory, so a restart ends them. Their limits are in `server/limits.ts`.
 - The slicer must be able to reach the site: `127.0.0.1` works only on the same computer.
 - PrusaSlicer is missing because it only opens files from printables.com and thingiverse.com. Download the file for it.
 
