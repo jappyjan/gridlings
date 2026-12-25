@@ -366,3 +366,8 @@ by a secret in their browser. Those with the same name are shown as "Anna" and "
     pnpm test:sandbox     # paid plans against SumUp's sandbox, see "Try it"
 
 `node test/try-shop.ts` lets you click through paid plans, see [above](#try-it). To try only signing in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md). You may run Gridlings yourself, use it, change it and pass it on, for anything that is not commercial.
+Nobody else may make money with it. For a commercial use, ask the owner.
