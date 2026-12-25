@@ -198,6 +198,7 @@ input:not([type="range"], [type="radio"], [type="color"]) { -webkit-user-select:
 .orca { display: flex; align-items: center; gap: 10px; padding: 0 10px 8px; font-size: 13.5px; }
 .orca select { flex: 1; min-height: 34px; padding: 5px 8px; border: 1px solid #9aa396; border-radius: 4px; background: var(--paper); }
 .open-in { margin: 4px 0; padding: 10px 0 6px; border: solid var(--rule); border-width: 1px 0; }
+.open-in:last-child { margin-bottom: 0; border-bottom: 0; } /* the view-only page has nothing below it */
 .open-in h2, .open-in p { padding: 0 10px; }
 .open-in p { margin-bottom: 4px; color: var(--muted); font-size: 13.5px; }
 .open-in button { padding: 6px 10px; }
