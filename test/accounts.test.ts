@@ -55,7 +55,8 @@ const withServer = async (f: (s: TestServer) => Promise<void>, more: Record<stri
   const s = await startServer((url) => ({ TRUST_PROXY: "1", ...settings(github, url), ...more }), { clock: true, data })
   try { await f(s) } finally { await s.stop() }
 }
-const files = async (s: TestServer, id: string) => (await readdir(s.data)).filter((f) => f.startsWith(id)).sort()
+/** Only finished files: a mini that is being saved also has a .tmp for a moment. */
+const files = async (s: TestServer, id: string) => (await readdir(s.data)).filter((f) => f.startsWith(id) && !f.endsWith(".tmp")).sort()
 const row = (s: TestServer, sql: string, ...args: string[]) => { const db = new DatabaseSync(join(s.data, "gridlings.db"), { timeout: 5000 }); try { return db.prepare(sql).all(...args) as any[] } finally { db.close() } }
 const draw = (n = 0) => ({ t: "edit", mid: `d${n}-${Math.random()}`, ops: [{ t: "px", cells: [[n % 16, n >> 4, "r"]] }], label: "Draw" })
 const cells = (d?: { cells: string }) => d?.cells
