@@ -22,7 +22,7 @@ const context = async (width = 1280, height = 860) => browser.newContext({ viewp
 const page = async (c: BrowserContext) => {
   const p = await c.newPage()
   p.on("pageerror", (e) => errors.push(e.message))
-  p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource/.test(m.text())) errors.push(m.text()) })
+  p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource|error occurred when fetching the script/.test(m.text())) errors.push(m.text()) })
   return p
 }
 /** Whoever comes through a link says a name first. */
@@ -303,12 +303,17 @@ try {
   step("high contrast shows where the buttons are")
 
   await anna.goto(site + "/account")
+  const went = (await (await anna.request.get(site + "/api/gallery")).json() as { minis: { id: string }[] }).minis.map((m) => m.id)
+  for (const id of went) { await anna.goto(`${site}/m/${id}`); await anna.locator(".board").waitFor(); assert.ok(await anna.evaluate((id) => !!localStorage.getItem("gridlings.copy." + id), id)) }
+  await anna.goto(site + "/account")
   await anna.getByRole("button", { name: "Delete my account" }).click()
   await says(anna, "dialog", /your account and the 2 minis/)
   await readable(anna); await shot(anna, "19-account-delete")
   await Promise.all([anna.waitForEvent("download"), anna.getByRole("button", { name: "Save all as ZIP first" }).click()])
   await anna.getByRole("dialog").getByRole("button", { name: "Delete my account and 2 minis" }).click()
   await anna.getByRole("heading", { name: "Your account was deleted" }).waitFor()
+  const copied = (id: string) => anna.evaluate((id) => !!localStorage.getItem("gridlings.copy." + id), id)
+  for (const id of went) await until("their copies go as well", async () => !(await copied(id)))
   await anna.goto(site + "/gallery"); await says(anna, "main", /Sign in to see/)
   step("deleting the account names what goes with it")
 
@@ -327,7 +332,8 @@ try {
   for (const f of ["gridlings.db", "gridlings.db.expected"]) await rm(join(s.data, f))
   s = await startServer({}, { data: s.data, port })
   await ben.goto(site); await ben.waitForTimeout(500)
-  assert.equal(await ben.getByText(/Sign in|account|removed/i).count(), 0); await shot(ben, "21-home-not-set-up")
+  // Only the questions mention accounts, and say that there are none.
+  assert.equal(await ben.locator("header, .film, .past, .end").getByText(/Sign in|account|removed/i).count(), 0); await says(ben, ".faq", /has no accounts/); await shot(ben, "21-home-not-set-up")
   await ben.goto(`${site}/m/${bens}`); await ben.locator(".board").waitFor(); assert.equal(await ben.locator(".life").isVisible(), false)
   step("without a database, or without the settings, everything else works")
   assert.deepEqual(errors, [])

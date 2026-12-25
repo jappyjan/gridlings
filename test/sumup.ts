@@ -35,7 +35,7 @@ export async function startSumUp(port = 0) {
   })
   const form = `window.SumUpCard = { mount(o) {
     const box = document.getElementById(o.id), base = IMPORT
-    box.innerHTML = '<p>Stand-in for SumUp</p><label>Card number <input value="4111 1111 1111 1111"></label><label>Name on card <input value="Anna Example"></label><label><input type="checkbox" id="save"> Save for future payments</label><button type="button" id="pay">Pay</button> <button type="button" id="no">Pay with a card that is declined</button>'
+    box.innerHTML = '<div lang="en" data-stand-in><p data-locale="' + o.locale + '">Stand-in for SumUp</p><label>Card number <input value="4111 1111 1111 1111"></label><label>Name on card <input value="Anna Example"></label><label><input type="checkbox" id="save"> Save for future payments</label><button type="button" id="pay">Pay</button> <button type="button" id="no">Pay with a card that is declined</button></div>'
     const go = async (decline) => { o.onResponse("sent", {}); const r = await fetch(base + "/form", { method: "POST", body: JSON.stringify({ checkout: o.checkoutId, save: box.querySelector("#save").checked, decline }) }).then((r) => r.json()); o.onResponse(r.ok ? "success" : "fail", r) }
     box.querySelector("#pay").onclick = () => go(false); box.querySelector("#no").onclick = () => go(true); o.onLoad?.()
     return { unmount() { box.replaceChildren() } }
@@ -48,6 +48,8 @@ export async function startSumUp(port = 0) {
     if (lost) s.lose = null
     const json = (status: number, v?: unknown) => lost ? void res.destroy() : void res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*" }).end(v === undefined ? "" : JSON.stringify(v))
     if (path === "/gateway/ecom/card/v2/sdk.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end(form.replace("IMPORT", JSON.stringify(s.url)))
+    // Browsers ask first when a test gives them headers of its own.
+    if (req.method === "OPTIONS") return void res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }).end()
     if (path === "/form") { const b = JSON.parse(text); return json(200, { ok: s.pay(b.checkout, b) }) }
     if (path === "/bank") return void res.writeHead(200, { "content-type": "text/html" }).end(`<h1>Stand-in for the bank</h1><p><a href="/bank/yes?id=${new URLSearchParams(text).get("id")}">Approve</a></p>`)
     if (path === "/bank/yes") { const c = checkouts.get(url.searchParams.get("id")!)!; charge(c, "ECOM"); return void res.writeHead(302, { location: `${c.redirect_url}&checkout_id=${c.id}` }).end() }

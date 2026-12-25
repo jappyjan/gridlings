@@ -3,10 +3,11 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
-import { BadEdit, blank, MAX_SIDE, MIN_SIDE } from "../shared/doc.ts"
+import { BadEdit, because, blank, MAX_SIDE, MIN_SIDE } from "../shared/doc.ts"
 import type { ToClient, ToViewer } from "../shared/protocol.ts"
 import { gone } from "./accounts.ts"
 import { STARTERS } from "../shared/starters.ts"
+import { english } from "../shared/say.ts"
 import { check, inputSchema, links, runTool, state, staying, TOOLS, type Workspace } from "../shared/tools.ts"
 import type { Heavy } from "./heavy.ts"
 import { complain, creations, LIMITS, lookups, mayUseName, tooMany, tooManyMinis, traffic, waiting, watching, work } from "./limits.ts"
@@ -62,7 +63,7 @@ function workspace({ heavy, who, origin }: Asker, room: Room, role: Role, name: 
   }
   /** Everyone in the room gets the change, so it counts by how much is sent. */
   const change = <T>(f: () => T): T => {
-    if (traffic.left(who) <= 0) throw new BadEdit(tooMany(who))
+    if (traffic.left(who) <= 0) throw because(tooMany(who))
     const before = room.sent
     try { return f() } finally { traffic.spend(who, room.sent - before) }
   }
@@ -83,10 +84,10 @@ function workspace({ heavy, who, origin }: Asker, room: Room, role: Role, name: 
       // Something may have happened between the agent's last call and this one.
       if (room.rev > since) return Promise.resolve(true)
       const release = waiting.take(who)
-      if (release === "visitor") throw new BadEdit(`Your address (${who}) is already waiting for changes ${LIMITS.visitorWaiting} times. Finish one of those first.`)
-      if (release === "total") throw new BadEdit("Too many agents are waiting at the moment. Try again in a minute, or call get_mini instead.")
+      if (release === "visitor") throw because(`Your address (${who}) is already waiting for changes ${LIMITS.visitorWaiting} times. Finish one of those first.`)
+      if (release === "total") throw because("Too many agents are waiting at the moment. Try again in a minute, or call get_mini instead.")
       const seat = draws ? () => {} : watching.take(who)
-      if (typeof seat === "string") { release(); throw new BadEdit("Too many agents are waiting at the moment. Try again in a minute, or call get_mini instead.") }
+      if (typeof seat === "string") { release(); throw because("Too many agents are waiting at the moment. Try again in a minute, or call get_mini instead.") }
       return new Promise((done, fail) => {
         const stop = (r: boolean) => { release(); seat(); clearTimeout(timer); clearTimeout(quiet); room.off("message", heard); room.off("view", heard); room.off("replaced", moved); signal?.removeEventListener("abort", left); if (room.gone) fail(gone(room.gone)); else if (room.links[role] !== mine) fail(replaced()); else done(r) }
         const heard = (m: ToClient | ToViewer) => { if (m.t === "removed") stop(false); else if ((m.t === "change" || (m.t === "edit" && m.by.id !== me?.id)) && m.ops.length) settle() }
@@ -112,14 +113,14 @@ const turn = () => (line = line.then(() => new Promise((go) => setImmediate(go))
 
 async function call(asker: Asker, name: string, input: any, signal: AbortSignal): Promise<CallToolResult> {
   const { rooms, heavy, who } = asker, offered = LIST.find((t) => t.name === name)
-  if (!offered) throw new BadEdit(`There is no such tool. Use one of: ${LIST.map((t) => t.name).join(", ")}.`)
+  if (!offered) throw because(`There is no such tool. Use one of: ${LIST.map((t) => t.name).join(", ")}.`)
   check(offered.inputSchema, input)
   await turn()
   if (name === "create_mini") {
     await rooms.mayCreate()
     // Everything that can be refused comes first, or a mini would stay behind that nobody has the link of.
     if (!mayUseName(who, agentPerson(input.agent_name).id)) throw tooManyNames(who)
-    if (traffic.left(who) <= 0) throw new BadEdit(tooMany(who))
+    if (traffic.left(who) <= 0) throw because(tooMany(who))
     if (!creations.take(who)) throw tooManyMinis(who)
     const { room, keep } = await rooms.createFor(input.start_from ? STARTERS[input.start_from]! : blank(input.width ?? 16, input.height ?? 24))
     const w = workspace(asker, room, "edit", input.agent_name)
@@ -132,7 +133,7 @@ async function call(asker: Asker, name: string, input: any, signal: AbortSignal)
   }
   const code = codeIn(input.mini)
   const found = await lookups.find(who, async () => (code ? rooms.enter(code) : null))
-  if (!found) throw new BadEdit("No mini found under that link. Check it, or start one with create_mini.")
+  if (!found) throw because("No mini found under that link. Check it, or start one with create_mini.")
   const { room, role } = found
   if (role === "view" && !offered.annotations.readOnlyHint) throw viewOnly()
   const w = workspace(asker, room, role, input.agent_name)
@@ -152,8 +153,8 @@ export function refuseMessages(who: string, body: unknown): { status: number; er
   if (new Set(ids).size < ids.length) return { status: 400, error: "Every message in a request needs its own id." }
   // One was taken before the request was read.
   const cost = messages.reduce<number>((n, m) => n + costOf(m), 0) - 1
-  if (cost > 0 && !work.take(who, cost)) return { status: 429, error: tooMany(who) }
-  if (lookups.blocked(who) && messages.some((m) => { const t = toolOf(m); return t && t !== "create_mini" })) return { status: 429, error: lookups.tooMany(who) }
+  if (cost > 0 && !work.take(who, cost)) return { status: 429, error: english(tooMany(who)) }
+  if (lookups.blocked(who) && messages.some((m) => { const t = toolOf(m); return t && t !== "create_mini" })) return { status: 429, error: english(lookups.tooMany(who)) }
   return null
 }
 

@@ -61,7 +61,7 @@ export class Heavy {
   }
 
   #run<T>(who: string, job: Job): Promise<T> {
-    if (this.#waiting >= LIMITS.jobs) return Promise.reject(new Refusal(503, "The server is very busy. Try again in a minute."))
+    if (this.#waiting >= LIMITS.jobs) return Promise.reject(new Refusal(503, ["no.busy"]))
     return new Promise<T>((done, fail) => {
       const mine = this.#queues.get(who)
       if (mine) mine.push({ job, done, fail })

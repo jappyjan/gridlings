@@ -1,4 +1,5 @@
 import { blank, DEFAULT_PRINT, EMPTY, type Doc, type Print, type Swatch } from "./doc.ts"
+import { sayIn, type Lang } from "./say.ts"
 
 const c = (key: string, name: string, hex: string, height: number): Swatch => ({ key, name, hex, height })
 const OUTLINE = c("k", "Black", "#1d1f24", 0.4)
@@ -178,4 +179,11 @@ kwwrrrrrrrrrrrrwwk
 .....kkkkkkkk.....`),
 
   empty: blank(),
+}
+
+const camel = (name: string) => name[0]!.toLowerCase() + name.slice(1).replace(/ (\w)/g, (_, c: string) => c.toUpperCase())
+/** One of them with its names in the language it is started in. From then on they are like any other names. */
+export function starterIn(lang: Lang, key: string): Doc {
+  const d = STARTERS[key]!
+  return { ...d, name: sayIn(lang, [`starter.${key}` as "starter.empty"]), palette: d.palette.map((s) => ({ ...s, name: sayIn(lang, [`dye.${camel(s.name)}` as "dye.black"]) })) }
 }

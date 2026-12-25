@@ -1,29 +1,30 @@
 // Earlier versions of the drawing: look at one, which nobody else notices, or go back to it.
 import type { Doc } from "../shared/doc.ts"
 import { VERSIONS_AT_ONCE, type Version } from "../shared/protocol.ts"
+import { t } from "../shared/say.ts"
 import { el, picture } from "./dom.ts"
 import type { Live } from "./live.ts"
-import { confirm, since } from "./site.ts"
+import { confirm, moment, since } from "./site.ts"
 
-export function versionsDialog(live: Live, toast: (t: string) => void) {
+export function versionsDialog(live: Live, toast: (text: string) => void) {
   const status = el("p", { role: "status" }), list = el("ul", { className: "shots" })
   const frame = el("div", { className: "frame" }), title = el("h3", { "aria-live": "polite" })
   const restore = el("button", { type: "button", className: "primary", onclick: async () => {
     const v = chosen
     if (!v) return
     if (!live.online) return offline()
-    if (!(await confirm("Restore this version?", "Restore this version", el("p", {}, `The drawing goes back to how it was ${since(v.at)}, for everyone.`), el("p", {}, "The present drawing is kept as an earlier version, and you can undo this under “Changes”.")))) return
+    if (!(await confirm(t("shot.restoreAsk"), t("shot.restore"), el("p", {}, t("shot.restoreWhy", { when: since(v.at) })), el("p", {}, t("shot.restoreStays"))))) return
     dialog.close()
-    if (!live.online) return toast("You are offline. Restore it once you are reconnected.")
+    if (!live.online) return toast(t("shot.restoreOffline"))
     restoring = { at: v.at, after: live.entries.at(-1)?.id ?? 0 }
     live.restore(v.id)
-  } }, "Restore this version")
-  const large = el("section", { className: "chosen", hidden: true, "aria-label": "The chosen version" }, frame, title, restore)
+  } }, t("shot.restore"))
+  const large = el("section", { className: "chosen", hidden: true, "aria-label": t("shot.chosen") }, frame, title, restore)
   const dialog = el("dialog", { closedby: "any", className: "versions", "aria-labelledby": "versions-title" },
-    el("h2", { id: "versions-title", tabIndex: -1, autofocus: true }, "Earlier versions"),
-    el("p", {}, "Saved automatically while people draw, at most every 15 minutes. The older they are, the fewer stay. Only you see what you select here."),
+    el("h2", { id: "versions-title", tabIndex: -1, autofocus: true }, t("shot.title")),
+    el("p", {}, t("shot.why")),
     status, el("div", { className: "both" }, list, large),
-    el("form", { method: "dialog" }, el("button", { className: "secondary" }, "Close")))
+    el("form", { method: "dialog" }, el("button", { className: "secondary" }, t("close"))))
 
   let chosen: Version | null = null
   /** Asked for by this page, without an answer so far */
@@ -32,7 +33,7 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
     const last = live.entries.at(-1)
     if (!restoring || last?.restored !== restoring.at || last.id <= restoring.after || last.by.id !== live.you.id) return
     restoring = null
-    toast("Restored. You can undo it under “Changes”.")
+    toast(t("shot.restored"))
   })
   live.on("refused", () => (restoring = null))
   const docs = new Map<number, Doc | null>(), tiles = new Map<number, HTMLButtonElement>()
@@ -53,16 +54,16 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
   const draw = (id: number) => {
     const doc = docs.get(id), tile = tiles.get(id)
     if (doc === undefined) return
-    tile?.querySelector(".small")!.replaceChildren(!doc ? "Damaged" : drawn(doc) ? picture(doc) : "Empty")
+    tile?.querySelector(".small")!.replaceChildren(!doc ? t("shot.damagedShort") : drawn(doc) ? picture(doc) : t("shot.emptyShort"))
     if (chosen?.id !== id) return
-    frame.replaceChildren(!doc ? "This version is damaged." : drawn(doc) ? picture(doc) : "Nothing was drawn yet.")
+    frame.replaceChildren(!doc ? t("shot.damaged") : drawn(doc) ? picture(doc) : t("shot.empty"))
     restore.disabled = !doc
   }
   const choose = (v: Version) => {
     chosen = v
     for (const [id, b] of tiles) b.ariaPressed = String(id === v.id)
     title.textContent = nameOf(v)
-    frame.replaceChildren(live.online ? "" : "You are offline.")
+    frame.replaceChildren(live.online ? "" : t("shot.offline"))
     restore.disabled = true
     restore.hidden = live.life?.state === "locked"
     large.hidden = false
@@ -70,10 +71,10 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
     draw(v.id)
     large.scrollIntoView({ block: "nearest" })
   }
-  const nameOf = (v: Version) => { const t = since(v.at).replace(/^on /, ""); return `${t[0]!.toUpperCase()}${t.slice(1)}${v.before ? ", before a restore" : ""}` }
+  const nameOf = (v: Version) => (v.before ? t("shot.before", { when: moment(v.at) }) : moment(v.at))
 
   live.on("versions", (all) => {
-    status.textContent = all.length ? "" : live.life?.state === "locked" ? "There are no earlier versions." : "There are no earlier versions yet. The first one is kept as soon as somebody changes the drawing."
+    status.textContent = all.length ? "" : t(live.life?.state === "locked" ? "shot.noneLocked" : "shot.none")
     sight.disconnect()
     tiles.clear()
     list.replaceChildren(...all.map((v) => {
@@ -88,8 +89,8 @@ export function versionsDialog(live: Live, toast: (t: string) => void) {
   live.on("version", ({ id, doc }) => { awaited.delete(id); docs.set(id, doc ?? null); draw(id) })
   // What was asked for while the connection dropped is never answered, so it is asked for again.
   let cut = false
-  const load = () => { status.textContent = "Loading…"; live.askVersions() }
-  const offline = () => { cut = true; status.textContent = `You are offline. ${!tiles.size ? "The versions appear" : [...tiles.keys()].every((id) => docs.has(id)) ? "You can restore a version" : "Missing pictures appear"} once you are reconnected.` }
+  const load = () => { status.textContent = t("shot.loading"); live.askVersions() }
+  const offline = () => { cut = true; status.textContent = t(!tiles.size ? "shot.offlineList" : [...tiles.keys()].every((id) => docs.has(id)) ? "shot.offlineRestore" : "shot.offlinePictures") }
   live.on("status", () => {
     if (!dialog.open || live.online !== cut) return
     if (!live.online) return offline()

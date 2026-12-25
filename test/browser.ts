@@ -28,7 +28,7 @@ try {
     const p = await (await browser.newContext({ viewport: size, acceptDownloads: true })).newPage()
     if (name) await p.addInitScript((n) => { if (!localStorage.getItem("gridlings.name")) localStorage.setItem("gridlings.name", JSON.stringify(n)) }, name)
     p.on("pageerror", (e) => errors.push(e.message))
-    p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource/.test(m.text())) errors.push(m.text()) })
+    p.on("console", (m) => { if (m.type() === "error" && !/WebSocket|ERR_CONNECTION|Failed to load resource|error occurred when fetching the script/.test(m.text())) errors.push(m.text()) })
     return p
   }
   /** The page that asks for a name, before there is anything of the mini */

@@ -8,20 +8,19 @@ export type Slicer = {
   mac?: string
   /** Takes over the settings of a printer, so it gets the file for the one chosen in the menu */
   printer?: true
-  /** What to expect there, if it is known */
-  hint?: string
+  /** Asks first whether this site can be trusted */
+  trusts?: true
+  /** Shows a window in which the colours get their filaments */
+  matches?: true
 }
-const asks = (name: string) => `If ${name} asks whether you trust this site, choose Yes to continue.`
-/** How the colours get their filaments in Bambu Studio */
-export const BAMBU_STEPS = "click Next, Complete All, Confirm to match the filaments."
 
 export const SLICERS: Slicer[] = [
-  { name: "Bambu Studio", scheme: "bambustudio", mac: "bambustudioopen", hint: `${asks("Bambu Studio")} Then ${BAMBU_STEPS}` },
+  { name: "Bambu Studio", scheme: "bambustudio", mac: "bambustudioopen", trusts: true, matches: true },
   { name: "OrcaSlicer", scheme: "orcaslicer", printer: true },
   { name: "Creality Print", scheme: "crealityprintlink" },
   { name: "ElegooSlicer", scheme: "elegooslicer" },
   { name: "Snapmaker Orca", scheme: "snapmaker-orca" },
-  { name: "QIDI Studio", scheme: "qidistudio", mac: "qidistudioopen", hint: asks("QIDI Studio") },
+  { name: "QIDI Studio", scheme: "qidistudio", mac: "qidistudioopen", trusts: true },
   { name: "Cura", scheme: "cura" },
 ]
 

@@ -2,10 +2,11 @@
 // over HTTP (MCP), so an agent works the same way from either side.
 import {
   at, changedPixels, colourKey, ellipse, EMPTY, flood, hexColour, line, MAX_COLOURS, MAX_SIDE, MIN_SIDE,
-  rect, rows, swatchOf, BadEdit, type Doc, type Op, type Print, type Pt, type Px,
+  rect, rows, swatchOf, because, type Doc, type Op, type Print, type Pt, type Px,
 } from "./doc.ts"
 import { report, bestLook, coreColour, type Report } from "./solid.ts"
 import { ORCA_PRINTERS } from "./threemf.ts"
+import { english } from "./say.ts"
 import { lockedText, type Entry, type Life, type Person } from "./protocol.ts"
 
 export type Workspace = {
@@ -55,7 +56,7 @@ const REACH = { minimum: -2 * MAX_SIDE, maximum: 2 * MAX_SIDE }
  * Knows the keywords used in this project. Unknown properties are ignored.
  */
 export function check(s: Schema, v: any, path = ""): void {
-  const at = path || "The input", bad = (m: string): never => { throw new BadEdit(`${at} ${m}.`) }
+  const at = path || "The input", bad = (m: string): never => { throw because(`${at} ${m}.`) }
   const lo = s.minimum as number | undefined, hi = s.maximum as number | undefined, most = s.maxLength as number | undefined
   switch (s.type) {
     case "string":
@@ -79,7 +80,7 @@ export function check(s: Schema, v: any, path = ""): void {
       return
     case "object":
       if (typeof v !== "object" || !v || Array.isArray(v)) return bad("must be an object")
-      for (const k of (s.required as string[]) ?? []) if (!Object.hasOwn(v, k) || v[k] == null) throw new BadEdit(`${path ? path + "." : ""}${k} is missing.`)
+      for (const k of (s.required as string[]) ?? []) if (!Object.hasOwn(v, k) || v[k] == null) throw because(`${path ? path + "." : ""}${k} is missing.`)
       // Some agents send null for what they leave out.
       for (const [k, p] of Object.entries(s.properties as Record<string, Schema>)) if (Object.hasOwn(v, k) && v[k] != null) check(p, v[k], path ? `${path}.${k}` : k)
   }
@@ -103,7 +104,7 @@ function colourOps(d: Doc, list: any): Op[] {
   if (list == null) return []
   return list.map((c: any): Op => {
     const key = colourKey(c?.key), old = swatchOf(d, key)
-    if (!old && c.hex == null) throw new BadEdit(`Colour "${key}" is new, so it needs a hex value.`)
+    if (!old && c.hex == null) throw because(`Colour "${key}" is new, so it needs a hex value.`)
     return { t: "swatch", swatch: {
       key, name: c.name ?? old?.name ?? key.toUpperCase(),
       hex: c.hex != null ? hexColour(c.hex) : old!.hex, height: c.height_mm ?? old?.height ?? 0.8,
@@ -115,7 +116,7 @@ const needKey = (d: Doc, ops: Op[], key: unknown): string => {
   if (key === EMPTY) return EMPTY
   const k = colourKey(key)
   if (!swatchOf(d, k) && !ops.some((o) => o.t === "swatch" && o.swatch.key === k))
-    throw new BadEdit(`There is no colour "${k}". Keys in use: ${d.palette.map((s) => s.key).join(" ") || "none"}. Add it with "colors".`)
+    throw because(`There is no colour "${k}". Keys in use: ${d.palette.map((s) => s.key).join(" ") || "none"}. Add it with "colors".`)
   return k
 }
 
@@ -134,7 +135,7 @@ export function staying(w: Workspace): Record<string, unknown> {
   const life = w.life?.()
   if (!life) return {}
   const until = life.until ? new Date(life.until).toISOString() : undefined
-  if (life.state === "locked") return { staying: { status: "locked", deleted_after: until, note: lockedText(life) } }
+  if (life.state === "locked") return { staying: { status: "locked", deleted_after: until, note: english(lockedText(life)) } }
   if (life.state === "kept") return { staying: { status: "kept", note: "Somebody keeps this mini in their gallery." } }
   return { staying: {
     status: "anonymous", ...(until && { removed_after: until }),
@@ -159,7 +160,7 @@ export async function state(w: Workspace): Promise<Record<string, unknown>> {
     },
     check: r && {
       finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, grams: r.grams,
-      problems: r.problems, notes: r.notes, ...(r.loose.length ? { loose_pixels: r.loose.slice(0, 40) } : {}),
+      problems: r.problems.map(english), notes: r.notes.map(english), ...(r.loose.length ? { loose_pixels: r.loose.slice(0, 40) } : {}),
     },
   }
 }
@@ -197,7 +198,7 @@ export const TOOLS: Tool[] = [
       const d = w.doc(), ops = colourOps(d, i.colors)
       let art: string[] = i.rows.map((r: string) => r.replaceAll(" ", EMPTY))
       const half = Math.max(...art.map((r) => r.length)), x0 = i.x ?? 0, y0 = i.y ?? 0, w1 = x0 + half * (i.mirror ? 2 : 1), h1 = y0 + art.length
-      if (w1 > MAX_SIDE || h1 > MAX_SIDE) throw new BadEdit(`That reaches ${w1} x ${h1} pixels. The canvas can be at most ${MAX_SIDE} x ${MAX_SIDE}.`)
+      if (w1 > MAX_SIDE || h1 > MAX_SIDE) throw because(`That reaches ${w1} x ${h1} pixels. The canvas can be at most ${MAX_SIDE} x ${MAX_SIDE}.`)
       art = art.map((r) => r.padEnd(half, EMPTY))
       if (i.mirror) art = art.map((r) => r + [...r].reverse().join(""))
       const cells: Px[] = []
@@ -270,7 +271,7 @@ export const TOOLS: Tool[] = [
     async run(w, i) {
       const ops = colourOps(w.doc(), i.colors)
       for (const k of i.remove ?? []) ops.push({ t: "unswatch", key: colourKey(k) })
-      if (!ops.length) throw new BadEdit("Give colors, remove, or both.")
+      if (!ops.length) throw because("Give colors, remove, or both.")
       await w.edit(ops, "Changed the colours")
       return state(w)
     },
@@ -308,7 +309,7 @@ export const TOOLS: Tool[] = [
       if (i.base_color != null) patch.baseHex = i.base_color
       if (i.plate_color != null) patch.coreHex = i.plate_color
       if (Object.keys(patch).length) ops.push({ t: "print", patch })
-      if (!ops.length) throw new BadEdit("Nothing to change was given.")
+      if (!ops.length) throw because("Nothing to change was given.")
       await w.edit(ops, "Changed the settings")
       return state(w)
     },
@@ -340,9 +341,9 @@ export const TOOLS: Tool[] = [
     input: { properties: { orca_printer: S("Only if the person uses OrcaSlicer: their printer. Leave out for Bambu Studio and everything else.", { enum: Object.keys(ORCA_PRINTERS) }) } },
     async run(w, i) {
       const r = await reportOf(w, w.doc())
-      if (!r.filaments.length) throw new BadEdit("Nothing is drawn yet, so there is nothing to print.")
+      if (!r.filaments.length) throw because("Nothing is drawn yet, so there is nothing to print.")
       const warning = w.warning?.()
-      return { ...(warning && { warning }), file: w.fileLink(i.orca_printer ?? undefined), finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, problems: r.problems, notes: r.notes }
+      return { ...(warning && { warning }), file: w.fileLink(i.orca_printer ?? undefined), finished_size_mm: r.size_mm, filaments: r.filaments, filament_changes: r.filament_changes, problems: r.problems.map(english), notes: r.notes.map(english) }
     },
   },
 ]

@@ -35,7 +35,7 @@ class Browser {
     assert.equal(r.to, `${back}?signin=ok`)
     return this
   }
-  async create(start = "empty"): Promise<{ id: string; keep?: string; why?: string }> {
+  async create(start = "empty"): Promise<{ id: string; keep?: string; why?: string; say?: unknown[] }> {
     const r = await this.go("POST", "/api/minis", { start })
     assert.equal(r.status, 201, JSON.stringify(r.body))
     return r.body

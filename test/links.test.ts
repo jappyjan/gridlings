@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { strFromU8, unzipSync } from "fflate"
 import { CLOSED } from "../shared/protocol.ts"
+import { english } from "../shared/say.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { Refusal } from "../server/limits.ts"
 import { codeIn, isId, isView, newEditLink, newViewLink, REPLACED, VIEW_ONLY } from "../server/links.ts"
@@ -53,7 +54,7 @@ test("with a view-only link nothing can be changed, whichever way it is tried", 
     ]
     v.send(...tries)
     await until("an answer to each", () => heard(v, "refused").length === tries.length)
-    assert.ok(heard(v, "refused").every((m) => m.reason === VIEW_ONLY))
+    assert.ok(heard(v, "refused").every((m) => m.reason === english(VIEW_ONLY)))
     // Saying hello like an editor does not make one
     v.send({ t: "hello", secret: secretOf("Anna"), name: "Anna" }, px(6))
     await until("refused again", () => heard(v, "refused").length === tries.length + 1)
@@ -63,7 +64,7 @@ test("with a view-only link nothing can be changed, whichever way it is tried", 
     const changing = tools.filter((t: any) => !t.annotations.readOnlyHint && t.inputSchema.properties.mini)
     assert.deepEqual(changing.map((t: any) => t.name).sort(), Object.keys(CHANGES).sort())
     for (const t of changing) for (const link of [view, `${s.url}/v/${view}`])
-      assert.equal((await s.tool(t.name, { mini: link, agent_name: "Claude", ...CHANGES[t.name] }, visitor())).error, VIEW_ONLY, t.name)
+      assert.equal((await s.tool(t.name, { mini: link, agent_name: "Claude", ...CHANGES[t.name] }, visitor())).error, english(VIEW_ONLY), t.name)
 
     // Also not by the owner, or by whoever could keep it, through this link
     for (const who of [anna, eve]) for (const [method, path, body] of [
@@ -72,7 +73,7 @@ test("with a view-only link nothing can be changed, whichever way it is tried", 
     ] as const) {
       const r = await who.go(method, path, body)
       assert.equal(r.status, who === anna ? 403 : 401, `${method} ${path}`)
-      if (who === anna) assert.equal(r.body.error, VIEW_ONLY)
+      if (who === anna) assert.equal(r.body.error, english(VIEW_ONLY))
     }
     assert.deepEqual((await anna.go("GET", `/api/minis/${view}`)).body, { life: null, mine: false })
 
@@ -189,6 +190,7 @@ test("viewers cannot keep people out who draw", () => withServer(async (s) => {
   await until("five are refused", () => many.filter((v) => v.closed).length === 5)
   for (const v of many) if (!v.closed) v.send({ t: "hello", name: "Vera" })
   const full = many.find((v) => v.closed)!.closed!
+  for (const v of many) if (v.closed) assert.deepEqual(v.of("closing").map((m) => m.say), [["live.many"]])
   assert.equal(full.code, CLOSED.roomFull); assert.ok(!full.reason.includes(mini))
   for (let i = 0; i < 5; i++) await s.join(mini, `Ben ${i}`, visitor())
   await until("the numbers", () => c.of("here").at(-1)?.watching === 40 && c.of("here").at(-1)?.drawing === 6)
@@ -242,8 +244,8 @@ test("only the owner replaces a link, and the old one stops everywhere at once",
   assert.ok(isId(next) && next !== id && next.length > 22); assert.equal(body.view, view)
   other.send(px(9, "k"), { t: "undo", entry: 1, undone: true }); deaf.send(px(8, "k"), { t: "undo", entry: 1, undone: true })
   await until("both have to leave", () => c.closed && other.closed)
-  assert.deepEqual(c.closed, { code: CLOSED.replaced, reason: REPLACED })
-  assert.equal((await waiting).error, REPLACED)
+  assert.deepEqual(c.closed, { code: CLOSED.replaced, reason: english(REPLACED) }); assert.deepEqual(c.of("closing").map((m) => m.say), [REPLACED], "as a code too, for every language")
+  assert.equal((await waiting).error, english(REPLACED))
   for (const x of [c, other, v]) assert.ok(!JSON.stringify(x.heard).includes(next), "nobody is told the new link")
 
   // The old one, on every way
@@ -263,7 +265,7 @@ test("only the owner replaces a link, and the old one stops everywhere at once",
   // The other link, on its own
   const again = (await replace(anna, next, "view")).body
   assert.equal(again.edit, next); assert.ok(isView(again.view) && again.view !== view)
-  await until("the viewer has to leave", () => v.closed); assert.deepEqual(v.closed, { code: CLOSED.replaced, reason: REPLACED })
+  await until("the viewer has to leave", () => v.closed); assert.deepEqual(v.closed, { code: CLOSED.replaced, reason: english(REPLACED) })
   assert.notEqual((await fetch(`${s.url}/v/${view}`, { redirect: "manual" })).status, 200)
   assert.equal(d.closed, undefined); assert.deepEqual(d.of("links").at(-1), { t: "links", view: again.view })
   assert.ok(await look(s, again.view))
@@ -279,7 +281,7 @@ test("without its list of links, a mini stays shut instead of opening with a rep
   try {
     for (const spoil of [(f: string) => writeFile(f, "{"), (f: string) => rm(f)]) {
       const first = new Rooms(new Storage(dir, 1e9)), { id } = await first.create(STARTERS.knight!), { edit, view } = await first.replaceLink(id, "edit", id, () => true)
-      await assert.rejects(first.replaceLink(id, "edit", id, () => true), new RegExp(REPLACED), "the second of two at the same time")
+      await assert.rejects(first.replaceLink(id, "edit", id, () => true), new RegExp(english(REPLACED)), "the second of two at the same time")
       const file = join(dir, id + ".links"), was = await readFile(file)
       await spoil(file)
       const rooms = new Rooms(new Storage(dir, 1e9))

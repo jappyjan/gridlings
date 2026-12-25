@@ -1,31 +1,25 @@
-import "@fontsource-variable/archivo/wdth.css" // the wide headlines, only needed here
-import { STARTERS } from "../shared/starters.ts"
+// The start page. The server has written it already, see server/pages.ts. This makes its buttons work and adds
+// what only this browser knows: recent minis, the account, and whether there is a connection.
 import { fromFile, LARGEST_FILE, type Doc } from "../shared/doc.ts"
-import { fromPicture, isPng, LARGEST_PICTURE } from "../shared/picture.ts"
-import { report } from "../shared/solid.ts"
+import type { Site } from "../shared/protocol.ts"
+import { format, spoken, t, type Said } from "../shared/say.ts"
+import { STARTERS } from "../shared/starters.ts"
+import { checkRecent, copies, type Fate } from "./copies.ts"
 import { el, pathOf, recent } from "./dom.ts"
-import type { Life } from "../shared/protocol.ts"
-import { euro, every, PLANS } from "../shared/plans.ts"
-import { ask, cameBack, foot, goTo, intent, plansHint, sayNow, sells, signInLink, site, when, type Started } from "./site.ts"
+import { offerInstall } from "./install.ts"
+import { offlineBar, watchNet } from "./net.ts"
+import { ask, cameBack, goTo, intent, plansHint, sayNow, sells, signInLink, site, startPage, when, wordsOf, type Started } from "./site.ts"
 import { together } from "./together.ts"
-
-async function start(button: HTMLButtonElement, status: HTMLElement, path: string, body: () => Promise<unknown>) {
-  button.ariaDisabled = "true"
-  status.textContent = ""
-  try { return goTo(await ask<Started>("POST", path, await body())) } catch (e) {
-    // The server says what is wrong and what to do.
-    status.textContent = (e as Error).message
-  }
-  button.ariaDisabled = null
-}
 
 /** A picture with the drawing in it, or the drawing alone, as files were until December 2026. */
 async function readFile(file: File): Promise<string> {
-  const picture = file.type.startsWith("image/")
-  if (file.size > (picture ? LARGEST_PICTURE : LARGEST_FILE)) throw new Error("This file is too large to be a mini. Choose one that was saved with “Save as file”.")
-  const bytes = new Uint8Array(await file.arrayBuffer().catch(() => { throw new Error("The file could not be read. Try again.") }))
+  const unread = () => { throw new Error(t("file.unread")) }, picture = file.type.startsWith("image/")
+  // Only few people open a file, so nobody else waits for this.
+  const { fromPicture, isPng, LARGEST_PICTURE } = await import("../shared/picture.ts").catch(unread)
+  if (file.size > (picture ? LARGEST_PICTURE : LARGEST_FILE)) throw new Error(t("file.large"))
+  const bytes = new Uint8Array(await file.arrayBuffer().catch(unread))
   const text = isPng(bytes) ? fromPicture(bytes) : picture ? null : new TextDecoder().decode(bytes)
-  if (text === null) throw new Error("There is no mini in this picture. Choose one that was saved with “Save as file”. Messengers and picture editors often remove the mini from it, so use the original file.")
+  if (text === null) throw new Error(t("file.noMini"))
   let content: unknown
   try { content = JSON.parse(text) } catch { /* fromFile says it */ }
   fromFile(content)
@@ -33,15 +27,15 @@ async function readFile(file: File): Promise<string> {
 }
 
 /** What becomes of a mini, in a few words */
-function fate(s: { life: Life | null } | { gone: string } | null | undefined): { text: string; gone?: boolean } {
-  if (s === undefined) return { text: "" }
+function fateText(s: Fate | undefined): string {
+  if (s === undefined) return ""
   // It may still exist: whoever owns it can have replaced this link.
-  if (s === null) return { text: "link no longer works", gone: true }
-  if ("gone" in s) return { text: "removed", gone: true }
-  if (s.life?.state === "kept") return { text: "kept" }
-  if (s.life?.state === "locked") return { text: `read-only, will be deleted ${when(s.life.until)}` }
-  if (!s.life?.until) return { text: "" }
-  return { text: s.life.until > Date.now() ? `will be removed ${when(s.life.until)}` : "will be removed soon" }
+  if (s === null) return t("fate.link")
+  if ("gone" in s) return t("fate.removed")
+  if (s.life?.state === "kept") return t("fate.kept")
+  if (s.life?.state === "locked") return t("fate.locked", { when: when(s.life.until) })
+  if (!s.life?.until) return ""
+  return s.life.until > Date.now() ? t("fate.until", { when: when(s.life.until) }) : t("fate.soon")
 }
 
 /** The drawing itself, without 3D: at once, and for good where there is no WebGL. */
@@ -51,15 +45,10 @@ function flat(c: CanvasRenderingContext2D, d: Doc, x0: number, y0: number, cell:
     const colour = hex[d.cells[i]!], x = i % d.w, y = Math.floor(i / d.w)
     if (!colour) continue
     // From edge to edge of whole pixels of the screen, or hairlines show between the colours.
-    const l = Math.round(x0 + x * cell), t = Math.round(y0 + y * cell)
+    const l = Math.round(x0 + x * cell), top = Math.round(y0 + y * cell)
     c.fillStyle = colour
-    c.fillRect(l, t, Math.round(x0 + (x + 1) * cell) - l, Math.round(y0 + (y + 1) * cell) - t)
+    c.fillRect(l, top, Math.round(x0 + (x + 1) * cell) - l, Math.round(y0 + (y + 1) * cell) - top)
   }
-}
-function picture(d: Doc): string {
-  const canvas = el("canvas", { width: 440, height: 440 }), cell = 13
-  flat(canvas.getContext("2d")!, d, (440 - d.w * cell) / 2, (440 - d.h * cell) / 2, cell)
-  return canvas.toDataURL()
 }
 
 /** Where the film shows the drawing first, as parts of the room it has. Measured: see film() in film.ts. */
@@ -73,11 +62,10 @@ const GAP = 20
 const within = (v: number) => Math.min(1, Math.max(0, v))
 const ease = (p: number) => p * p * p * (p * (p * 6 - 15) + 10)
 /** Text that scrolls past a mini, which is made meanwhile. On a phone each text stops below the mini, and then leaves over the floor and behind it. */
-function film(d: Doc, steps: HTMLElement[], top: HTMLElement) {
+function film(app: HTMLElement, d: Doc) {
   const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia(TALL)
-  const drawing = el("canvas", {}), solid = el("canvas", { className: "solid" })
-  const scene = el("div", { className: "scene3d", role: "img", "aria-label": `The ${d.name.toLowerCase()} on its way from a drawing to a finished figure` }, drawing, solid)
-  const words = steps.map((s) => s.firstElementChild as HTMLElement)
+  const steps = [...app.querySelectorAll<HTMLElement>(".step")], top = app.querySelector<HTMLElement>(".top")!, scene = app.querySelector<HTMLElement>(".scene3d")!
+  const [drawing, solid] = scene.querySelectorAll("canvas") as unknown as [HTMLCanvasElement, HTMLCanvasElement], words = steps.map((s) => s.firstElementChild as HTMLElement)
   const at = () => {
     const all = scene.clientHeight, boxes = steps.map((s) => s.getBoundingClientRect())
     if (tall.matches) {
@@ -102,8 +90,12 @@ function film(d: Doc, steps: HTMLElement[], top: HTMLElement) {
   }
   const walk = () => {
     const all = scene.clientHeight
+    // Until it has a style the first step is as high as it was without a script, see style.css. WebKit only notices a new attribute.
+    if (tall.matches && !words[0]!.hasAttribute("style")) words[0]!.setAttribute("style", "opacity: 1")
+    // On a small phone, a long text and a message above it may leave no room for the mini.
+    scene.classList.toggle("full", tall.matches && all - top.offsetHeight - words[0]!.offsetHeight < 2 * GAP + 40 && at() < 0.5)
     for (const [i, w] of words.entries()) {
-      if (!tall.matches) { w.style.cssText = ""; continue }
+      if (!tall.matches) { w.removeAttribute("style"); continue }
       const b = steps[i]!.getBoundingClientRect(), high = w.offsetHeight + GAP
       const come = i ? within((all - b.top) / high) : 1, go = i < steps.length - 1 ? within((1.3 * all - b.bottom) / (0.4 * all)) : 0
       w.style.top = `${all - high}px`
@@ -125,120 +117,96 @@ function film(d: Doc, steps: HTMLElement[], top: HTMLElement) {
   const sizes = new ResizeObserver(() => { walk(); draw() })
   for (const e of [scene, top, ...words]) sizes.observe(e)
   addEventListener("scroll", walk, { passive: true })
-  return { scene, at, room, solid, still: () => still.matches }
-}
-export function openHome(app: HTMLElement) {
-  // Whoever took too long at GitHub comes back here instead of to the mini they want to keep.
-  const how = new URLSearchParams(location.search).get("signin"), wanted = intent.take()
-  if (wanted && how && how !== "ok") return location.replace(`/m/${wanted}?signin=${how}`)
-  document.body.className = "start"
-  const names = Object.keys(STARTERS).filter((k) => k !== "empty")
-  const status = el("p", { role: "status", className: "status" })
-  if (location.search === "?missing") status.textContent = "This link opens no mini. Check it, ask for a new link, or start a new mini here."
-  sayNow(status, cameBack())
-  const create = (b: HTMLButtonElement, k: string) => start(b, status, "/api/minis", async () => ({ start: k }))
-  const starting = (k: string, className: string, ...kids: (Node | string)[]) => { const b: HTMLButtonElement = el("button", { type: "button", className, onclick: () => create(b, k) }, ...kids); return b }
-  const cards = names.map((k) => {
-    const d = STARTERS[k]!
-    const img = el("img", { alt: "", width: 440, height: 440, src: picture(d) })
-    return { b: starting(k, "starter", img, d.name), img }
-  })
-  const chooser = el("input", { type: "file", accept: ".png,.json,image/png,application/json", hidden: true, onchange: () => {
-    const file = chooser.files?.[0]
-    chooser.value = "" // so the same file can be chosen again
-    if (file) void start(open, status, "/api/minis/from-file", () => readFile(file))
-  } })
-  const open: HTMLButtonElement = el("button", { type: "button", className: "link", onclick: () => chooser.click() }, "Open a file")
-  const past = recent.list().map((r) => ({ ...r, fate: el("span", { className: "fate" }) }))
-  const account = el("nav", { className: "account", "aria-label": "Account" })
-  const keeping = el("p", { className: "keeping" }), storage = el("p", { hidden: true })
-
-  const d = STARTERS.axolotl!, facts = report(d)
-  const both = () => el("div", { className: "tools-row" }, starting("empty", "primary", "Start drawing"), starting("axolotl", "secondary", "Change this axolotl"))
-  const step = (className: string, ...kids: Node[]) => el("div", { className }, el("div", { className: "words" }, ...kids))
-  const steps = [
-    step("step", el("h1", {}, "Draw it in pixels.", el("br"), " Print it in colour."),
-      el("p", {}, "Gridlings turns pixel art into small figures for your 3D printer. It is free and needs no sign-up. Scroll to see how this axolotl is made."), both()),
-    step("step", el("h2", {}, "Every colour gets its own height"),
-      el("p", {}, "That is all it takes to turn a flat drawing into a relief. Set each height yourself, or leave it as it is."),
-      el("ul", { className: "heights" }, ...d.palette.map((s) => {
-        const li = el("li", {}, el("span", {}, s.name), el("i", {}), el("b", {}, `${s.height} mm`))
-        li.style.setProperty("--c", s.hex)
-        li.style.setProperty("--h", String(s.height))
-        return li
-      })),
-      el("p", { className: "to-scale" }, "The picture shows them three times as high as they are printed.")),
-    step("step longer", el("h2", {}, "It prints lying down, without supports"),
-      el("p", {}, "Download one 3MF and open it in Bambu Studio or OrcaSlicer. The colours are already set."),
-      el("dl", { className: "numbers" }, ...([["Layers", facts.layers], ["Filaments", facts.filaments.length], ["Weight", `${Math.round(facts.grams)} g`], ["Filament changes, at least", facts.filament_changes]] as const)
-        .map(([what, n]) => el("div", {}, el("dt", {}, what), el("dd", {}, String(n)))))),
-    step("step long", el("h2", {}, "The halves snap together"),
-      el("p", {}, "Printed spring clips hold the front and the back. Two spring fingers in the base grip the feet. No glue.")),
-    step("step", el("h2", {}, `${Math.round(facts.size_mm[1])} millimetres of axolotl`),
-      el("p", {}, "Coloured on both sides, standing on its own base. Now draw yours."), both()),
-  ]
-  const top = el("header", { className: "top" }, el("p", { className: "wordmark" }, "Gridlings"),
-    el("div", { className: "ways-in" }, past.length > 0 && el("a", { href: "#past" }, "Recent minis"), open, chooser, account))
-  const { scene, at, room, solid, still } = film(d, steps, top)
-
-  app.replaceChildren(
-    top,
-    el("section", { className: "film" }, scene, el("div", { className: "steps-text" }, ...steps)),
-    el("section", { className: "with" },
-      el("div", {}, el("h2", {}, "Draw with friends, or with an AI agent"),
-        el("p", {}, "Send the link. Everyone draws on the same canvas at the same time, and you see who is where."),
-        el("p", {}, "Agents join over MCP. For Claude Code:"),
-        el("code", { tabIndex: 0 }, `claude mcp add --transport http gridlings ${location.origin}/mcp`)),
-      together()),
-    el("section", { className: "shelf", "aria-labelledby": "shelf-title" },
-      el("h2", { id: "shelf-title" }, "Or start from one of these"),
-      el("div", { className: "starters" }, ...cards.map((c) => c.b), starting("empty", "starter blank", el("span", { className: "sheet" }), "Start with an empty canvas"))),
-    ...(past.length ? [el("section", { className: "past", id: "past", "aria-labelledby": "past-title" },
-      el("h2", { id: "past-title" }, "Your recent minis"),
-      el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: pathOf(r.id) }, r.name), " ", pathOf(r.id).startsWith("/v/") && el("span", { className: "badge" }, "View only"), " ", el("span", {}, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })), " ", r.fate))))] : []),
-    el("section", { className: "for-free", "aria-labelledby": "for-free-title" },
-      el("h2", { id: "for-free-title" }, "Free to draw, free to print"),
-      el("p", {}, "Drawing, sharing and the files for your printer cost nothing. So does saving a mini as a file: a normal picture with the whole mini in it."),
-      keeping, storage),
-    el("div", { className: "end" }, foot()),
-    el("div", { className: "notice" }, status, el("button", { type: "button", className: "link", onclick: () => (status.textContent = "") }, "Close")),
-  )
-  void showKeeping()
-  async function showKeeping() {
-    const s = await site()
-    if (!s || s.accounts === "off") return
-    if (s.accounts === "down") return void (keeping.textContent = "Accounts are temporarily unavailable. Drawing still works, and no mini is removed meanwhile.")
-    account.replaceChildren(...(s.account ? [el("a", { href: "/gallery" }, "Your gallery"), el("a", { href: "/account" }, "Your account")] : [el("a", { href: signInLink("/") }, "Sign in with GitHub")]))
-    keeping.textContent = s.account && !s.account.unlimited && s.account.minis >= s.terms.minis ? `Your gallery is full (${s.account.minis} of ${s.terms.minis}). New minis are removed ${s.terms.anonymousHours} hours after their last change, unless you make room and keep them.`
-      : s.account ? "New minis go straight into your gallery." : `You need no account. A mini is removed ${s.terms.anonymousHours} hours after its last change, unless you sign in and keep it. You can also save it as a file and open it again later.`
-    if (sells(s) && s.account && !s.account.unlimited && s.account.minis >= s.terms.minis) keeping.append(" ", ...plansHint())
-    if (sells(s) && !s.account?.unlimited) {
-      const { commercial } = s.shop!.prices, [plan, ...others] = PLANS.filter((p) => p !== "commercial" && s.shop!.prices[p])
-      storage.replaceChildren(plan ? `${commercial ? "For private use, only" : "Only"} storage costs money, and only if you want more of it. The free gallery holds ${s.terms.minis} minis for ${s.terms.freeDays} days each. More minis, for longer, cost ${others.length ? "from " : ""}${euro(s.shop!.prices[plan]!)}${every(plan)}. ` : "",
-        commercial ? `If you want to sell what you make, there is a plan for ${euro(commercial)}${every("commercial")}. ` : "", `Paid plans are available in the EU for now. `, el("a", { href: "/pricing" }, "See the prices"))
-      storage.hidden = false
-    }
-    if (!past.length) return
-    const found = await ask<Record<string, Parameters<typeof fate>[0]>>("GET", `/api/minis?ids=${past.map((r) => r.id).join(",")}`).catch(() => null)
-    for (const r of past) {
-      const f = fate(found?.[r.id])
-      r.fate.textContent = f.text && `(${f.text})`
-      r.fate.closest("li")!.classList.toggle("gone", !!f.gone)
-    }
-  }
-
   // Three.js is by far the largest part of this page, and nobody needs it before they scroll.
   let asked = false
   const more = () => {
     if (asked || !scrollY) return
     asked = true
     removeEventListener("scroll", more)
-    void Promise.all([import("./film.ts"), import("./preview.ts")]).then(([film, preview]) => {
-      film.play(d, solid, at, room, still)
+    void import("./film.ts").then((film) => {
+      film.play(d, solid, at, room, () => still.matches)
       scene.classList.add("on")
-      setTimeout(() => preview.portraits(names.map((k) => STARTERS[k]!), 440, 440).forEach((src, i) => (cards[i]!.img.src = src)), 300)
-    }).catch(() => {}) // no WebGL or no connection: the drawings stay
+    }).catch(() => {}) // no WebGL or no connection: the drawing stays
   }
   addEventListener("scroll", more, { passive: true })
   more()
+}
+
+export function openHome(app: HTMLElement) {
+  // Whoever took too long at GitHub comes back here instead of to the mini they want to keep.
+  const how = new URLSearchParams(location.search).get("signin"), wanted = intent.take()
+  if (wanted && how && how !== "ok") return location.replace(`/m/${wanted}?signin=${how}`)
+  const find = <T extends HTMLElement>(what: string) => app.querySelector<T>(what)!
+  const status = find(".status"), account = find(".account"), keeping = find(".keeping")
+  if (location.search === "?missing") sayNow(status, t("home.missing"))
+  sayNow(status, cameBack())
+  find(".notice button").addEventListener("click", () => (status.textContent = ""))
+
+  // ---- starting ----
+  let offline = false
+  const start = async (button: HTMLButtonElement, path: string, body: () => Promise<unknown>) => {
+    if (button.ariaDisabled) return
+    if (offline) return void (status.textContent = t("home.needsNet"))
+    button.ariaDisabled = "true"
+    status.textContent = ""
+    try { return goTo(await ask<Started>("POST", path, await body())) } catch (e) {
+      // The server says what is wrong and what to do.
+      status.textContent = wordsOf(e)
+    }
+    button.ariaDisabled = null
+  }
+  for (const b of app.querySelectorAll<HTMLButtonElement>("[data-start]")) b.addEventListener("click", () => start(b, "/api/minis", async () => ({ start: b.dataset.start, lang: spoken() })))
+  // Back from the drawing, some browsers show this page as it was left.
+  addEventListener("pageshow", (e) => { if (e.persisted) for (const b of app.querySelectorAll<HTMLButtonElement>("button")) b.ariaDisabled = null })
+  const open = find<HTMLButtonElement>("#open-file"), chooser = el("input", { type: "file", accept: ".png,.json,image/png,application/json", hidden: true, onchange: () => {
+    const file = chooser.files?.[0]
+    chooser.value = "" // so the same file can be chosen again
+    if (file) void start(open, "/api/minis/from-file", () => readFile(file))
+  } })
+  open.after(chooser)
+  open.addEventListener("click", () => (offline ? (status.textContent = t("home.needsNet")) : chooser.click()))
+  account.addEventListener("click", (e) => { if (offline) { e.preventDefault(); status.textContent = t("home.needsNet") } })
+  film(app, STARTERS.axolotl!)
+  together(find(".together"))
+  offerInstall(find(".install"), status)
+
+  // ---- recent minis ----
+  const past = recent.list().map((r) => ({ ...r, fate: el("span", { className: "fate" }) }))
+  if (past.length) {
+    const box = find("#past")
+    box.append(el("h2", { id: "past-title" }, t("home.recent")), el("ul", {}, ...past.map((r) => el("li", {}, el("a", { href: pathOf(r.id) }, r.name), " ",
+      pathOf(r.id).startsWith("/v/") && el("span", { className: "badge" }, t("home.viewOnly")), " ", el("span", {}, format(spoken(), "short", r.at)), " ", r.fate))))
+    box.hidden = false
+    find(".ways-in").prepend(el("a", { href: "#past" }, t("home.toRecent")))
+  }
+  const showFates = (text: (r: (typeof past)[number]) => string, gone: (r: (typeof past)[number]) => boolean = () => false) => {
+    for (const r of past) { r.fate.textContent = text(r); r.fate.closest("li")!.classList.toggle("gone", gone(r)) }
+  }
+
+  // ---- what the server knows ----
+  const showSite = (s: Site) => {
+    if (s.accounts === "off") return
+    if (s.accounts === "down") return void (keeping.textContent = t("home.down"))
+    if (s.account) account.replaceChildren(el("a", { href: "/gallery" }, t("link.gallery")), el("a", { href: "/account" }, t("link.account")))
+    else account.replaceChildren(el("a", { href: signInLink(startPage()) }, t("sign.in")))
+    const n = s.terms.anonymousHours, full = !!s.account && !s.account.unlimited && s.account.minis >= s.terms.minis
+    keeping.textContent = s.account && full ? t("home.full", { minis: s.account.minis, most: s.terms.minis, n })
+      : s.account ? t("home.intoGallery") : t("home.noAccount", { n })
+    if (full && sells(s)) keeping.append(" ", ...plansHint())
+    // Whoever has no limits need not read what more would cost.
+    if (s.account?.unlimited) find(".storage")?.remove()
+  }
+  const askServer = async () => {
+    void site().then((s) => s && showSite(s))
+    const found = await checkRecent()
+    if (found && !offline) showFates((r) => fateText(found[r.id]), (r) => found[r.id] === null || "gone" in (found[r.id] ?? {}))
+  }
+  void askServer()
+  const bar = offlineBar(find(".top"))
+  watchNet((now) => {
+    offline = now
+    if (!now) { bar(); status.textContent = ""; return void askServer() }
+    bar(...((past.some((r) => copies.of(r.id)) ? ["home.offline"] : ["home.offlineNone"]) as Said))
+    showFates((r) => t(copies.of(r.id) ? "fate.copy" : "fate.noCopy"))
+  })
 }

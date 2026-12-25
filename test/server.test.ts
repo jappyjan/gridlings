@@ -40,6 +40,8 @@ test("8: wrong links share one limit on every way in, right ones do not count", 
   await page(wrong); await page("x")
   assert.equal(await page(wrong), 429); assert.equal(await file(wrong), 429); assert.equal(await live(wrong), 429)
   assert.equal((await s.tool("get_mini", { mini: wrong }, me)).status, 429)
+  // Agents get their English text and nothing else.
+  for (const r of [await s.rpc(toolCall(1, "get_mini", { mini: wrong }), { ...me, "accept-language": "de" }), await fetch(s.url + "/mcp", { headers: visitor() })]) assert.deepEqual(Object.keys((await r.json()) as object), ["error"])
   assert.equal(await page(mini), 429)
   assert.notEqual(await page(mini, visitor()), 429)
 })
@@ -189,7 +191,7 @@ test("limits on new minis, downloads and sizes", async () => {
   let mini = ""
   for (let i = 0; i < 30; i++) { const r = await post(); assert.equal(r.status, 201); mini = ((await r.json()) as any).id }
   const no = await post()
-  assert.equal(no.status, 429); assert.equal(no.headers.get("retry-after"), "120"); assert.match(((await no.json()) as any).error, /too many new minis/i)
+  assert.equal(no.status, 429); assert.equal(no.headers.get("retry-after"), "120"); const why = (await no.json()) as any; assert.match(why.error, /too many new minis/i); assert.equal(why.say[0], "no.tooManyMinis")
   assert.match((await s.tool("create_mini", {}, me)).error, /too many new minis/i)
   await s.tool("draw_rows", { mini, rows: ["kk"], colors: [{ key: "k", hex: "#000000" }] }, me)
   const got = (await Promise.all(Array.from({ length: 45 }, () => fetch(`${s.url}/api/minis/${mini}/mini.3mf`, { headers: me })))).map((r) => r.status)

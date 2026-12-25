@@ -4,6 +4,8 @@ import { test } from "node:test"
 import { unzipSync } from "fflate"
 import { LIMITS, Refusal } from "../server/limits.ts"
 import { PrintLinks } from "../server/print-links.ts"
+import "../server/words.ts" // the texts of all languages
+import { LANGS, sayIn } from "../shared/say.ts"
 import { SLICERS, slicerLink, systemOf } from "../web/slicers.ts"
 import { startServer, until, visitor } from "./harness.ts"
 import { Browser, withServer } from "./visit.ts"
@@ -101,6 +103,24 @@ test("a print link gives out one file for ten minutes, and nothing else", async 
     assert.equal((await ask({}, visitor())).status, 201)
   } finally { await s.stop() }
 })
+
+test("whoever opens an old print link reads why in their language, and refusals reach the page as a code", () => withServer(async (s) => {
+  const ended = `${s.url}/print/${"0".repeat(32)}/knight.3mf`
+  for (const lang of LANGS) {
+    const r = await fetch(ended, { headers: { accept: "text/html,*/*", "accept-language": lang } }), page = await r.text()
+    assert.equal(r.status, 404); assert.match(page, new RegExp(`<html[^>]* lang="${lang}"`)); assert.ok(page.includes(sayIn(lang, ["no.printLink"])), lang)
+    assert.match(r.headers.get("x-robots-tag")!, /noindex/)
+  }
+  const { id } = await new Browser(s).create("empty"), ask = async (id: string) => (await fetch(`${s.url}/api/minis/${id}/print-link`, { method: "POST", body: "{}" }))
+  const none = await ask("brave-owl-zzzzzz"); assert.equal(none.status, 404); assert.deepEqual(((await none.json()) as any).say, ["no.miniThere"])
+  // An empty mini has a link, because something may be drawn by the time it is used.
+  const made = (await (await ask(id)).json()) as { file: string }, r = await fetch(made.file); assert.equal(r.status, 404); assert.equal(await r.text(), sayIn("en", ["no.drawing"]))
+  const links = new PrintLinks(), why = (who: string) => { try { links.add(who, "mini") } catch (e) { return (e as Refusal).why } }
+  for (let i = 0; i < LIMITS.visitorPrintLinks; i++) links.add("a", "mini")
+  assert.deepEqual(why("a"), ["no.printLinks", { who: "a", minutes: 10 }])
+  for (let i = LIMITS.visitorPrintLinks; i < LIMITS.printLinks; i++) links.add(`v${i}`, "mini")
+  assert.deepEqual(why("b"), ["no.busyDownload"])
+}))
 
 test("whoever may only look can open the mini in a slicer, and a replaced link takes its print links with it", () => withServer(async (s) => {
   const anna = await new Browser(s).signIn(101), eve = new Browser(s), { id } = await anna.create("knight"), c = await s.join(id)

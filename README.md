@@ -30,7 +30,7 @@ while one replaces the other, and up to three archives (which are compressed, so
 |---|---|---|
 | `PORT`, `HOST` | `4747`, `127.0.0.1` | `3000` and `0.0.0.0` in the container |
 | `DATA_DIR` | `./data` | `/data` in the container |
-| `PUBLIC_URL` | from the request | address of the site, for links |
+| `PUBLIC_URL` | from the request | address of the site, for links, search engines and link previews |
 | `TRUST_PROXY` | off | who the visitor is, see below |
 | `CLOUDFLARE_ONLY` | off | `1` refuses requests that did not come through Cloudflare. Needs `TRUST_PROXY=cloudflare`, or everyone behind a proxy may be refused |
 | `CLOUDFLARE_IPS` | built in | Cloudflare's address ranges, separated by spaces or commas |
@@ -40,6 +40,7 @@ while one replaces the other, and up to three archives (which are compressed, so
 | `MAX_WAITING` | `200` | agents waiting for a change |
 | `MAX_HISTORY_MB` | `128` | history of all minis in memory. Above it, minis nobody has open leave the memory first; then the longest histories lose their oldest changes |
 | `MAX_UNSENT_MB` | `128` | data that slow clients have not picked up yet |
+| `SERVICE_WORKER` | on | `off` takes the [service worker](#service-worker) out of all browsers |
 | `BACKUP_DIR` | `/backup` | where `server/backup.ts` puts its snapshot |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | | sign-in with GitHub, see [accounts](#accounts-and-how-long-minis-stay) |
 | `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `OPERATOR_CONTACT` | | who runs the site, for `/privacy` and `/imprint`. `\n` starts a new line in the address |
@@ -120,7 +121,7 @@ and the log says at the start which one it is.
 1. Make a backup and check that it is complete.
 2. On GitHub: **Settings > Developer settings > OAuth Apps > New OAuth app**. Homepage is `PUBLIC_URL`, the
    **authorization callback URL** is `<PUBLIC_URL>/auth/github/callback`. Create a client secret.
-3. Read the privacy notice and the imprint in `web/legal.ts`. The texts are drafts, not legal advice. Make them fit your site.
+3. Read the privacy notice and the imprint in `shared/lang/*/legal.ts`, in all four languages. The texts are drafts, not legal advice. Make them fit your site.
    `/imprint` shows your details as soon as the three `OPERATOR_` variables are set. `/privacy` leaves out everything about
    accounts until they are on. To read it as a whole before that, start the app on your computer with `node test/github.ts`, see
    the end of this page.
@@ -195,7 +196,8 @@ with accounts on. If one is missing, nothing is on sale and the log says at the 
 ### Set up
 
 1. Make a backup and check that it is complete. The first start with this version changes the database, and keeps a copy of how it was.
-2. Read `shared/terms.ts` and the part about plans in `web/legal.ts`, and have them checked. They are drafts, not legal advice.
+2. Read `terms.ts` and the parts about plans in `legal.ts` and `letters.ts` in each folder of `shared/lang/`, and have them checked in every language.
+   They are drafts, not legal advice.
 3. Create a new API key in the developer settings of your SumUp account, and a mailbox for sending. With `smtp://` the mail server must offer
    encryption, unless it runs on the same computer. For one that cannot, add `?requireTLS=false` to `SMTP_URL`.
 4. Set the variables with `PAYMENTS=1` alone. Buy lifetime yourself, look at the mails, and withdraw on `/account`: SumUp must show the refund.
@@ -211,7 +213,7 @@ look: the server then asks SumUp itself, and looks once a minute without any rep
 
 The free version and the monthly, yearly and lifetime plans are for private use. Whoever wants to sell what they make here needs the yearly
 plan for commercial use. It is a rule in the terms and on the pricing page: the server does not check what anybody does with their prints.
-`shared/terms.ts` says what counts as private.
+`terms.ts` and `plan.private` in `shop.ts` say what counts as private, in each folder of `shared/lang/`: change both together.
 
 - In place of a **subscription**, the days left are taken off its first payment. After a withdrawal the subscription has them back.
 - **Lifetime** waits while it runs and goes on when it ends, for whatever reason. It can be added once the 14 days to withdraw from lifetime are over.
@@ -232,6 +234,8 @@ plan for commercial use. It is a rule in the terms and on the pricing page: the 
   3 euros that comes due afterwards is taken as done.
 - **Public forms:** `/cancel` and `/withdraw` work without signing in, and are linked on every page. They act if number and email address
   match. If not, or if it cannot be done by itself (a late withdrawal, lifetime, a good cause), you get a mail with what was typed: **look at it, and answer the person.**
+- **Languages:** a contract is concluded in the language of the page it was ordered on. Its mails, receipts and terms stay in that language, whatever its owner
+  reads the site in later. Whoever sends a public form that belongs to no contract is answered in the language of the form. You always get English.
 - **PDFs:** the first mail has the receipt and the contract attached, with the terms, the withdrawal notice and the form as they were agreed. A renewal has
   its receipt. All of them can be downloaded on `/account`, where a receipt also shows what was refunded since. Only a second payment for
   an order that never started is not listed there: it goes back at once. PDFs are made when they are needed and not stored. They can show Latin, Greek and Cyrillic
@@ -244,6 +248,8 @@ plan for commercial use. It is a rule in the terms and on the pricing page: the 
 Setting `PAYMENTS=0` stops sales only. Running subscriptions renew, and people can cancel, as long as the key and the mailbox stay set.
 Without the key nobody is charged and their plans just go on.
 
+The pages about plans are not for search engines, and nothing of them is stored on a device: they need a connection.
+
 What the law makes you keep about a purchase stays in the database after an account is deleted, without the email address. The server
 deletes it 8 years after the end of the year in which the contract ended.
 
@@ -252,7 +258,7 @@ deletes it 8 years after the end of the year in which the contract ended.
 If you do your bookkeeping in [Invoice Ninja](https://invoiceninja.com) 5, the server can enter every payment and refund there. Buyers do not
 notice: their receipt comes from Gridlings, and nothing waits for Invoice Ninja.
 
-The privacy page then says that you run this program yourself. If somebody else hosts it for you, change that sentence in `web/legal.ts` and name them.
+The privacy page then says that you run this program yourself. If somebody else hosts it for you, change `planCopies` in all four `shared/lang/*/legal.ts` and name them.
 
 1. In Invoice Ninja, create a token under *Settings > Account Management > API Tokens*. Only an administrator
    can do that, and the token may do whatever they may. So keep it only here, use it for nothing else, and delete it there if it ever gets out.
@@ -276,14 +282,25 @@ the account or anything about the card. The privacy page mentions the copy while
 - The server deletes nothing there. The privacy page says that the copies stay as long as the records here, 8 years after the end of the year in
   which the contract ended, so delete them there after that.
 
-### Going back to an older version
+### Going back to an earlier version
 
-An older version does not open a database that a newer one changed. Before the change, the newer one made a copy, `gridlings.db.before-upgrade`, which is
-deleted after `BACKUP_DAYS`. To go back:
+An earlier version does not open a database that a newer one changed: it runs, but without accounts.
+
+**One version back:** this version adds one column to the table of contracts, for their language. The version before, with the plan for commercial use, does not
+mind the column. So stop the server, set the number back, and start the earlier version. Nothing is lost:
+
+    node -e 'const { DatabaseSync } = require("node:sqlite"), db = new DatabaseSync(process.env.DATA_DIR + "/gridlings.db"); for (const l of ["de", "fr", "es"]) db.prepare("UPDATE mails SET body = replace(body, ?, ?)").run(`{{files:${l}}}`, "{{files}}"); db.exec("PRAGMA user_version = 4")'
+
+The first part is for mails that still wait. The earlier version writes in English only, also about contracts in another language, and their PDFs then have English headings
+around the text that was agreed. That is over with the return to this version. It also has no service worker: see [there](#service-worker) first.
+
+Do this only with this version's database, and only for that version. Starting this version again later brings the database up to date again.
+
+**Further back:** before it changed the database, the newer version made a copy, `gridlings.db.before-upgrade`, which is deleted after `BACKUP_DAYS`:
 
 1. Stop the app. Keep a copy of `gridlings.db`, `gridlings.db-wal` and `gridlings.db-shm` somewhere else.
 2. Delete these three. A `-wal` that stays behind belongs to the newer file and makes the older one unreadable.
-3. Copy `gridlings.db.before-upgrade` to `gridlings.db`, and start the older version.
+3. Copy `gridlings.db.before-upgrade` to `gridlings.db`, and start the version that was running before the update.
 
 Whatever was bought, cancelled or kept since the update is missing then, as after restoring a backup:
 
@@ -369,6 +386,65 @@ What was deleted since the backup is back, too:
 
 The tests run this script with an archive of a snapshot. Coolify's own upload and download are not part of them.
 
+## As an app, and without a connection
+
+Browsers offer to install Gridlings. The start page has a button for it where the browser allows that. On an iPhone or iPad:
+*Share > Add to Home Screen*.
+
+- After one visit the start page, the guides and the pages of minis open without a connection, in the language used last.
+- The 12 minis opened last can be looked at and saved as files. Each has a copy in the browser: the drawing, its link, the time and
+  when it will be removed. No names, no history, and nothing that leads from a view-only link to the edit link.
+- Starting, changing and downloading a 3MF need a connection. A page that was open when the connection dropped goes on drawing and sends it later.
+- A copy goes when the mini is no longer among the 12, or when the browser hears from the server that the mini or its link is gone.
+  Until it is online again it cannot know that. The privacy notice says so.
+
+### Service worker
+
+`web/sw.ts` does this. It never touches `/api`, `/auth`, `/mcp`, `/live`, `/print` or 3MF files, and stores no address of a mini. Pages come
+from the network first. The stored ones are for when nobody answers within 3 seconds.
+A new version is stored beside the old one and takes over when no page uses the old one any more. It never reloads a page.
+
+**If it ever does harm, set `SERVICE_WORKER=off` and start again.** Browsers then get one that deletes what was stored and removes
+itself, at the next visit. Take the setting away to have it back.
+
+**Before going back to a version from before there was a service worker,** run this one with `SERVICE_WORKER=off` for some weeks.
+Those versions have no `/sw.js`, and browsers then keep the worker they have: it opens the newer app whenever the server is slow or away.
+
+## Languages
+
+English, German, French and Spanish. The start page and the guides have an address for each: `/`, `/de`, `/fr`, `/es`. On all
+other pages the language is what somebody chose, else that of the page they came from, else what the browser prefers, else English.
+Links to minis hold no language. What people write is never translated, and agents always read English.
+
+All texts are in `shared/lang/<language>/`:
+
+| | |
+|---|---|
+| `app.ts` | the app, messages of the server, lines of the history |
+| `public.ts` | the start page and the guides |
+| `legal.ts` | the privacy notice and the imprint |
+| `shop.ts`, `terms.ts` | the pages about paid plans, and the terms |
+| `letters.ts` | mails and receipts |
+
+- **Change a text:** change it in all four. If an entry is missing or too much, `pnpm typecheck` fails. If a placeholder such as `{n}` differs, `pnpm test` fails.
+- **Add a text:** put it into `en/app.ts` first, then into the others, and show it with `t("its.key")`. The server sends keys, never
+  finished sentences, so everybody reads their own language.
+- **Never rename a `did.` key,** nor change its English text. They are stored in the histories of minis. English lines, from agents or from
+  before there were keys, are recognised by their text.
+- **Words** that come back are in [the glossary](shared/lang/GLOSSARY.md).
+- **Add a language:** put it into `LANGS`, `LANGUAGES` and the formats in `shared/say.ts`. `pnpm typecheck` and `pnpm test` then name
+  the other places. Then run `pnpm pictures`.
+
+## Pictures
+
+The starters, the pictures in the guides and those for link previews are files in `web/public/pictures`, so that no page needs 3D to show
+them. Make them again after you changed a starter, how a mini looks, or the drawing page:
+
+    pnpm pictures         # about half a minute, needs the browser of Playwright
+
+A test fails if a starter no longer looks like its picture, or the download menu no longer reads as in the guides. The app icons in `web/public` come from `icon.svg`.
+`web/fonts/archivo-wide.woff2` is one cut of the variable font Archivo, width 122 and weight 830, with Latin letters only.
+
 ## Agents
 
 - **In the browser (WebMCP):** the drawing page offers its tools to the browser's agent.
@@ -420,7 +496,11 @@ Whether a slicer is installed is something a browser does not tell. If nothing h
 | `shared/threemf.ts` | the 3MF file |
 | `shared/picture.ts` | a mini as a PNG that can be opened again |
 | `shared/tools.ts` | what agents can do |
+| `shared/say.ts`, `shared/lang/` | every text in four languages, and how numbers and dates are written |
+| `shared/places.ts` | the addresses of the public pages |
 | `server/` | rooms, WebSocket sync, MCP endpoint, backup |
+| `server/pages.ts`, `server/files.ts` | the pages as search engines and browsers get them, and sending files compressed |
+| `server/words.ts` | which language a visitor reads, and old lines of the history |
 | `server/links.ts` | which link opens which mini, and what it allows |
 | `server/snapshots.ts` | earlier versions, and which of them stay |
 | `server/limits.ts`, `server/storage.ts` | every limit, and the space on disk |
@@ -434,15 +514,18 @@ Whether a slicer is installed is something a browser does not tell. If nothing h
 | `server/shop.ts`, `server/letters.ts`, `server/post.ts` | requests about plans, the texts of the mails, and sending them |
 | `server/papers.ts`, `server/fonts/` | receipts and contracts as PDF, and Noto Sans for them ([its licence](server/fonts/OFL.txt)) |
 | `server/ninja.ts` | copies of payments in Invoice Ninja |
-| `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and the draft of the terms |
+| `shared/plans.ts`, `shared/terms.ts` | plans, prices and days, and putting the terms together |
 | `web/pricing.ts`, `web/checkout.ts`, `web/plan.ts`, `web/notices.ts` | choosing, ordering, the plan in the account, cancelling and withdrawing |
 | `web/home.ts`, `web/film.ts`, `web/together.ts` | the start page, the film of how a mini is made, and the drawing in company |
-| `web/legal.ts` | drafts of the privacy notice and the imprint |
+| `web/sw.ts`, `web/worker.ts`, `web/net.ts`, `web/reach.ts`, `web/copies.ts` | opening without a connection, and the copies of recent minis |
+| `web/install.ts`, `web/language.ts` | installing, and choosing the language |
+| `web/legal.ts` | the privacy notice and the imprint |
+| `scripts/pictures.ts` | makes the pictures |
 | `web/studio.ts`, `web/view.ts` | the page for drawing and the one for looking |
 | `web/` | everything else in the browser |
 
     pnpm test             # drawing, geometry, limits, print links and backup; run `pnpm build` first
-    pnpm test:browser     # people, agents and accounts in real browsers, after `pnpm build`
+    pnpm test:browser     # people, agents, accounts, languages and no connection in real browsers, after `pnpm build`
     pnpm test:sandbox     # paid plans against SumUp's sandbox, see "Try it"
 
 `node test/try-shop.ts` lets you click through paid plans, see [above](#try-it). To try only signing in without GitHub, run the stand-in for it from the tests with `node test/github.ts 4801`. It prints the settings to use.

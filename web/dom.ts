@@ -60,6 +60,11 @@ export function icon(name: keyof typeof ICONS | string): SVGSVGElement {
   return svg
 }
 
+/** A text with links or buttons in it: `make` gets what stands in [brackets]. */
+export function rich(text: string, make: (inside: string) => Node): (Node | string)[] {
+  return text.split(/\[([^\]]*)\]/).map((part, i) => (i % 2 ? make(part) : part)).filter((part) => part !== "")
+}
+
 export async function copy(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true } catch { return false }
 }
@@ -77,10 +82,17 @@ export const mark = () => random(12)
 export const pathOf = (link: string) => `/${link.startsWith("view-") ? "v" : "m"}/${link}`
 /** `id` is the link it was opened with. */
 export type Recent = { id: string; name: string; at: number }
+/** Where the copy of a recent mini is kept, see copies.ts */
+export const COPY = "gridlings.copy."
+const keepRecent = (list: Recent[]) => {
+  write("gridlings.recent", list)
+  // A copy goes together with its entry.
+  try { for (const key of Object.keys(localStorage)) if (key.startsWith(COPY) && !list.some((r) => COPY + r.id === key)) localStorage.removeItem(key) } catch { /* private mode */ }
+}
 export const recent = {
   list: () => read<Recent[]>("gridlings.recent", []),
-  add: (id: string, name: string) => write("gridlings.recent", [{ id, name, at: Date.now() }, ...recent.list().filter((r) => r.id !== id)].slice(0, 12)),
-  drop: (id: string) => write("gridlings.recent", recent.list().filter((r) => r.id !== id)),
+  add: (id: string, name: string) => keepRecent([{ id, name, at: Date.now() }, ...recent.list().filter((r) => r.id !== id)].slice(0, 12)),
+  drop: (id: string) => keepRecent(recent.list().filter((r) => r.id !== id)),
 }
 export const me = {
   /** Proves to the server that this is the same browser as before. The number used earlier was shown to everyone, so it cannot do that. */

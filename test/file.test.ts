@@ -6,6 +6,7 @@ import { toPng } from "../server/png.ts"
 import { applyAll, BadEdit, blank, cleanDoc, fromFile, toFile, type Doc } from "../shared/doc.ts"
 import { fromPicture, isPng, toPicture } from "../shared/picture.ts"
 import { STARTERS } from "../shared/starters.ts"
+import "../server/words.ts"
 
 const through = (d: Doc) => fromFile(JSON.parse(toFile(d)))
 

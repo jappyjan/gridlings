@@ -1,13 +1,19 @@
 // What the drawing page and the page for looking only have in common.
 import { swatchOf, type Doc, type Print, type Pt } from "../shared/doc.ts"
+import { knows, speak, t, tell, type Key } from "../shared/say.ts"
 import { build, report } from "../shared/solid.ts"
 import { ORCA_PRINTERS } from "../shared/threemf.ts"
-import { el, icon, prefs } from "./dom.ts"
+import { copies } from "./copies.ts"
+import { el, icon, prefs, rich } from "./dom.ts"
+import { saveAsFile } from "./file.ts"
 import { Live } from "./live.ts"
 import { askName, nameDialog } from "./name.ts"
-import { Preview, type Pose } from "./preview.ts"
-import { legalLinks, saveAsFile, site } from "./site.ts"
-import { BAMBU_STEPS, SLICERS, slicerLink, systemOf, type Slicer } from "./slicers.ts"
+import { leaving, preferred } from "./language.ts"
+import { openedOffline } from "./net.ts"
+import type { Pose, Preview } from "./preview.ts"
+import { reachable } from "./reach.ts"
+import { foot, serverSays, site, startLink, startPage, wordmark } from "./site.ts"
+import { SLICERS, slicerLink, systemOf, type Slicer } from "./slicers.ts"
 import type { Stage } from "./stage.ts"
 
 /** Screen readers read a status again whenever it is set, so set it only when it changes. */
@@ -16,7 +22,7 @@ export const tellOnce = (node: HTMLElement, text: string) => { if (node.textCont
 /** Connects, and says meanwhile what is going on. Null if there is no such mini any more; the page then says so. */
 export async function connect(app: HTMLElement, id: string, looks = false): Promise<Live | null> {
   document.body.className = "studio"
-  const opening = el("p", { className: "opening", role: "status" }, "Opening the mini…")
+  const opening = el("p", { className: "opening", role: "status" }, t("open.opening"))
   app.replaceChildren(opening)
   const live = new Live(id, looks)
   // The first time there is nothing to see yet, so the question has the page to itself.
@@ -26,21 +32,37 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
       await askName(app, id, looks)
       document.body.className = "studio"
       app.replaceChildren(opening)
-      tellOnce(opening, "Opening the mini…")
+      tellOnce(opening, t("open.opening"))
     }
     live.introduce()
   })
+  // Without a connection there may still be a copy of it here. The page goes on trying behind it.
+  let alone = false
+  const showAlone = async () => {
+    if (alone || live.doc) return
+    alone = true
+    const copy = copies.of(id)
+    if (copy) return (await import("./view.ts")).showCopy(app, id, copy, () => !live.doc)
+    document.body.className = "home page"
+    document.title = `${t("offline.title")} · Gridlings`
+    app.replaceChildren(el("header", { className: "page-head" }, wordmark(), el("h1", {}, t("offline.title"))), opening, foot(startLink()))
+    tellOnce(opening, t("offline.mini"))
+  }
+  if (openedOffline()) void showAlone()
   const stop = live.on("status", () => {
-    if (live.online || live.nameless) return
+    if (live.online || live.nameless || alone) return
+    if (!live.refusal) void reachable().then((there) => { if (!there && !live.online) void showAlone() })
     if (!opening.previousSibling) {
       document.body.className = "home page"
-      app.replaceChildren(el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), el("h1", {}, "This mini cannot be opened")), opening, el("footer", { className: "links" }, el("a", { href: "/" }, "Start page"), ...legalLinks()))
+      app.replaceChildren(el("header", { className: "page-head" }, wordmark(), el("h1", {}, t("open.cannot"))), opening, foot(startLink()))
     }
-    tellOnce(opening, live.refusal || "The server could not be reached. This page keeps trying.")
+    tellOnce(opening, tell(live.refusal) || t("open.trying"))
   })
   await live.connect()
   stop()
-  if (live.removed) { showRemoved(app, live); return null }
+  document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close()) // of the copy
+  live.on("removed", () => copies.drop(id))
+  if (live.removed) { copies.drop(id); showRemoved(app, live); return null }
   document.body.className = looks ? "studio viewing" : "studio"
   live.on("removed", () => showRemoved(app, live))
   return live
@@ -50,33 +72,41 @@ export async function connect(app: HTMLElement, id: string, looks = false): Prom
 function showRemoved(app: HTMLElement, live: Live) {
   document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close())
   document.body.className = "home page"
-  document.title = `${live.replaced ? "Link no longer works" : "Removed"} · Gridlings`
-  const title = el("h1", { tabIndex: -1 }, live.replaced ? "This link no longer works" : "This mini is gone"), maySave = !!live.doc && !live.looks
-  const why = el("p", {}, live.replaced ? `${live.removed} Ask the owner for the new one.` : live.removed)
+  document.title = `${t(live.replaced ? "open.linkGoneTab" : "open.goneTab")} · Gridlings`
+  const title = el("h1", { tabIndex: -1 }, t(live.replaced ? "open.linkGone" : "open.gone")), maySave = !!live.doc && !live.looks
+  const why = el("p", {}, live.replaced ? `${tell(live.removed)} ${t("open.askOwner")}` : tell(live.removed))
   // It may be the owner's own other tab.
-  if (live.replaced) void site().then((s) => { if (s?.account) why.append(" If the mini is yours, open it from ", el("a", { href: "/gallery" }, "your gallery"), ".") })
+  if (live.replaced) void site().then((s) => { if (s?.account) why.append(" ", ...rich(t("open.yours"), (text) => el("a", { href: "/gallery" }, text))) })
   app.replaceChildren(
-    el("header", { className: "page-head" }, el("a", { href: "/", className: "wordmark" }, "Gridlings"), title),
+    el("header", { className: "page-head" }, wordmark(), title),
     why,
-    maySave ? el("p", {}, "This page still has the drawing as you last saw it. Save it as a file, then open the file on the start page to go on with it under a new link.") : "",
+    maySave ? el("p", {}, t("open.still")) : "",
     el("div", { className: "tools-row" },
-      maySave ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, "Save as file") : "",
-      el("a", { className: maySave ? "secondary" : "primary", href: "/" }, "Start a new mini")),
-    el("footer", { className: "links" }, ...legalLinks()))
+      maySave ? el("button", { type: "button", className: "primary", onclick: () => saveAsFile(live.doc) }, t("save.file")) : "",
+      el("a", { className: maySave ? "secondary" : "primary", href: startPage() }, t("open.new"))),
+    foot())
   title.focus()
+  // Opening the page again would lose the drawing that can still be saved here, so only the words change.
+  leaving.ready = () => !maySave
+  leaving.waits = () => {
+    if (!knows(preferred())) return
+    speak(preferred())
+    document.documentElement.lang = preferred()
+    showRemoved(app, live)
+  }
 }
 
-export const BACKS: [Print["back"], string][] = [["double", "Relief, two halves"], ["picture", "Flat drawing"], ["plain", "One colour"]]
+export const BACKS: [Print["back"], string][] = [["double", t("back.double")], ["picture", t("back.picture")], ["plain", t("back.plain")]]
 /** By diameter in mm */
-export const BASES: [string, string][] = [["25.6", "1 inch grid"], ["51.2", "2 inch grid"], ["32", "32 mm round"], ["40", "40 mm round"]]
-export const whereText = (d: Doc, at: Pt | null) => (at ? `Column ${at[0] + 1}, row ${at[1] + 1}: ${swatchOf(d, d.cells[at[1] * d.w + at[0]]!)?.name ?? "empty"}` : "")
+export const BASES: [string, string][] = [["25.6", t("base.inch1")], ["51.2", t("base.inch2")], ["32", t("base.mm32")], ["40", t("base.mm40")]]
+export const whereText = (d: Doc, at: Pt | null) => (at ? t("where.pixel", { x: at[0] + 1, y: at[1] + 1, colour: swatchOf(d, d.cells[at[1] * d.w + at[0]]!)?.name ?? t("empty") }) : "")
 
 /** Shows while the drawing is zoomed in, and leads back to all of it. */
 export function showAll(stage: Stage) {
   const all = el("button", { type: "button", className: "show-all", hidden: true, onclick: () => {
     if (document.activeElement === all) stage.canvas.focus() // the button goes away
     stage.showAll()
-  } }, "Show all")
+  } }, t("show.all"))
   stage.onZoom = (zoomed) => { all.hidden = !zoomed }
   return all
 }
@@ -96,45 +126,55 @@ export function toaster() {
 
 /** The mini in 3D, and what is known about the print */
 export function printBox() {
-  const poses = el("div", { role: "group", "aria-label": "Preview", className: "switch" })
-  let preview: Preview | null = null
-  try { preview = new Preview() } catch { /* no WebGL: everything else still works */ }
-  for (const [p, label] of [["standing", "Standing"], ["apart", "Taken apart"], ["plate", "Print bed"]] as [Pose, string][])
+  const poses = el("div", { role: "group", "aria-label": t("preview.label"), className: "switch" })
+  let preview: Preview | null = null, pose: Pose = "standing", shown: Doc | undefined
+  for (const [p, label] of [["standing", t("preview.standing")], ["apart", t("preview.apart")], ["plate", t("preview.plate")]] as [Pose, string][])
     poses.append(el("button", { type: "button", "aria-pressed": String(p === "standing"), onclick: (e: Event) => {
       for (const b of poses.children) b.ariaPressed = String(b === e.currentTarget)
+      pose = p
       if (preview) preview.pose = p
     } }, label))
-  if (preview) { preview.canvas.setAttribute("role", "img"); preview.canvas.ariaLabel = "3D preview of the printed mini. Drag to turn it." }
   const facts = el("dl", { className: "stats" }), problems = el("ul", { className: "checks" }), notes = el("ul", { className: "checks" })
-  const scene = el("div", { className: "scene" }, preview?.canvas ?? el("p", { className: "no3d" }, "This browser cannot show the 3D preview. Everything else still works."), poses)
+  const scene = el("div", { className: "scene" }, poses)
   // There is one 3D scene: it moves into the dialog and back, and keeps its angle.
-  const large = el("dialog", { closedby: "any", className: "large", "aria-label": "3D preview", onclose: () => view.prepend(scene) },
-    el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": "Close", title: "Close (Esc)" }, icon("close"))))
-  const view = el("section", { className: "view" }, scene,
-    preview && el("button", { type: "button", className: "corner", "aria-label": "Enlarge the 3D preview", title: "Enlarge", onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge")))
+  const large = el("dialog", { closedby: "any", className: "large", "aria-label": t("preview.title"), onclose: () => view.prepend(scene) },
+    el("form", { method: "dialog" }, el("button", { className: "corner", "aria-label": t("close"), title: t("preview.close") }, icon("close"))))
+  const enlarge = el("button", { type: "button", className: "corner", "aria-label": t("preview.enlargeLabel"), title: t("preview.enlarge"), onclick: () => { large.prepend(scene); large.showModal() } }, icon("enlarge"))
+  const view = el("section", { className: "view" }, scene)
+  // Three.js is far larger than everything else together. Nobody has to wait for it to draw.
+  void import("./preview.ts").then((m) => {
+    try { preview = new m.Preview() } catch { return void scene.prepend(el("p", { className: "no3d" }, t("preview.none"))) } // no WebGL: everything else still works
+    preview.canvas.setAttribute("role", "img")
+    preview.canvas.ariaLabel = t("preview.canvas")
+    preview.pose = pose
+    scene.prepend(preview.canvas)
+    view.append(enlarge)
+    if (shown) preview.show(shown)
+  }, () => scene.prepend(el("p", { className: "no3d" }, t("preview.missing"))))
   return {
     view, large, facts, problems, notes,
     show(doc: Doc) {
-      const r = report(doc, build(doc)), [w, h, t] = r.size_mm
+      const r = report(doc, build(doc)), [w, h, thick] = r.size_mm
+      shown = doc
       preview?.show(doc)
       facts.replaceChildren(...([
-        ["Size", w ? `${w} × ${h} × ${t} mm` : "–"], ["Weight", w ? `${r.grams} g` : "–"],
-        ["Needs", `${r.filaments.length} ${r.filaments.length === 1 ? "filament" : "filaments"}`],
+        [t("facts.size"), w ? t("facts.sizeValue", { w, h: h!, t: thick! }) : "–"], [t("facts.weight"), w ? t("facts.weightValue", { n: r.grams }) : "–"],
+        [t("facts.needs"), t("facts.filaments", { n: r.filaments.length })],
       ] as const).map(([k, v]) => el("div", {}, el("dt", { className: "sr" }, k), el("dd", {}, v))))
-      problems.replaceChildren(...r.problems.map((p) => el("li", { className: "problem" }, p)))
-      notes.replaceChildren(...r.notes.map((p) => el("li", {}, p)))
+      problems.replaceChildren(...r.problems.map((p) => el("li", { className: "problem" }, tell(p))))
+      notes.replaceChildren(...r.notes.map((p) => el("li", {}, tell(p))))
       return r
     },
   }
 }
 
-/** The menu under "Download 3MF". `id` is the link this page was opened with. */
-export function downloadMenu(id: string, live: Live, toast: (t: string, ms?: number) => void, save?: () => void) {
+/** The menu under the button for downloading. `id` is the link this page was opened with. */
+export function downloadMenu(id: string, live: Live, toast: (text: string, ms?: number) => void, save?: () => void) {
   /** Says what is in the way of a print file. */
   const printable = () => {
-    const no = !live.online ? "You are offline. Try again once you are reconnected."
-      : !live.settled ? "Your last changes are still being saved. Try again in a moment."
-      : !/[^.]/.test(live.doc.cells) ? "Nothing is drawn yet, so there is nothing to print." : ""
+    const no = !live.online ? t("get.offline")
+      : !live.settled ? t("get.unsent")
+      : !/[^.]/.test(live.doc.cells) ? t("get.empty") : ""
     // Also with a message: on a narrow screen the open menu would cover it.
     menu.hidePopover?.()
     if (no) toast(no)
@@ -142,42 +182,43 @@ export function downloadMenu(id: string, live: Live, toast: (t: string, ms?: num
   }
   const refusal = async (r: Response | null, otherwise: string): Promise<string> => {
     const answer = r && !r.ok ? await r.json().catch(() => null) : null
-    return typeof answer?.error === "string" ? answer.error : r && !r.ok ? "The server has a problem. Try again in a few minutes." : otherwise
+    return serverSays(answer) || (r && !r.ok ? t("no.trouble") : otherwise)
   }
   const get = async (orca?: string) => {
     if (!printable()) return
-    toast("Making the file.")
+    toast(t("get.making"))
     const r = await fetch(`/api/minis/${id}/mini.3mf${orca ? `?orca=${orca}` : ""}`).catch(() => null), file = r?.ok ? await r.blob().catch(() => null) : null
-    if (!file) return toast(await refusal(r, "The download failed. Check your connection and try again."))
+    if (!file) return toast(await refusal(r, t("get.failed")))
     const href = URL.createObjectURL(file)
     el("a", { href, download: /filename="([^"]+)"/.exec(r!.headers.get("content-disposition") ?? "")?.[1] ?? "mini.3mf" }).click()
     setTimeout(() => URL.revokeObjectURL(href), 60_000)
-    toast(orca ? "Downloaded. OrcaSlicer opens it with the colours already assigned." : `Downloaded. In Bambu Studio, ${BAMBU_STEPS}`)
+    toast(t(orca ? "get.orcaDone" : "get.bambuDone"))
   }
   const system = systemOf(navigator, matchMedia("(any-hover: hover)").matches)
   const openIn = async (slicer: Slicer) => {
+    const name = { slicer: slicer.name }
     if (!printable()) return
-    toast(`Making a link for ${slicer.name}.`)
+    toast(t("get.linking", name))
     // A slicer must not start long after the click, when nobody expects it any more. Browsers may refuse that too.
     const r = await fetch(`/api/minis/${id}/print-link`, { method: "POST", body: JSON.stringify(slicer.printer ? { orca: printer.value } : {}), signal: AbortSignal.timeout(5000) }).catch(() => null)
     const file: unknown = r?.ok ? (await r.json().catch(() => null))?.file : null
-    if (typeof file !== "string") return toast(await refusal(r, "The link could not be made. Check your connection and try again."), 10_000)
+    if (typeof file !== "string") return toast(await refusal(r, t("get.linkFailed")), 10_000)
     el("a", { href: slicerLink(slicer, file, system) }).click()
     // Whether a program opened is something no browser tells.
-    toast(`Asked your browser to open ${slicer.name}. ${slicer.hint ? slicer.hint + " " : ""}If nothing happens, install ${slicer.name} or use the normal download.`, 15_000)
+    toast([t("get.asked", name), slicer.trusts && t("get.trust", name), slicer.matches && t("get.match"), t("get.nothing", name)].filter(Boolean).join(" "), 15_000)
   }
   const printer = el("select", { id: "orca-printer", onchange: () => prefs.set("orca", printer.value) }, ...Object.entries(ORCA_PRINTERS).map(([k, p]) => el("option", { value: k }, p.name)))
   printer.value = prefs.get("orca", "a1mini")
   const menu = el("div", { id: "more-files", popover: "auto", className: "menu" },
     el("div", { role: "group", "aria-labelledby": "download-for" },
-      el("h2", { id: "download-for" }, "Download for"),
-      el("button", { type: "button", onclick: () => get() }, el("strong", {}, "Bambu Studio and others"), el("span", {}, "Standard 3MF. You match the colours to your filaments while importing.")),
-      el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, "Colours are already assigned for the printer below.")),
-      el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, "Printer"), printer)),
+      el("h2", { id: "download-for" }, t("get.for")),
+      el("button", { type: "button", onclick: () => get() }, el("strong", {}, t("get.bambu")), el("span", {}, t("get.bambuWhy"))),
+      el("button", { type: "button", onclick: () => get(printer.value) }, el("strong", {}, "OrcaSlicer"), el("span", {}, t("get.orcaWhy"))),
+      el("div", { className: "orca" }, el("label", { htmlFor: "orca-printer" }, t("get.printer")), printer)),
     system !== "mobile" && el("div", { role: "group", "aria-labelledby": "open-in", "aria-describedby": "open-in-how", className: "open-in" },
-      el("h2", { id: "open-in" }, "Open in"), el("p", { id: "open-in-how" }, "Without downloading first. OrcaSlicer uses the printer chosen above."),
-      ...SLICERS.map((s) => el("button", { type: "button", onclick: () => openIn(s) }, `Open in ${s.name}`))),
-    save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, "Save as file"), el("span", {}, "A picture of the drawing, with everything needed to go on with it. Open it on the start page.")))
+      el("h2", { id: "open-in" }, t("get.openIn")), el("p", { id: "open-in-how" }, t("get.openHow")),
+      ...SLICERS.map((s) => el("button", { type: "button", onclick: () => openIn(s) }, t("get.openOne", { slicer: s.name })))),
+    save && el("button", { type: "button", onclick: () => { menu.hidePopover?.(); save() } }, el("strong", {}, t("save.file")), el("span", {}, t("get.fileWhy"))))
   // A button closes the menu, so the second click of a double click would hit what is below, and draw on the board.
   // Clicks elsewhere are meant, and so are those by keyboard, which have no place.
   menu.addEventListener("click", (first) => {
@@ -189,7 +230,8 @@ export function downloadMenu(id: string, live: Live, toast: (t: string, ms?: num
   })
   return menu
 }
-export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", popovertarget: "more-files" }, "Download", el("span", { className: "wide" }, " 3MF"))
+/** On small phones only a part of the words is there. */
+export const downloadButton = () => el("button", { type: "button", className: "primary", id: "download", "aria-label": t("get.button").replace(/[[\]]/g, ""), popovertarget: "more-files" }, ...rich(t("get.button"), (text) => el("span", { className: "wide" }, text)))
 
 /** Popovers sit next to the button that opens them; done by hand where anchor positioning is missing. */
 export function placeMenus(list: [string, HTMLElement][]) {

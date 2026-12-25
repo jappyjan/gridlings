@@ -2,10 +2,11 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type PDFKit from "pdfkit"
+import { fill, type Lang } from "../shared/say.ts"
 
 type Pair = [string, string]
-/** `what`: as a sentence calls it */
-type Common = { number: string; what: string; file: string; seller: string[]; rows: Pair[]; notes: string[] }
+/** `title`: what kind of document it is. `what`: as a sentence calls it. `page`: how its pages are numbered */
+type Common = { lang: Lang; title: string; page: string; number: string; what: string; file: string; seller: string[]; rows: Pair[]; notes: string[] }
 export type Receipt = Common & { kind: "receipt"; /** What it comes to. Whatever follows is about money that went back. */ total: Pair; back: Pair[] }
 export type Agreement = Common & { kind: "contract"; heading: string; sections: { title: string; body: string[] }[] }
 export type Paper = Receipt | Agreement
@@ -18,8 +19,8 @@ const load = () => (fonts ??= Promise.all(["Regular", "Bold"].map((w) => readFil
 export async function asPdf(paper: Paper): Promise<Buffer> {
   // Only once somebody has bought something, because it takes some memory.
   const [{ default: Document }, [regular, bold]] = await Promise.all([import("pdfkit"), load()])
-  const title = `${paper.kind === "receipt" ? "Receipt" : "Contract"} ${paper.number}`
-  const d = new Document({ size: "A4", margins: { top: 64, bottom: BOTTOM, left: LEFT, right: 595.28 - RIGHT }, font: regular as unknown as string, bufferPages: true, lang: "en", displayTitle: true, info: { Title: title, Author: paper.seller[0] ?? "Gridlings", Creator: "Gridlings" } })
+  const title = `${paper.title} ${paper.number}`
+  const d = new Document({ size: "A4", margins: { top: 64, bottom: BOTTOM, left: LEFT, right: 595.28 - RIGHT }, font: regular as unknown as string, bufferPages: true, lang: paper.lang, displayTitle: true, info: { Title: title, Author: paper.seller[0] ?? "Gridlings", Creator: "Gridlings" } })
   const parts: Buffer[] = [], done = new Promise<Buffer>((ok, fail) => { d.on("data", (b: Buffer) => parts.push(b)); d.on("end", () => ok(Buffer.concat(parts))); d.on("error", fail) })
   d.registerFont("text", regular!).registerFont("bold", bold!)
   write(d, paper)
@@ -58,7 +59,7 @@ function write(d: PDFKit.PDFDocument, p: Paper) {
 
   d.rect(0, 0, d.page.width, 10).fill(GREEN)
   d.font("bold").fontSize(13).fillColor(GREEN).text("Gridlings", LEFT, 54)
-  d.fontSize(25).fillColor(INK).text(p.kind === "receipt" ? "Receipt" : "Contract", LEFT, 92)
+  d.fontSize(25).fillColor(INK).text(p.title, LEFT, 92)
   d.font("text").fontSize(10.5).fillColor(PALE).text(p.number, LEFT, 128)
   // On the right, from the top: who sells it, each line on its own
   d.fontSize(9.5).fillColor(INK); d.y = 56
@@ -86,6 +87,6 @@ function write(d: PDFKit.PDFDocument, p: Paper) {
   if (count > 1) for (let i = 0; i < count; i++) {
     d.switchToPage(i)
     d.page.margins.bottom = 0 // or writing down here starts another page
-    d.font("text").fontSize(8.5).fillColor(PALE).text(p.number, LEFT, d.page.height - 42, { width: WIDTH / 2, lineBreak: false }).text(`Page ${i + 1} of ${count}`, LEFT + WIDTH / 2, d.page.height - 42, { width: WIDTH / 2, align: "right" })
+    d.font("text").fontSize(8.5).fillColor(PALE).text(p.number, LEFT, d.page.height - 42, { width: WIDTH / 2, lineBreak: false }).text(fill(p.page, { page: i + 1, count }, p.lang), LEFT + WIDTH / 2, d.page.height - 42, { width: WIDTH / 2, align: "right" })
   }
 }

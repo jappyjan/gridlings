@@ -19,8 +19,8 @@ export class PrintLinks {
       l.release()
     }
     const release = this.#slots.take(who)
-    if (release === "visitor") throw new Refusal(429, `Too many print links from your address (${who}). Try again in ${LIMITS.printLinkMs / 60_000} minutes, or use the normal download.`, LIMITS.printLinkMs / 1000)
-    if (release === "total") throw new Refusal(503, "The server is very busy. Try again in a few minutes, or use the normal download.", 120)
+    if (release === "visitor") throw new Refusal(429, ["no.printLinks", { who, minutes: LIMITS.printLinkMs / 60_000 }], LIMITS.printLinkMs / 1000)
+    if (release === "total") throw new Refusal(503, ["no.busyDownload"], 120)
     const code = randomBytes(16).toString("hex")
     this.#links.set(code, { link, orca, until: Date.now() + LIMITS.printLinkMs, release })
     return code

@@ -2,9 +2,11 @@
 // GitHub account and forget everything else, the token included.
 import type { IncomingMessage, ServerResponse } from "node:http"
 import * as oauth from "oauth4webapi"
+import { addressOf, placeOf } from "../shared/places.ts"
 import { SESSION_SECONDS, SIGN_IN_SECONDS, type Accounts } from "./accounts.ts"
 import { complain, Refusal, signIns } from "./limits.ts"
 import type { SignIn } from "./settings.ts"
+import { langOf } from "./words.ts"
 
 export const CALLBACK = "/auth/github/callback"
 /** What the page is told when somebody comes back. */
@@ -28,7 +30,7 @@ export const sessionOf = (accounts: Accounts, req: IncomingMessage) => accounts.
 export const endSession = (accounts: Accounts, res: ServerResponse) => setCookie(res, accounts.config!, SESSION, "", 0)
 
 /** Only pages people can sign in from. Anything else could lead them to another site. */
-const isBack = (path: string) => /^\/(m\/[\w-]{1,100}|gallery|account|pricing|checkout\?(plan=(month|year|lifetime|commercial)|order=[\w-]{1,40}|card))?$/.test(path)
+const isBack = (path: string) => { const at = placeOf(path); return at ? !at.guide : /^\/(m\/[\w-]{1,100}|gallery|account|pricing|checkout\?(plan=(month|year|lifetime|commercial)|order=[\w-]{1,40}|card))$/.test(path) }
 function goBack(res: ServerResponse, path: string, outcome: Outcome) {
   res.writeHead(302, { location: `${path}${path.includes("?") ? "&" : "?"}signin=${outcome}`, "cache-control": "no-store" }).end()
 }
@@ -41,10 +43,10 @@ const how = (c: SignIn) => ({ signal: AbortSignal.timeout(10_000), [oauth.allowI
 
 export async function startSignIn(accounts: Accounts, who: string, url: URL, req: IncomingMessage, res: ServerResponse) {
   const c = accounts.config, back = url.searchParams.get("back") ?? "/"
-  if (!c) throw new Refusal(404, "This site has no accounts.")
-  if (!isBack(back)) throw new Refusal(400, "That is not a page of this site.")
+  if (!c) throw new Refusal(404, ["no.accounts"])
+  if (!isBack(back)) throw new Refusal(400, ["no.notAPage"])
   // Another site must not sign people in without them noticing.
-  if (req.headers["sec-fetch-site"] === "cross-site") throw new Refusal(403, "Sign in from the page itself.")
+  if (req.headers["sec-fetch-site"] === "cross-site") throw new Refusal(403, ["no.signInOnPage"])
   if (!signIns.take(who)) return goBack(res, back, "busy")
   const verifier = oauth.generateRandomCodeVerifier(), challenge = await oauth.calculatePKCECodeChallenge(verifier)
   let state: string
@@ -57,15 +59,16 @@ export async function startSignIn(accounts: Accounts, who: string, url: URL, req
 
 export async function finishSignIn(accounts: Accounts, who: string, url: URL, req: IncomingMessage, res: ServerResponse) {
   const c = accounts.config
-  if (!c) throw new Refusal(404, "This site has no accounts.")
-  if (!signIns.take(who)) return goBack(res, "/", "busy")
+  if (!c) throw new Refusal(404, ["no.accounts"])
+  const front = addressOf({ lang: langOf(req) })
+  if (!signIns.take(who)) return goBack(res, front, "busy")
   // Only the browser that left may come back, and only once.
   const state = cookie(req, cookieName(c, STATE)), q = new URLSearchParams(url.searchParams)
   setCookie(res, c, STATE, "", 0)
-  if (!state || q.get("state") !== state) return goBack(res, "/", "failed")
+  if (!state || q.get("state") !== state) return goBack(res, front, "failed")
   let left: ReturnType<Accounts["comeBack"]>
-  try { left = accounts.comeBack(state) } catch { return goBack(res, "/", "unavailable") }
-  if (!left) return goBack(res, "/", "failed")
+  try { left = accounts.comeBack(state) } catch { return goBack(res, front, "unavailable") }
+  if (!left) return goBack(res, front, "failed")
   let person: number
   try { person = await askGitHub(c, q, state, left.verifier) } catch (e) {
     if (e instanceof oauth.AuthorizationResponseError && e.error === "access_denied") return goBack(res, left.back, "cancelled")

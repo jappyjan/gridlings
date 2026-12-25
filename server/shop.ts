@@ -1,10 +1,10 @@
 // What the pages about paid plans ask for. The prices, the country and who somebody is are checked here and in
 // billing.ts, whatever the page showed.
-import { cleanEmail, cleanNumber } from "./contracts.ts"
+import { cleanEmail, cleanNumber } from "../shared/plans.ts"
 import type { Account } from "./accounts.ts"
 import type { Ask } from "./api.ts"
 import { notices, orders, Refusal, strangersMail, tooMany, work } from "./limits.ts"
-import { agreement } from "./letters.ts"
+import { agreement, langOf } from "./letters.ts"
 
 const DAY = 86_400_000
 /** Typed by a person: one paragraph or more, without anything that only confuses */
@@ -24,19 +24,19 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
   if (does === "POST /api/cancel" || does === "POST /api/withdraw") {
     limited(1)
     const b = (await readJson(16_384)) ?? {}, cancels = does === "POST /api/cancel"
-    if (!typed(b.contract, 100)) throw new Refusal(400, "Enter the contract number. It is in the mail that confirmed your order.")
+    if (!typed(b.contract, 100)) throw new Refusal(400, ["shopNo.formNumber"])
     const contract = line(b.contract, 100), name = line(b.name, 200), cause = cancels && b.type === "cause" ? typed(b.reason, 4000) : ""
-    if (!cancels && !name) throw new Refusal(400, "Enter your name.")
-    if (cancels && b.type === "cause" && !cause) throw new Refusal(400, "Enter the reason why you cancel for good cause.")
+    if (!cancels && !name) throw new Refusal(400, ["wrong.name"])
+    if (cancels && b.type === "cause" && !cause) throw new Refusal(400, ["wrong.reason"])
     let wanted: number | undefined
     if (cancels && b.until) {
       wanted = Date.parse(`${typed(b.until, 10)}T00:00:00Z`)
-      if (!(wanted > Date.now() - DAY && wanted < Date.now() + 1100 * DAY)) throw new Refusal(400, "Enter an end date from today on, within the next three years, or choose the earliest possible one.")
+      if (!(wanted > Date.now() - DAY && wanted < Date.now() + 1100 * DAY)) throw new Refusal(400, ["shopNo.formDay"])
     }
-    if (!cleanEmail(b.email)) throw new Refusal(400, "Enter the email address that our mails about your plan go to, like name@example.com.")
+    if (!cleanEmail(b.email)) throw new Refusal(400, ["shopNo.formEmail"])
     // Only forms that are complete count: typing errors must not keep anybody from cancelling.
-    if (!notices.take(who)) throw new Refusal(429, `Too many messages from your address (${who}). Try again in ten minutes, or write to the owner of this site by email: that counts just the same.`, 600)
-    const { at } = billing.notice({ what: cancels ? "cancellation" : "withdrawal", contract, email: b.email, ...(cancels ? { cause, wanted, now: b.now === true } : { name }) },
+    if (!notices.take(who)) throw new Refusal(429, ["shopNo.forms", { who }], 600)
+    const { at } = billing.notice({ what: cancels ? "cancellation" : "withdrawal", contract, email: b.email, lang: b.lang, ...(cancels ? { cause, wanted, now: b.now === true } : { name }) },
       () => strangersMail.take(String(b.email).trim().toLowerCase()))
     // The same for everybody. Whether there is such a contract is only told by mail, to the address that belongs to it.
     send(200, { at, contract, email: typed(b.email, 254) })
@@ -50,12 +50,12 @@ export async function handleShop(ask: Ask, mustBeSignedIn: (ask: Ask) => Account
   const download = /^\/api\/plan\/(receipt|contract)\/([\w-]{1,40})$/.exec(path)
   if (download && req.method === "GET") {
     limited(4)
-    const [, kind, id = ""] = download, none = new Refusal(404, "There is no such document in your account.")
+    const [, kind, id = ""] = download, none = new Refusal(404, ["shopNo.document"])
     const paper = accounts.books((q) => {
       const p = kind === "receipt" ? billing.contracts.payment(q, Number(id) || 0) : undefined, c = billing.contracts.get(q, p?.contract ?? cleanNumber(id))
       if (!c || c.account !== me.id) throw none
       // Without a confirmation nothing was agreed: it was never paid, or paid twice.
-      if (kind === "contract") { if (!c.confirmation) throw none; return agreement(c.id, c.confirmation) }
+      if (kind === "contract") { if (!c.confirmation) throw none; return agreement(c.id, c.confirmation, langOf(c)) }
       if (!p || !p.amount || (p.state !== "paid" && p.state !== "extra")) throw none
       return billing.contracts.receipt(q, p)
     })

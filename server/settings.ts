@@ -22,7 +22,7 @@ export const TERMS = {
   backupDays: setting("BACKUP_DAYS", 14),
 }
 
-/** The same for the pages, in days and hours */
+/** The same for the pages, in the units they name */
 export const siteTerms = () => ({ anonymousHours: TERMS.anonymous / HOUR, minis: TERMS.most, freeDays: TERMS.free / DAY, lockedDays: TERMS.locked / DAY, backupDays: TERMS.backupDays })
 
 const local = (u: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)

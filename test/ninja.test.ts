@@ -62,7 +62,7 @@ test("every kind of payment and refund is there once, with what bookkeeping need
   const invoice = (number: string) => n.invoices.find((i) => i.number === number)!, lines = (number: string) => invoice(number).line_items.map((l) => [l.notes, l.cost])
   assert.deepEqual(lines(`${life}-F1-1`), [[`Gridlings, lifetime, contract ${life}`, 25], ["Unused time of the subscription before", -euros(credit)]])
   assert.match(lines(`${sub}-R2-1`)[0]![0] as string, /yearly subscription, contract .*, 1 March 2028 to 1 March 2029/); assert.match(lines(`${year}-R2-1-R1`)[0]![0] as string, new RegExp(`^Refund for ${year}-R2-1: `)); assert.match(lines(`${one.id}-F1-1`)[0]![0] as string, /Paid twice/)
-  assert.match(invoice(`${sub}-F1-1`).public_notes, /§ 19 UStG[\s\S]*Buyer's country: AT[\s\S]*SumUp/); assert.equal(n.payments[0]!.transaction_reference, s.sumup.charges[0]!.id)
+  assert.match(invoice(`${sub}-F1-1`).public_notes, /§\s19 UStG[\s\S]*Buyer's country: AT[\s\S]*SumUp/); assert.equal(n.payments[0]!.transaction_reference, s.sumup.charges[0]!.id)
   assert.ok(n.invoices.every((i) => i.line_items.every((l) => l.product_key === ""))); assert.deepEqual([n.clients[0]!.name, n.clients[0]!.contacts], ["Gridlings buyers", []])
   // Nothing about who bought it
   const sent = n.sent.join(), secret = [MAIL, "@", ...[me, ben, eve].map((a) => a.id), ...s.sumup.cards.keys(), ...s.sumup.customers]
@@ -140,7 +140,7 @@ test("the sales of the version before are all still there after the update, with
   // Back to what the version before had, with its text in place of the receipt, and a mail that is still waiting
   const tables = ["accounts", "contracts", "payments", "refunds", "mails"], columns = (db: DatabaseSync) => tables.map((t) => db.prepare(`SELECT name, type, "notnull", dflt_value FROM pragma_table_info('${t}')`).all().map((c) => ({ ...c })))
   const old = await readFile("test/confirmation-2026-12.txt", "utf8"), db = new DatabaseSync(join(s.dir, FILE))
-  db.exec(`DROP INDEX payments_copy; DROP INDEX refunds_copy; ALTER TABLE mails DROP COLUMN receipt; ${["payments", "refunds"].flatMap((t) => ["copied_at", "copy_tries", "copy_at"].map((c) => `ALTER TABLE ${t} DROP COLUMN ${c};`)).join("")} PRAGMA user_version = 2`)
+  db.exec(`DROP INDEX payments_copy; DROP INDEX refunds_copy; ALTER TABLE mails DROP COLUMN receipt; ALTER TABLE contracts DROP COLUMN lang; ${["payments", "refunds"].flatMap((t) => ["copied_at", "copy_tries", "copy_at"].map((c) => `ALTER TABLE ${t} DROP COLUMN ${c};`)).join("")} PRAGMA user_version = 2`)
   db.prepare("UPDATE contracts SET confirmation = ? WHERE id = ?").run(old, id)
   db.prepare("INSERT INTO mails (recipient, subject, body, created_at, next_at) VALUES (?, 'Waiting', ?, ?, 0)").run(MAIL, old, Date.now())
   const empty = await tempDir(), v2 = openDatabase(empty, STEPS.slice(0, 2)); assert.deepEqual(columns(db), columns(v2)); v2.close(); await rm(empty, { recursive: true })

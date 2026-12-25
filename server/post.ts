@@ -43,9 +43,10 @@ export class Post {
         const { code, responseCode } = e as { code?: string; responseCode?: number }
         complain("mail", `A mail could not be sent, will try again (${e instanceof Refusal ? "too busy to make its PDFs" : [code, responseCode].filter(Boolean).join(" ") || "no reason given"}).`)
         accounts.books((q) => q("UPDATE mails SET tries = tries + 1, next_at = ? WHERE id = ? AND created_at = ?").run(Date.now() + Math.min(DAY / 4, MINUTE * 2 ** m.tries), m.id, m.created_at))
-        // Without a mail server the others need not try.
-        if (e instanceof Refusal) continue
-        if (!responseCode || code === "EAUTH") return
+        // Without a mail server the others need not try. An address that nodemailer itself refuses says nothing about the server,
+        // and must not keep back the mails of everybody else.
+        const onlyThis = e instanceof Refusal || code === "EENVELOPE" || code === "EMESSAGE"
+        if (!onlyThis && (!responseCode || code === "EAUTH")) return
         continue
       }
       // Another server may have sent it meanwhile, and a new mail then got its number.
@@ -56,8 +57,8 @@ export class Post {
   async #content(m: Mail) {
     if (m.receipt === null) return { text: m.body }
     const made: Paper[] = [], missing: Pick<Paper, "what">[] = [], attachments: { filename: string; content: Buffer; contentType: string }[] = []
-    let papers: Paper[] = []
-    try { papers = this.#papers(m.receipt, m.body) } catch (e) { missing.push({ what: "your documents" }); this.#sorry(e) }
+    let papers: Paper[] = [], lost = false
+    try { papers = this.#papers(m.receipt, m.body) } catch (e) { lost = true; this.#sorry(e) }
     for (const p of papers) try {
       attachments.push({ filename: p.file, content: await this.#pdf(p), contentType: "application/pdf" })
       made.push(p)
@@ -66,7 +67,7 @@ export class Post {
       if (e instanceof Refusal && m.tries < 3) throw e
       missing.push(p); this.#sorry(e)
     }
-    return { text: withFiles(m.body, this.#site, made, missing), attachments }
+    return { text: withFiles(m.body, this.#site, made, missing, lost), attachments }
   }
   #sorry(e: unknown) { complain("papers", `A PDF could not be made for a mail, which goes out without it (${(e as Error)?.name}).`) }
   close() { this.#way.close() }

@@ -43,7 +43,7 @@ test("it costs twice as much as a year unless the owner says otherwise, and is s
 test("it runs for a year, is announced before it renews, and can be ended early from the second year on", async () => {
   const s = await shop(), me = s.login(); at("2027-03-01T10:00:00Z")
   const id = await s.buy(me, "commercial"), [m] = await s.mails(); assert.equal(new Date(s.contract(id).paid_until).toISOString().slice(0, 10), "2028-03-01")
-  assert.match(m!.text, /Yearly subscription for commercial use, €20 a year[\s\S]*you may sell what you make[\s\S]*renews for €20 a year[\s\S]*COMMERCIAL USE[\s\S]*also for businesses/); assert.doesNotMatch(m!.text, /lifetime plan waits/)
+  assert.match(m!.text, /Yearly subscription for commercial use, €20 a year[\s\S]*you may sell what you make[\s\S]*renews for €20 a year[\s\S]*Commercial use[\s\S]*also for businesses/); assert.doesNotMatch(m!.text, /lifetime plan waits/)
   assert.match(receipt(m!), /yearly subscription for commercial use[\s\S]*€20\.00/)
   for (const plan of ["month", "year", "lifetime", "commercial"] as const) await assert.rejects(s.order(me, plan), refused(409, plan === "commercial" ? /this plan already/ : /includes what the other plans give/))
   const { lifetime, commercial, contract } = s.billing.info(me); assert.deepEqual([lifetime, commercial, contract!.endNow], [undefined, undefined, undefined])
@@ -119,10 +119,10 @@ test("a database from before gets the new plan and loses nothing, also with a co
   const made = (d: DatabaseSync) => d.prepare("SELECT name FROM sqlite_master WHERE tbl_name = 'contracts' ORDER BY name").all().map((x) => x.name)
   // How the version before made it, with the same sales, and one more column
   const dir = await tempDir(), from = join(s.dir, FILE); await s.rooms.close(); s.billing.close(); s.accounts.close()
-  const old = openDatabase(dir, STEPS.slice(0, 3)); old.exec("PRAGMA foreign_keys = OFF"); old.prepare("ATTACH ? AS new").run(from); for (const t of tables) old.exec(`INSERT INTO main.${t} SELECT * FROM new.${t}`)
+  const old = openDatabase(dir, STEPS.slice(0, 3)); old.exec("PRAGMA foreign_keys = OFF"); old.prepare("ATTACH ? AS new").run(from); old.exec("ALTER TABLE new.contracts DROP COLUMN lang"); for (const t of tables) old.exec(`INSERT INTO main.${t} SELECT * FROM new.${t}`)
   old.exec("DETACH new; ALTER TABLE contracts ADD COLUMN extra TEXT; UPDATE contracts SET extra = 'kept'"); const before = rows(old), names = made(old); assert.deepEqual(before.slice(0, 4).map((r) => r.length), [2, 2, before[2]!.length, 1])
   assert.throws(() => old.exec("UPDATE contracts SET plan = 'commercial'"), /CHECK/); old.close()
-  const db = openDatabase(dir); assert.deepEqual(rows(db), before); assert.deepEqual(made(db), names); assert.equal(db.prepare("PRAGMA foreign_keys").get()!.foreign_keys, 1)
+  const db = openDatabase(dir); assert.deepEqual(rows(db), before.map((t, i) => (tables[i] === "contracts" ? t.map((c) => ({ ...c, lang: null })) : t))); assert.deepEqual(made(db), names); assert.equal(db.prepare("PRAGMA foreign_keys").get()!.foreign_keys, 1)
   db.prepare("UPDATE contracts SET plan = 'commercial' WHERE id = ?").run(life); assert.throws(() => db.exec("UPDATE contracts SET plan = 'week'"), /CHECK/)
   assert.throws(() => db.prepare("INSERT INTO payments (contract, provider, country, kind, period, reference, amount, created_at, valid_until) VALUES ('GL-NONE', 'sumup', 'DE', 'first', 1, 'x', 1, 1, 1)").run(), /FOREIGN KEY/)
   // Payments still belong to the table that took the place of the old one.

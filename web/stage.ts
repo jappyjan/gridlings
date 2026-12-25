@@ -2,13 +2,11 @@
 import { at, ellipse, EMPTY, flood, line, rect, swatchOf, type Doc, type Pt, type Px } from "../shared/doc.ts"
 import { BASE_THICKNESS } from "../shared/solid.ts"
 import type { Person } from "../shared/protocol.ts"
+import type { Said } from "../shared/say.ts"
 import { newStroke, type Live } from "./live.ts"
+import { shownName } from "./site.ts"
 
 export type ToolName = "pencil" | "eraser" | "fill" | "line" | "rect" | "ellipse" | "pick" | "move"
-const VERB: Record<ToolName, string> = {
-  pencil: "Drew with the pencil", eraser: "Erased", fill: "Filled an area", line: "Drew a line",
-  rect: "Drew a rectangle", ellipse: "Drew an ellipse", pick: "", move: "Moved the drawing",
-}
 const RULER = 26
 /** The numbers beside the drawing need more room than those above it. */
 const SIDE = 32
@@ -289,7 +287,7 @@ export class Stage {
   }
   async #edit(cells: Px[], tool: ToolName, stroke?: string) {
     const d = this.#live.doc, real = cells.filter(([x, y, k]) => at(d, x, y) !== k)
-    if (real.length) await this.#live.edit([{ t: "px", cells: real }], VERB[tool], { stroke }).catch(() => {})
+    if (real.length) await this.#live.edit([{ t: "px", cells: real }], [`did.${tool}`] as Said, { stroke }).catch(() => {})
   }
 
   #keys(e: KeyboardEvent) {
@@ -453,14 +451,14 @@ export class Stage {
   }
   #tag(p: Person, x: number, y: number) {
     if (x < 0 || y < 0 || x > this.#w || y > this.#h) return // zoomed in on another part
-    const c = this.#c
+    const c = this.#c, name = shownName(p.name)
     c.font = "600 12px 'Archivo Variable', sans-serif"
-    const w = c.measureText(p.name).width + 12
+    const w = c.measureText(name).width + 12
     const tx = Math.min(x + 3, this.#w - w - 4), ty = Math.max(4, y - 20)
     c.fillStyle = p.colour
     c.fillRect(tx, ty, w, 19)
     c.fillStyle = "#fff"
-    c.fillText(p.name, tx + 6, ty + 13.5)
+    c.fillText(name, tx + 6, ty + 13.5)
   }
 
   #lowest(d: Doc) {

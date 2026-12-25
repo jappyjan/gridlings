@@ -5,6 +5,7 @@
 // from a link to the name; it is written first, so a crash in between leaves the old link working.
 // <name>.link says that the first link was replaced, so it never counts again should <name>.links get lost.
 import { randomInt } from "node:crypto"
+import type { Said } from "../shared/say.ts"
 import { complain, Refusal } from "./limits.ts"
 import type { Storage } from "./storage.ts"
 
@@ -34,9 +35,9 @@ export function codeIn(text: string): string | null {
   return isId(found) || isView(found) ? found : null
 }
 
-export const VIEW_ONLY = "This link is view-only. Ask for the edit link to draw."
+export const VIEW_ONLY: Said = ["no.viewOnly"]
 export const viewOnly = () => new Refusal(403, VIEW_ONLY)
-export const REPLACED = "The owner replaced this link."
+export const REPLACED: Said = ["no.replaced"]
 export const replaced = () => new Refusal(410, REPLACED)
 
 const absent = (e: unknown) => { if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return null; throw e }
@@ -55,7 +56,7 @@ export class LinkBook {
     } catch { /* the same as nonsense */ }
     // Guessing could bring a replaced link back.
     complain(id + ".links", `${id}.links is damaged or missing. The mini cannot be opened until it is restored from a backup.`)
-    throw new Refusal(500, "The links of this mini are damaged, so it cannot be opened. Ask the owner of this site for a backup.")
+    throw new Refusal(500, ["no.damagedLinks"])
   }
 
   /** What a link opens, whether or not the mini still exists. Null if it opens nothing. */

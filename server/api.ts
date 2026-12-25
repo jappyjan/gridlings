@@ -1,10 +1,11 @@
 // What the pages ask for: keeping minis, the gallery and the account. Everything here is
 // checked again on the server, whatever the page showed.
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { fromFile, type Doc } from "../shared/doc.ts"
-import { fileName, orcaPrinter } from "../shared/threemf.ts"
+import { BadEdit, fileName, fromFile, type Doc } from "../shared/doc.ts"
 import type { Kept, Site } from "../shared/protocol.ts"
-import { down, goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
+import { english } from "../shared/say.ts"
+import { orcaPrinter } from "../shared/threemf.ts"
+import { down, gone, goneText, NOT_NOW, type Account, type Accounts } from "./accounts.ts"
 import type { Addresses } from "./address.ts"
 import { shopFor, type Billing } from "./billing.ts"
 import { claims, creations, LIMITS, lookups, Refusal, tooMany, tooManyMinis, work } from "./limits.ts"
@@ -14,6 +15,7 @@ import { humanPerson, whoIs, type Rooms } from "./rooms.ts"
 import { siteTerms } from "./settings.ts"
 import { handleShop } from "./shop.ts"
 import { endSession, sessionOf } from "./signin.ts"
+import { refusal } from "./words.ts"
 
 export type Desk = { rooms: Rooms; accounts: Accounts; billing: Billing; addresses: Addresses; printLinks: PrintLinks }
 export type Ask = Desk & { req: IncomingMessage; res: ServerResponse; who: string; url: URL; path: string; readJson(most: number): Promise<any>; send(code: number, v: unknown): void }
@@ -24,18 +26,18 @@ export type Ask = Desk & { req: IncomingMessage; res: ServerResponse; who: strin
  */
 function signedIn({ accounts, req }: Pick<Ask, "accounts" | "req">): Account | null {
   const token = sessionOf(accounts, req)
-  if (token && req.method !== "GET" && req.headers.origin !== accounts.config?.url) throw new Refusal(403, "Do this on the page itself.")
+  if (token && req.method !== "GET" && req.headers.origin !== accounts.config?.url) throw new Refusal(403, ["no.onPage"])
   return accounts.who(token)
 }
 function mustBeSignedIn(ask: Ask): Account {
   const me = signedIn(ask)
   if (me) return me
   if (ask.accounts.status === "down") throw down()
-  throw new Refusal(401, "You are not signed in any more. Sign in again.")
+  throw new Refusal(401, ["no.signedOut"])
 }
 const pay = (who: string, cost: number) => { if (!work.take(who, cost)) throw new Refusal(429, tooMany(who)) }
 /** The same answer whether it belongs to somebody else or does not exist. */
-const notYours = () => new Refusal(404, "There is no such mini in your gallery.")
+const notYours = () => new Refusal(404, ["no.miniInGallery"])
 /** Who renames a mini in the gallery, which must not send the browser's secret. The same after a restart, and nobody can tell from it whose account it is. */
 const renamer = (me: Account) => ({ secret: `gallery-of-account-${me.id}` })
 
@@ -49,7 +51,7 @@ async function toChange(rooms: Rooms, who: string, link: string): Promise<string
 /** False if it is not for us. */
 export async function handleApi(ask: Ask): Promise<boolean> {
   const { rooms, accounts, addresses, printLinks, req, res, who, url, path, readJson, send } = ask, does = `${req.method} ${path}`
-  if (req.method !== "GET" && addresses.foreign(req)) throw new Refusal(403, "Do this on the page itself.")
+  if (req.method !== "GET" && addresses.foreign(req)) throw new Refusal(403, ["no.onPage"])
   res.setHeader("cache-control", "no-store")
 
   if (does === "GET /api/site") {
@@ -77,7 +79,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     const look = async (link: string) => {
       try {
         const a = await rooms.access(link), s = a && (await rooms.look(a.id))
-        if (!s || "gone" in s) return s && { gone: goneText(s.gone) }
+        if (!s || "gone" in s) return s && { gone: english(goneText(s.gone)) }
         return { life: a.role === "edit" ? accounts.life(a.id, s) : null }
       } catch (e) {
         if (!(e instanceof Refusal)) throw e
@@ -93,14 +95,14 @@ export async function handleApi(ask: Ask): Promise<boolean> {
   const one = /^\/api\/minis\/([\w-]{1,100})(\/claim|\/links|\/print-link)?$/.exec(path), link = one?.[1]
   if (link && !one[2] && req.method === "GET") {
     const found = await lookups.find(who, async () => { const a = await rooms.access(link), s = a && (await rooms.look(a.id)); return s && { ...a, s } }).catch((e) => {
-      if (e instanceof Refusal && e.status === 410) return send(410, { error: e.message, gone: true })
+      if (e instanceof Refusal && e.status === 410) return send(410, { ...refusal(e), gone: true })
       throw e
     })
     if (res.headersSent) return true
     const s = found?.s, me = signedIn(ask)
     // `gone` tells an open page to stop trying. Any other 404 may only be a proxy's.
-    if (!s) return send(404, { error: "That mini does not exist.", gone: true }), true
-    if ("gone" in s) return send(410, { error: goneText(s.gone), gone: true }), true
+    if (!s) return send(404, { ...refusal(new BadEdit("no.miniThere")), gone: true }), true
+    if ("gone" in s) return send(410, { ...refusal(gone(s.gone)), gone: true }), true
     // Who only looks is told nothing about who owns it, and neither is the owner who came through that link.
     if (found!.role === "view") return send(200, { life: null, mine: false }), true
     const mine = !!me && accounts.owns(me, found!.id)
@@ -111,10 +113,10 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     const me = mustBeSignedIn(ask)
     pay(who, 5)
     const { replace } = (await readJson(4096)) ?? {}, id = await toChange(rooms, who, link)
-    if (replace !== "edit" && replace !== "view") throw new Refusal(400, "Say which link to replace: edit or view.")
-    if (!id) throw new Refusal(404, "That mini does not exist.")
+    if (replace !== "edit" && replace !== "view") throw new Refusal(400, ["no.whichLink"])
+    if (!id) throw new Refusal(404, ["no.miniThere"])
     const owns = () => accounts.owns(me, id)
-    if (!owns()) throw new Refusal(403, "Only the owner of this mini can replace its links.")
+    if (!owns()) throw new Refusal(403, ["no.ownerLinks"])
     const { edit, view } = await rooms.replaceLink(id, replace, link, owns)
     send(200, { edit, view })
     return true
@@ -124,7 +126,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     if (!claims.take(who)) throw new Refusal(429, tooMany(who))
     const { secret } = (await readJson(4096)) ?? {}
     const id = await toChange(rooms, who, link)
-    if (!id || !(await rooms.exists(id))) throw new Refusal(404, "That mini does not exist.")
+    if (!id || !(await rooms.exists(id))) throw new Refusal(404, ["no.miniThere"])
     await rooms.claim(id, me, secret)
     send(200, { ok: true })
     return true
@@ -133,7 +135,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     pay(who, 1)
     const { orca } = (await readJson(4096)) ?? {}
     const found = await lookups.find(who, () => rooms.enter(link))
-    if (!found) throw new Refusal(404, "That mini does not exist.")
+    if (!found) throw new Refusal(404, ["no.miniThere"])
     const code = printLinks.add(who, link, orcaPrinter(orca))
     // Slicers take the file's name from the end of the address, and nothing may follow it.
     send(201, { file: `${addresses.origin(req)}/print/${code}/${fileName(found.room.doc)}` })
@@ -147,7 +149,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     signedIn(ask) // refuses other sites
     if (token) try { accounts.signOut(token, everywhere === true) } catch (e) {
       // This browser can still forget who it was. The others cannot be reached.
-      if (everywhere === true) throw new Refusal(503, "Accounts are temporarily unavailable, so you are still signed in everywhere. Try again in a few minutes.")
+      if (everywhere === true) throw new Refusal(503, ["no.signOutAll"])
       if (!(e instanceof Refusal)) throw e
     }
     if (accounts.config) endSession(accounts, res)
@@ -193,7 +195,7 @@ export async function handleApi(ask: Ask): Promise<boolean> {
     const room = accounts.owns(me, mine) ? await rooms.get(mine, who) : null
     if (!room) throw notYours()
     // Like in the drawing itself: everyone there sees it, and it can be undone.
-    room.edit(room.named(humanPerson(whoIs(renamer(me), room.id), by?.name)), [{ t: "name", name }], "Renamed the mini")
+    room.edit(room.named(humanPerson(whoIs(renamer(me), room.id), by?.name)), [{ t: "name", name }], ["did.renamed"])
     send(200, { name: room.doc.name })
     return true
   }
@@ -205,6 +207,6 @@ export async function start(ask: Ask, doc: Doc) {
   const me = signedIn(ask)
   if (!creations.take(ask.who)) throw tooManyMinis(ask.who)
   const { room, keep, starter, why } = await ask.rooms.createFor(doc, me ?? undefined)
-  const unsure = !me && ask.accounts.status === "down" && !!sessionOf(ask.accounts, ask.req)
-  ask.send(201, { id: room.links.edit, keep, starter, why: why ?? (unsure ? NOT_NOW : undefined) })
+  const unsure = !me && ask.accounts.status === "down" && !!sessionOf(ask.accounts, ask.req), reason = why ?? (unsure ? NOT_NOW : undefined)
+  ask.send(201, { id: room.links.edit, keep, starter, ...(reason && { why: english(reason), say: reason }) })
 }

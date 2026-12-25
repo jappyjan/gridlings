@@ -1,10 +1,11 @@
 // The browser's copy of a drawing. Your own edits show at once; the server decides the order.
-import { applyAll, BadEdit, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
+import { applyAll, BadEdit, because, changedPixels, type Doc, type Op, type Pt } from "../shared/doc.ts"
 import { CLOSED, lockedText, type Counts, type Entry, type Life, type Person, type ToClient, type ToServer, type ToViewer, type Version } from "../shared/protocol.ts"
+import { heard, type Reason, type Said } from "../shared/say.ts"
 import { mark, me } from "./dom.ts"
 import { proofs, started } from "./site.ts"
 
-type Pending = { mid: string; ops: Op[]; label: string; stroke?: string; agent?: string; done: () => void; fail: (e: Error) => void }
+type Pending = { mid: string; ops: Op[]; what: Reason; stroke?: string; agent?: string; done: () => void; fail: (e: Error) => void }
 type Events = {
   doc: void
   people: void
@@ -14,7 +15,7 @@ type Events = {
   cursor: void
   /** Someone else changed these pixels */
   touched: { by: Person; pixels: Pt[] }
-  refused: string
+  refused: Reason
   /** How long the mini stays has changed */
   life: void
   /** It is gone for good, or this link is */
@@ -51,23 +52,27 @@ export class Live {
   viewLink = ""
   cursors = new Map<string, [number, number]>()
   online = false
-  /** Why the server turned this page away, in words for the person */
-  refusal = ""
+  /** Why the server turned this page away */
+  refusal: Reason = ""
   /** The server cannot store the drawing at the moment. */
   unsaved = false
   life: Life | null = null
-  /** Why this link opens nothing any more, in words for the person. This page then stops trying. */
-  removed = ""
+  /** Why this link opens nothing any more. This page then stops trying. */
+  removed: Reason = ""
   /** Only this link opens nothing any more. The mini may still be there under another one. */
   replaced = false
   /** This page is replacing its own link and goes to the new one by itself. */
   moving = false
-  #left = ""
+  #left: Reason = ""
+  /** Why the connection is about to be closed. It is sent first, because closing it leaves little room for words. */
+  #closing?: Said
   /** The answer never came. If the link was replaced all the same, this page is one of those that have to leave. */
   notMoved() { this.moving = false; if (this.#left) { this.replaced = true; this.#end(this.#left) } }
   /** This page may only look. The server would refuse everything else. */
   readonly looks: boolean
   #failures = 0
+  /** The server did not answer at all the last time, so ask why again as soon as it might. */
+  #away = false
   #server!: Doc
   #pending: Pending[] = []
   #toggles = new Map<string, { entry: Entry; done: () => void; fail: (e: Error) => void }>()
@@ -105,10 +110,11 @@ export class Live {
   #open() {
     clearTimeout(this.#timer)
     this.#leave()
+    this.#closing = undefined
     const ws = (this.#ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live/${this.#id}`))
     ws.onopen = () => this.rename()
     ws.onmessage = (e) => this.#hear(JSON.parse(e.data) as ToClient | ToViewer)
-    ws.onclose = (e) => this.#lost(ws, e.code, e.reason)
+    ws.onclose = (e) => this.#lost(ws, e.code, this.#closing ?? e.reason)
   }
   /** There is a name now. */
   introduce() { this.nameless = false; this.#retry = 500; this.#open() }
@@ -120,7 +126,7 @@ export class Live {
     ws.close()
     this.#ws = undefined
   }
-  #lost(ws: WebSocket, code = 0, reason = "") {
+  #lost(ws: WebSocket, code = 0, reason: Reason = "") {
     if (ws !== this.#ws) return
     this.#leave()
     this.online = false
@@ -131,43 +137,44 @@ export class Live {
       this.nameless = true
       this.watchers = null
       this.#author = false
-      this.refusal = "Enter your name to go on."
+      this.refusal = ["live.nameFirst"]
       this.#emit("status"); this.#emit("watchers")
-      for (const mid of [...this.#toggles.keys()]) this.#untoggle(mid, "The connection dropped.")
+      for (const mid of [...this.#toggles.keys()]) this.#untoggle(mid, ["live.dropped"])
       return this.#emit("nameless")
     }
     // Browsers do not say why there was no connection. It may be that nobody knows this mini.
-    if (++this.#failures % 8 === 2) void this.#ask()
+    if (++this.#failures % 8 === 2 || this.#away) void this.#ask()
     if (code >= 4000) this.#retry = Math.max(this.#retry, 3000)
     this.refusal = code >= 4000 ? reason : ""
     this.#emit("status")
-    for (const mid of this.#toggles.keys()) this.#untoggle(mid, "The connection dropped.")
+    for (const mid of this.#toggles.keys()) this.#untoggle(mid, ["live.dropped"])
     clearTimeout(this.#timer)
     this.#timer = window.setTimeout(() => { if (!this.removed) this.#open() }, (this.#retry = Math.min(this.#retry * 1.7, 8000)))
   }
   async #ask() {
     const r = await fetch(`/api/minis/${this.#id}`).catch(() => null), answer = r && !r.ok ? await r.json().catch(() => null) : null
+    this.#away = !r || r.status >= 502
     if (!answer?.gone || this.online || this.removed) return
     // 410: the mini was removed. Otherwise nobody can tell from here what became of it.
-    if (r!.status !== 410) { this.replaced = true; this.#end("This link opens no mini any more. Maybe the owner replaced it.") } else this.#end(answer.error)
+    if (r!.status !== 410) { this.replaced = true; this.#end(["no.linkGone"]) } else this.#end(heard(answer.say) ?? answer.error)
   }
-  #end(reason: string) {
+  #end(reason: Reason) {
     if (this.removed) return
-    this.removed = reason || "This mini was removed."
+    this.removed = reason || ["gone.removed"]
     this.online = false
-    for (const p of this.#pending.splice(0)) p.fail(new BadEdit(this.removed))
+    for (const p of this.#pending.splice(0)) p.fail(because(this.removed))
     for (const mid of [...this.#toggles.keys()]) this.#untoggle(mid, this.removed)
     this.#emit("removed")
     this.#ready?.()
   }
   /** An undo that did not happen: the list shows it as before. */
-  #untoggle(mid: string, reason: string) {
+  #untoggle(mid: string, reason: Reason) {
     const t = this.#toggles.get(mid)
     if (!t) return
     this.#toggles.delete(mid)
     this.entries = this.entries.map((e) => (e.id === t.entry.id ? t.entry : e))
     this.#emit("entries")
-    t.fail(new BadEdit(reason))
+    t.fail(because(reason))
   }
   #send(m: ToServer) { if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(m)) }
 
@@ -248,12 +255,12 @@ export class Live {
     } else if (m.t === "version") {
       this.#emit("version", m)
     } else if (m.t === "refused") {
-      const { mid, gone } = m as ToClient & { t: "refused" }, i = this.#pending.findIndex((p) => p.mid === mid)
-      if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(new BadEdit(m.reason)); this.#rebuild() }
+      const { mid, gone } = m as ToClient & { t: "refused" }, why = heard(m.say) ?? m.reason, i = this.#pending.findIndex((p) => p.mid === mid)
+      if (i >= 0) { this.#pending.splice(i, 1)[0]!.fail(because(why)); this.#rebuild() }
       const undoing = !!mid && this.#toggles.has(mid)
-      if (mid) this.#untoggle(mid, m.reason)
+      if (mid) this.#untoggle(mid, why)
       if (gone != null) { this.entries = this.entries.filter((e) => e.id > gone); this.#emit("entries") }
-      if (!undoing) this.#emit("refused", m.reason) // whoever asked for the undo says so already
+      if (!undoing) this.#emit("refused", why) // whoever asked for the undo says so already
     } else if (m.t === "saving") {
       this.unsaved = !m.ok
       this.#emit("status")
@@ -261,7 +268,9 @@ export class Live {
       this.life = m.life
       this.#emit("life")
     } else if (m.t === "removed") {
-      this.#end(m.reason)
+      this.#end(heard(m.say) ?? m.reason)
+    } else if (m.t === "closing") {
+      this.#closing = heard(m.say)
     } else if (m.t === "people") {
       this.people = m.people
       this.you = m.people.find((p) => p.id === this.you.id) ?? this.you // maybe under a new name
@@ -280,17 +289,18 @@ export class Live {
     this.doc = d
     this.#emit("doc")
   }
-  #push({ mid, ops, label, stroke, agent }: Pending) { this.#send({ t: "edit", mid, ops, label, stroke, agent }) }
+  #push({ mid, ops, what, stroke, agent }: Pending) { this.#send({ t: "edit", mid, ops, ...(typeof what === "string" ? { label: what } : { say: what }), stroke, agent }) }
 
-  /** Shows at once; the promise settles when everyone has it. Throws if the edit is invalid. */
-  edit(ops: Op[], label: string, how: { stroke?: string; agent?: string } = {}): Promise<void> {
+  /** `what` it is called in the history: a code, which everybody reads in their own language, or for agents an English text.
+   * Shows at once; the promise settles when everyone has it. Throws if the edit is invalid. */
+  edit(ops: Op[], what: Reason, how: { stroke?: string; agent?: string } = {}): Promise<void> {
     // The server would refuse it anyway; so nothing jumps back.
-    const why = this.removed || (this.looks ? "This link is view-only." : "") || (this.life?.state === "locked" ? lockedText(this.life) : "")
-    if (why) { this.#emit("refused", why); return Promise.reject(new BadEdit(why)) }
+    const why: Reason = this.removed || (this.looks && ["no.looksOnly"]) || (this.life?.state === "locked" && lockedText(this.life)) || ""
+    if (why) { this.#emit("refused", why); return Promise.reject(because(why)) }
     const before = this.doc
     this.doc = applyAll(before, ops).doc
     const sent = new Promise<void>((done, fail) => {
-      const p: Pending = { mid: mark(), ops, label, ...how, done, fail }
+      const p: Pending = { mid: mark(), ops, what, ...how, done, fail }
       this.#pending.push(p)
       this.#push(p)
       this.#emit("doc")
@@ -305,7 +315,7 @@ export class Live {
   }
   /** One step back or forward through your own changes, after everything you drew has arrived. */
   step(which: "undoable" | "redoable"): Promise<void> {
-    if (!this.online) return Promise.reject(new BadEdit("You are offline. Undo works again once you are reconnected."))
+    if (!this.online) return Promise.reject(new BadEdit("live.undoOffline"))
     return this.#sent.then(() => {
       const e = this[which]
       if (e) return this.setUndone(e, which === "undoable")
@@ -313,7 +323,7 @@ export class Live {
   }
   /** Undo or redo one change. The list changes at once, so pressing undo twice quickly undoes two changes. */
   setUndone(entry: Entry, undone: boolean, agent?: string): Promise<void> {
-    if (!this.online) return Promise.reject(new BadEdit("You are offline. Undo works again once you are reconnected."))
+    if (!this.online) return Promise.reject(new BadEdit("live.undoOffline"))
     return new Promise((done, fail) => {
       const mid = mark()
       this.#toggles.set(mid, { entry, done, fail })

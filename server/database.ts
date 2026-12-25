@@ -117,6 +117,9 @@ export const STEPS: ((db: DatabaseSync) => void)[] = [
     db.exec(`${made}; INSERT INTO contracts_new SELECT * FROM contracts; DROP TABLE contracts; ALTER TABLE contracts_new RENAME TO contracts;`)
     for (const x of all) if (x.type === "index") db.exec(x.sql)
   },
+  // The language a contract was concluded in, and so of its mails and receipts. NULL is from before there was a choice: English.
+  // It is there already if somebody went back to the version before, as the README says, and returns now.
+  (db) => { if (!db.prepare("SELECT 1 FROM pragma_table_info('contracts') WHERE name = 'lang'").get()) db.exec("ALTER TABLE contracts ADD COLUMN lang TEXT") },
 ]
 
 const versionOf = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()!.user_version as number

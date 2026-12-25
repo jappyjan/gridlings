@@ -14,9 +14,6 @@ const n = (v: number) => String(+v.toFixed(4))
 /** Middle of the plate; fits every bed from the A1 mini (180 mm) up. */
 const CENTRE = 90
 
-export const fileName = (d: Doc) =>
-  (d.name.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "mini") + ".3mf"
-
 /** OrcaSlicer's own preset names: printer, process, filament. All with a 0.4 mm nozzle. */
 export const ORCA_PRINTERS: Record<string, { name: string; process: string; filament: string }> = {
   a1mini: { name: "Bambu Lab A1 mini", process: "A1M", filament: "A1M" },

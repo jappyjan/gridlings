@@ -1,5 +1,6 @@
 // What can be bought, and the arithmetic with money and days that the server and the pages share.
 // Money is always in cents.
+import type { Lang } from "./say.ts"
 
 /** commercial: a yearly subscription that also allows making money with what people make here. The others are for private use. */
 export const PLANS = ["month", "year", "lifetime", "commercial"] as const
@@ -10,10 +11,11 @@ export const isPlan = (v: unknown): v is Plan => PLANS.includes(v as Plan)
 /** The member states of the EU. Paid plans are sold only there for now. */
 export const EU = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"]
 
-/** €10, €1.50 */
-export const euro = (cents: number) => `€${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`
-export const every = (plan: Plan) => ({ month: " a month", year: " a year", lifetime: " once", commercial: " a year" })[plan]
-export const planName = (plan: Plan) => ({ month: "Monthly subscription", year: "Yearly subscription", lifetime: "Lifetime", commercial: "Yearly subscription for commercial use" })[plan]
+/** €10, €1.50 in English, and 10 €, 1,50 € in the others. `exact`: with the cents in any case */
+export function euro(cents: number, lang: Lang, exact = false) {
+  const n = cents % 100 || exact ? (cents / 100).toFixed(2) : String(cents / 100)
+  return lang === "en" ? `€${n}` : `${n.replace(".", ",")}\u00a0€`
+}
 /** Runs for a year at a time */
 export const isYearly = (plan: Plan) => plan === "year" || plan === "commercial"
 
@@ -41,6 +43,18 @@ export function addMonths(from: number, months: number): number {
   const d = new Date(from), last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0))
   return Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d.getUTCDate(), last.getUTCDate()), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds())
 }
+
+// ---- what people type ----
+
+/** As people type it: gl abcde fghjk */
+export const cleanNumber = (v: unknown) => { const s = typeof v === "string" ? v.slice(0, 100).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^GL/, "") : ""; return `GL-${s.slice(0, 5)}-${s.slice(5)}` }
+/** Null if mail cannot be sent there. */
+export function cleanEmail(v: unknown): string | null {
+  const s = typeof v === "string" ? v.trim() : ""
+  // No dot at an edge or twice in a row, and nothing that cannot be seen: mail servers refuse those.
+  return s.length <= 254 && !/^\.|\.\.|\.@|[\p{Cc}\p{Cf}]/u.test(s) && /^[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]{1,64}@(?:[^\s@<>()[\]\\,;:".\u0000-\u001f\u007f]+\.)+[^\s@<>()[\]\\,;:".\u0000-\u001f\u007f]{2,}$/.test(s) ? s : null
+}
+export const sameEmail = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
 // ---- what the pages are told ----
 

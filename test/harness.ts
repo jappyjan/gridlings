@@ -53,14 +53,14 @@ export async function startServer(env: Env = {}, options: Parameters<typeof laun
   // Something else may take the free port just before the server does.
   for (let n = 0; ; n++) try { return await launch(env, options) } catch (e) { if (options.port || n === 4 || !/EADDRINUSE/.test(String(e))) throw e }
 }
-async function launch(env: Env, { heap = 160, data = "", clock = false, port = 0 }: { heap?: number; data?: string; clock?: boolean; port?: number }) {
+async function launch(env: Env, { heap = 160, data = "", clock = false, port = 0, at = "." }: { heap?: number; data?: string; clock?: boolean; port?: number; /** another copy of the app */ at?: string }) {
   const own = !data
   data ||= await tempDir()
   port ||= await freePort()
   const url = `http://127.0.0.1:${port}`, log: string[] = []
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !SETTINGS.test(k)))
   const p = spawn(process.execPath, [`--max-old-space-size=${heap}`, ...(clock ? ["--import", "./test/clock.ts"] : []), "server/main.ts"],
-    { env: { ...clean, PORT: String(port), DATA_DIR: data, ...(typeof env === "function" ? env(url) : env) }, stdio: ["ignore", "pipe", "pipe", ...(clock ? ["ipc" as const] : [])] })
+    { cwd: at, env: { ...clean, PORT: String(port), DATA_DIR: data, ...(typeof env === "function" ? env(url) : env) }, stdio: ["ignore", "pipe", "pipe", ...(clock ? ["ipc" as const] : [])] })
   p.stderr!.on("data", (d) => log.push(String(d)))
   await new Promise<void>((ok, fail) => { p.stdout!.once("data", () => ok()); p.once("exit", () => fail(new Error(log.join("")))) })
   const clients: Client[] = []

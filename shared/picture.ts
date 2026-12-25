@@ -55,7 +55,7 @@ export function fromPicture(b: Uint8Array): string | null {
     const size = view.getUint32(at), end = at + 8 + size
     if (end + 4 > b.length) break
     if (strFromU8(b.subarray(at + 4, at + 8), true) === "tEXt" && strFromU8(b.subarray(at + 8, Math.min(end, at + 8 + start.length)), true) === start) {
-      if (size > LARGEST_FILE || view.getUint32(end) !== crc32(b.subarray(at + 4, end))) throw new BadEdit("The drawing in this picture is damaged.")
+      if (size > LARGEST_FILE || view.getUint32(end) !== crc32(b.subarray(at + 4, end))) throw new BadEdit("file.badPicture")
       return strFromU8(b.subarray(at + 8 + start.length, end), true)
     }
     at = end + 4

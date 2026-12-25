@@ -4,7 +4,10 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { after, before, test } from "node:test"
+import { SHOP } from "../shared/lang/shop.ts"
+import { LANGS, sayIn, type Lang, type Said } from "../shared/say.ts"
 import { FILE } from "../server/database.ts"
+import { TEXTS as PUBLIC } from "../server/pages.ts"
 import { until } from "./harness.ts"
 import { startNinja, TOKEN } from "./ninja.ts"
 import { pdfText } from "./pdf.ts"
@@ -44,6 +47,17 @@ test("only the page with the payment form may load anything from the provider", 
   for (const back of ["/checkout?plan=week", "/checkout?order=a&x=//evil.example", "/checkout?plan=year&x=1"]) assert.equal((await b.go("GET", `/auth/github?back=${encodeURIComponent(back)}`)).status, 400, back)
 }))
 
+test("the pages about plans speak the language of the person, are not for search engines, and are sent compressed", async () => withShop(async (s) => {
+  const get = (p: string, lang: Lang) => fetch(s.url + p, { headers: { "accept-language": lang, "accept-encoding": "br" } }), map = await (await fetch(s.url + "/sitemap.xml")).text()
+  for (const lang of LANGS) for (const p of PAGES) {
+    const r = await get(p, lang), text = await r.text(); assert.equal(r.status, 200, p); assert.equal(r.headers.get("content-encoding"), "br", p)
+    assert.match(text, new RegExp(`<html lang="${lang}"`), p); assert.match(r.headers.get("x-robots-tag") ?? "", /noindex/, p); assert.doesNotMatch(text, /rel="(canonical|alternate)"/, p); assert.ok(!map.includes(p), p)
+    assert.match(r.headers.get("cache-control")!, /no-(cache|store)/, p)
+  }
+  for (const lang of LANGS) { const start = await (await get(lang === "en" ? "/" : `/${lang}`, lang)).text(); for (const p of ["/pricing", "/terms", "/cancel", "/withdraw"]) assert.match(start, new RegExp(`href="${p}"`), `${lang} ${p}`) }
+  for (const p of ["/de/pricing", "/fr/terms"]) assert.equal((await get(p, "en")).status, 404, p)
+}))
+
 test("orders need an account, our own page, a country in the EU and the right price", async () => withShop(async (s) => {
   const b = new Browser(s); assert.equal((await order(b)).status, 401)
   await b.signIn(1); assert.equal((await b.go("POST", "/api/orders", { plan: "lifetime", amount: 2500, country: "DE", email: MAIL }, { origin: "https://evil.example" })).status, 403)
@@ -69,7 +83,7 @@ test("nobody sees or changes the plan of somebody else", async () => withShop(as
   const anna = await new Browser(s).signIn(1), eve = await new Browser(s).signIn(2), id = await buy(anna), { contract } = (await anna.go("GET", "/api/plan")).body, n = contract.payments[0].id
   const receipt = await anna.go("GET", `/api/plan/receipt/${n}`); assert.equal(receipt.headers.get("content-type"), "application/pdf"); assert.equal(receipt.headers.get("content-disposition"), `attachment; filename="gridlings-receipt-${id}-F1-1.pdf"`)
   const pdf = async (path: string) => pdfText(Buffer.from(await (await fetch(`${s.url}/api/plan/${path}`, { headers: { cookie: anna.cookie } })).arrayBuffer())).join("\n")
-  assert.match(await pdf(`receipt/${n}`), new RegExp(`Receipt[\\s\\S]*${id}[\\s\\S]*€25\\.00[\\s\\S]*§ 19 UStG`)); assert.match(await pdf(`contract/${id}`), /Right of withdrawal[\s\S]*Form for withdrawal/)
+  assert.match(await pdf(`receipt/${n}`), new RegExp(`Receipt[\\s\\S]*${id}[\\s\\S]*€25\\.00[\\s\\S]*§\\s19 UStG`)); assert.match(await pdf(`contract/${id}`), /Right of withdrawal[\s\S]*Form for withdrawal/)
   for (const p of [`receipt/${n}`, `contract/${id}`, "receipt/0", "receipt/x", "contract/GL-AAAAA-BBBBB"]) assert.equal((await eve.go("GET", `/api/plan/${p}`)).status, 404, p)
   assert.equal((await eve.go("POST", `/api/orders/${id}/check`)).status, 404); assert.equal((await eve.go("POST", "/api/plan/withdraw", { contract: id })).status, 409); assert.equal((await eve.go("GET", "/api/plan")).body.contract, undefined)
   assert.equal((await new Browser(s).go("GET", "/api/plan")).status, 401)
@@ -129,6 +143,17 @@ test("a plan bought earlier is still there after a restart with sales switched o
   })
 })
 
+test("what the server refuses can be read in every language, and no answer about a plan is stored", async () => withShop(async (s) => {
+  const b = await new Browser(s).signIn(1), no = [
+    await order(b, "lifetime", 100), await order(b, "x"), await order(b, "lifetime", 2500, "nobody"), await b.go("POST", "/api/orders", { plan: "year", amount: 1000, country: "US", email: MAIL }), await b.go("POST", "/api/orders/GL-AAAAA-BBBBB/check"),
+    await b.go("POST", "/api/plan/cancel", {}), await b.go("POST", "/api/plan/end-now", {}), await b.go("POST", "/api/withdraw", {}), await b.go("POST", "/api/cancel", { type: "cause", contract: "GL-A", email: MAIL }), await b.go("GET", "/api/plan/receipt/7"),
+  ]
+  for (const r of no) {
+    const { error, say } = r.body as { error: string; say: Said }; assert.ok(r.status >= 400 && say, JSON.stringify(r.body)); assert.equal(sayIn("en", say), error)
+    assert.equal(new Set(LANGS.map((l) => sayIn(l, say))).size, 4, error); assert.ok(LANGS.every((l) => say[0] in SHOP[l] || !say[0].startsWith("shopNo.")))
+  }
+  await buy(b); for (const p of ["/api/plan", "/api/site"]) assert.match((await b.go("GET", p)).headers.get("cache-control") ?? "", /no-store/, p)
+}))
 test("downloads: what was agreed and not today's terms, refunds, paid twice, and nothing for what was not paid", async () => {
   const sumup = await startSumUp(), smtp = await startSmtp(), env = selling(sumup.url, smtp.url)
   try {
@@ -156,4 +181,34 @@ test("the pages know of copies in the bookkeeping, also after that was switched 
       await withServer(async (off) => assert.equal(await says(off), true), selling(sumup.url, smtp.url), s.data)
     })
   } finally { await n.close() }
+})
+
+test("a contract is downloaded in its own language whatever the browser speaks, and no PDF is stored", async () => withShop(async (s) => {
+  const b = await new Browser(s).signIn(1), o = (await b.go("POST", "/api/orders", { plan: "lifetime", amount: 2500, country: "DE", email: MAIL, lang: "de" })).body; sumup.pay(o.form.checkout)
+  await until("active", async () => (await b.go("POST", `/api/orders/${o.id}/check`)).body.state === "active")
+  const { payments } = (await b.go("GET", "/api/plan")).body.contract
+  for (const [path, title] of [[`contract/${o.id}`, "Vertrag"], [`receipt/${payments[0].id}`, "Beleg"]] as const) {
+    const r = await fetch(`${s.url}/api/plan/${path}`, { headers: { cookie: b.cookie, "accept-language": "fr" } }), text = pdfText(Buffer.from(await r.arrayBuffer())).join("\n")
+    assert.ok(text.startsWith(`Gridlings\n${title}`), text.slice(0, 80)); assert.match(r.headers.get("cache-control") ?? "", /no-store/)
+  }
+}))
+
+test("what a page may load is exactly this", async () => withShop(async (s) => {
+  const rules = async (p: string) => (await fetch(s.url + p)).headers.get("content-security-policy"), from = new URL(sumup.url).origin
+  const usual = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'self'"
+  for (const p of ["/", "/de", "/fr/guides/pixel-art-to-3d-print", "/pricing", "/account", "/nothing"]) assert.equal(await rules(p), usual, p)
+  const pay = Object.fromEntries((await rules("/checkout"))!.split("; ").map((r) => { const [name, ...what] = r.split(" "); return [name!, what] }))
+  for (const name of ["script-src", "connect-src"]) assert.deepEqual(pay[name], ["'self'", from], name)
+  assert.deepEqual(pay["frame-ancestors"], ["'self'"]); assert.deepEqual(pay["default-src"], ["'self'"])
+}))
+
+test("the start page says what is free, and names prices only while something is sold", async () => {
+  const start = async (url: string, lang: Lang) => (await (await fetch(url + (lang === "en" ? "/" : `/${lang}`))).text()).replace(/&#39;|&#x27;/g, "'").replaceAll("&quot;", '"').replaceAll("&amp;", "&")
+  const price = { en: ["€1", "€20"], de: ["1\u00a0€", "20\u00a0€"], fr: ["1\u00a0€", "20\u00a0€"], es: ["1\u00a0€", "20\u00a0€"] }
+  await withShop(async (s) => { for (const lang of LANGS) {
+    const text = await start(s.url, lang), costs = /<p class="storage">(.*?)<\/p>/s.exec(text)?.[1] ?? ""
+    assert.ok(text.includes(PUBLIC[lang].free.title) && text.includes(PUBLIC[lang].free.says), lang); assert.ok(costs.includes(PUBLIC[lang].free.storagePrivate), `${lang}: ${costs}`)
+    for (const p of price[lang]) assert.ok(costs.includes(p), `${lang} ${p}: ${costs}`); assert.match(costs, /href="\/pricing"/); assert.doesNotMatch(costs, /[{}\[\]]|undefined/)
+  } })
+  await withServer(async (s) => { for (const lang of LANGS) { const text = await start(s.url, lang); assert.ok(text.includes(PUBLIC[lang].free.says), lang); assert.doesNotMatch(text, /class="storage"|\/pricing|€/, lang) } })
 })

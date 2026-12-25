@@ -2,10 +2,12 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { unzipSync, strFromU8 } from "fflate"
 import { CAVITY, clip, findSpots, LIP, lipHeights, type Size } from "../shared/clip.ts"
-import { apply, applyAll, BadEdit, blank, changedPixels, cleanDoc, cleanOps, shorten, type Doc, type Op } from "../shared/doc.ts"
+import { fileName, apply, applyAll, BadEdit, blank, changedPixels, cleanDoc, cleanOps, shorten, type Doc, type Op } from "../shared/doc.ts"
 import { bodies, build, extrude, goesThrough, layout, outlineColours, report, type Mesh, type Model, type Part } from "../shared/solid.ts"
+import { english } from "../shared/say.ts"
 import { STARTERS } from "../shared/starters.ts"
 import { to3mf } from "../shared/threemf.ts"
+import "../server/words.ts"
 
 /** Closed, consistently oriented, no edge shared by more than two faces, no loose points. Returns the volume. */
 function solid(m: Mesh, what: string): number {
@@ -249,7 +251,7 @@ test("the check finds loose pieces, and corner contact counts as attached", () =
   const d: Doc = { ...blank(6, 4), cells: "k.....k.....kk...w.k...." }
   const r = report(d)
   assert.deepEqual(r.loose, [[5, 2]])
-  assert.match(r.problems[0]!, /1 loose piece/)
+  assert.match(english(r.problems[0]!), /1 loose piece/)
 })
 
 test("undo restores the exact drawing, and leaves later work by others alone", () => {
@@ -267,6 +269,20 @@ test("undo restores the exact drawing, and leaves later work by others alone", (
   const theirs = apply(mine.doc, { t: "px", cells: [[3, 2, "y"]] }).doc
   const undone = applyAll(theirs, mine.inverse).doc
   assert.deepEqual(changedPixels(blank(), undone), [[3, 2]])
+})
+
+test("a value at its limit can still be changed after rounding to layers led past it", () => {
+  for (let l = 8; l <= 32; l++) for (const core of [0.4, 6]) {
+    const layer = l / 100, start = applyAll(blank(), cleanOps([{ t: "print", patch: { core } }, { t: "swatch", swatch: { key: "k", name: "Black", hex: "#000", height: 6 } }])).doc
+    const stuck = applyAll(start, cleanOps([{ t: "print", patch: { layer } }])).doc
+    for (const op of [{ t: "print", patch: { gap: 0.2 } }, { t: "swatch", swatch: { ...stuck.palette[0]!, name: "Coal" } }, { t: "print", patch: { core: 3 } }]) {
+      const { doc, inverse } = applyAll(stuck, cleanOps([op]))
+      assert.notDeepEqual(doc, stuck)
+      assert.deepEqual(applyAll(doc, cleanOps(inverse)).doc, stuck)
+    }
+    assert.deepEqual(cleanDoc(stuck), stuck)
+  }
+  for (const core of [0.2, 6.5]) assert.throws(() => apply(blank(), { t: "print", patch: { core } }), /0\.4 to 6/)
 })
 
 test("bad edits are refused", () => {
@@ -291,4 +307,8 @@ test("the standard 3MF names every colour and carries no slicer settings", () =>
 test("names are never cut in the middle of a character, and cannot turn the text around them", () => {
   assert.equal(shorten("a" + "\u{1f409}".repeat(40), 60), "a" + "\u{1f409}".repeat(29))
   assert.equal(shorten(" \u202eevil\n", 60), "evil")
+})
+
+test("the name of a file is made of plain letters", () => {
+  for (const [name, file] of [["Große Füße", "grosse-fusse"], ["Señor Búho", "senor-buho"], ["龍", "mini"]]) assert.equal(fileName({ ...blank(), name: name! }), `${file}.3mf`)
 })

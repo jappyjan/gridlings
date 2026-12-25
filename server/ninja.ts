@@ -1,7 +1,7 @@
 // Everything about Invoice Ninja: a copy of each payment and refund for the owner's bookkeeping. Buyers never see it, and nothing waits for it.
 // Written for its version 5. The API is at https://api-docs.invoicing.co; what it does not say was read in the source of v5.13.
-import { planName, type Plan } from "../shared/plans.ts"
-import { NO_VAT } from "../shared/terms.ts"
+import type { Plan } from "../shared/plans.ts"
+import { sayIn } from "../shared/say.ts"
 import type { Accounts } from "./accounts.ts"
 import type { Contracts, Q } from "./contracts.ts"
 import { date } from "./letters.ts"
@@ -114,8 +114,8 @@ export class Copies {
     return r && (!w || r.copy_at < w.copy_at) ? { of: "refunds", w: r } : w && { of: "payments", w }
   }
   #entry(w: Waiting): Entry {
-    const plan = `Gridlings, ${planName(w.plan).toLowerCase()}, contract ${w.contract}${w.covers_from && w.covers_until ? `, ${date(w.covers_from)} to ${date(w.covers_until)}` : ""}`
-    const common = { at: w.at, reference: w.tx ?? "", notes: [NO_VAT, `Buyer's country: ${w.country}`, `Paid with ${PROVIDERS[w.provider]}`] }
+    const plan = `Gridlings, ${sayIn("en", [`plan.in.${w.plan}`])}, contract ${w.contract}${w.covers_from && w.covers_until ? `, ${date(w.covers_from, "en")} to ${date(w.covers_until, "en")}` : ""}`
+    const common = { at: w.at, reference: w.tx ?? "", notes: [sayIn("en", ["plan.noVat"]), `Buyer's country: ${w.country}`, `Paid with ${PROVIDERS[w.provider]}`] }
     if (w.n) return { ...common, number: `${w.reference}-R${w.n}`, lines: [{ text: `Refund for ${w.reference}: ${plan}`, amount: -w.amount }] }
     const off = w.kind === "first" ? w.credit : 0
     return { ...common, number: w.reference, lines: [{ text: `${plan}${w.state === "extra" ? ". Paid twice, so it goes back" : ""}`, amount: w.amount + off }, ...(off ? [{ text: "Unused time of the subscription before", amount: -off }] : [])] }
@@ -153,7 +153,7 @@ export class Copies {
     const at = (key: string) => q("SELECT value FROM meta WHERE key = ?").get(key)?.value as number | undefined, since = at(FAILING)!, told = at(TOLD)
     if (now - since < TELL_MS || (told && now - told < AGAIN_MS)) return
     q("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(TOLD, now)
-    this.#contracts.tellOwner(q, "payments are not copied to Invoice Ninja", `Since ${date(since)} some payments or refunds could not be copied to Invoice Ninja. Buyers do not notice, nothing is lost, and it is tried again. While it lasts, you get a mail about it once a month.`, `The last one was ${number}: ${why}.`,
+    this.#contracts.tellOwner(q, "payments are not copied to Invoice Ninja", `Since ${date(since, "en")} some payments or refunds could not be copied to Invoice Ninja. Buyers do not notice, nothing is lost, and it is tried again. While it lasts, you get a mail about it once a month.`, `The last one was ${number}: ${why}.`,
       "Please look in Invoice Ninja and in the log of the server. If nothing is copied at all, check INVOICE_NINJA_URL and INVOICE_NINJA_TOKEN.")
   }
 }
